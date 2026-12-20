@@ -23,7 +23,10 @@ private fun registerGlobalBridge(
     getBagTrackerForSeat: (Int) -> String,
     inspectSquare: (Int, Int) -> String,
     lookupWord: (String) -> String,
-    lookupWordInLanguage: (String, String) -> String
+    lookupWordInLanguage: (String, String) -> String,
+    previewBonusLayout: (String) -> String,
+    parseBoardPattern: (String) -> String,
+    exportBoardPatternAscii: (String) -> String
 ): Unit = js(
     """{
         const api = {
@@ -47,7 +50,10 @@ private fun registerGlobalBridge(
             getBagTrackerForSeat,
             inspectSquare,
             lookupWord,
-            lookupWordInLanguage
+            lookupWordInLanguage,
+            previewBonusLayout,
+            parseBoardPattern,
+            exportBoardPatternAscii
         };
         globalThis.cwWasm = api;
         if (typeof globalThis.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
@@ -78,6 +84,9 @@ fun main() {
         getBagTrackerForSeat = WasmGameController::getBagTrackerForSeat,
         inspectSquare = WasmGameController::inspectSquare,
         lookupWord = WasmGameController::lookupWord,
-        lookupWordInLanguage = WasmGameController::lookupWordInLanguage
+        lookupWordInLanguage = WasmGameController::lookupWordInLanguage,
+        previewBonusLayout = WasmGameController::previewBonusLayout,
+        parseBoardPattern = WasmGameController::parseBoardPattern,
+        exportBoardPatternAscii = WasmGameController::exportBoardPatternAscii
     )
 }

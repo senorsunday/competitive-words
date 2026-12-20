@@ -100,38 +100,61 @@ internal object WasmModeHandlers {
 
         return when (gameMode) {
             GameCatalog.MODE_ID_STANDARD -> {
-                val presetKey = cfg["preset"] ?: RulesetPresets.PresetId.STANDARD.name
                 val installedRefs = loadedLexicons.values.map { it.ref }
-                val presetDesc = RulesetPresets.allPresets(installedRefs).firstOrNull { it.id.name == presetKey }
-                    ?: RulesetPresets.allPresets(installedRefs).first()
-                val targetLangs = if (presetDesc.id == RulesetPresets.PresetId.BILINGUAL_EN_ES &&
-                    (cfg["language"].isNullOrBlank() || langCode == "en" || langCode == "es")
-                ) {
-                    listOf("en", "es")
+                val rawCustomRuleset = cfg["customRuleset"]?.takeIf { it.isNotBlank() }
+                val ruleset: Ruleset
+                val targetLangs: List<String>
+                val selected: List<SingleLexicon>
+                if (rawCustomRuleset != null) {
+                    targetLangs = listOf(langCode)
+                    val missingLangs = targetLangs.filter { it !in loadedLexicons }
+                    if (missingLangs.isNotEmpty()) {
+                        throw IllegalStateException("Dictionary for '${missingLangs.joinToString(", ")}' is not loaded yet.")
+                    }
+                    selected = targetLangs.map { loadedLexicons.getValue(it) }
+                    ruleset = WasmRulesetStudio.buildCustomRulesetFromJson(
+                        rawJson = rawCustomRuleset,
+                        installedRefs = installedRefs,
+                        fallbackLang = langCode,
+                        fallbackSeed = seed
+                    )
                 } else {
-                    listOf(langCode)
+                    val presetKey = cfg["preset"] ?: RulesetPresets.PresetId.STANDARD.name
+                    val presetDesc = RulesetPresets.allPresets(installedRefs).firstOrNull { it.id.name == presetKey }
+                        ?: RulesetPresets.allPresets(installedRefs).first()
+                    targetLangs = if (presetDesc.id == RulesetPresets.PresetId.BILINGUAL_EN_ES &&
+                        (cfg["language"].isNullOrBlank() || langCode == "en" || langCode == "es")
+                    ) {
+                        listOf("en", "es")
+                    } else {
+                        listOf(langCode)
+                    }
+                    val missingLangs = targetLangs.filter { it !in loadedLexicons }
+                    if (missingLangs.isNotEmpty()) {
+                        throw IllegalStateException("Dictionary for '${missingLangs.joinToString(", ")}' is not loaded yet.")
+                    }
+                    selected = targetLangs.map { loadedLexicons.getValue(it) }
+                    val base = presetDesc.ruleset
+                    ruleset = base.copy(
+                        languageCodes = targetLangs,
+                        lexiconRefs = selected.map { it.ref },
+                        matchClock = MatchClockConfig(mode = MatchClockMode.NONE),
+                        challengePolicy = ChallengePolicy.NONE,
+                        bonusLayout = base.bonusLayout.copy(seed = seed),
+                        boardWidth = cfg["boardSize"]?.toIntOrNull()?.coerceIn(5, 25) ?: base.boardWidth,
+                        boardHeight = cfg["boardSize"]?.toIntOrNull()?.coerceIn(5, 25) ?: base.boardHeight,
+                        topology = BoardTopology(
+                            wrapHorizontal = cfg["wrapH"]?.toBooleanStrictOrNull() ?: base.topology.wrapHorizontal,
+                            wrapVertical = cfg["wrapV"]?.toBooleanStrictOrNull() ?: base.topology.wrapVertical
+                        ),
+                        mysteryBonusSquares = cfg["mysteryBonuses"]?.toBooleanStrictOrNull() ?: base.mysteryBonusSquares
+                    )
                 }
-                val missingLangs = targetLangs.filter { it !in loadedLexicons }
-                if (missingLangs.isNotEmpty()) {
-                    throw IllegalStateException("Dictionary for '${missingLangs.joinToString(", ")}' is not loaded yet.")
-                }
-                val selected = targetLangs.map { loadedLexicons.getValue(it) }
-                val base = presetDesc.ruleset
-                val ruleset = base.copy(
-                    languageCodes = targetLangs,
-                    lexiconRefs = selected.map { it.ref },
-                    matchClock = MatchClockConfig(mode = MatchClockMode.NONE),
-                    challengePolicy = ChallengePolicy.NONE,
-                    bonusLayout = base.bonusLayout.copy(seed = seed),
-                    boardWidth = cfg["boardSize"]?.toIntOrNull()?.coerceIn(5, 25) ?: base.boardWidth,
-                    boardHeight = cfg["boardSize"]?.toIntOrNull()?.coerceIn(5, 25) ?: base.boardHeight,
-                    topology = BoardTopology(
-                        wrapHorizontal = cfg["wrapH"]?.toBooleanStrictOrNull() ?: base.topology.wrapHorizontal,
-                        wrapVertical = cfg["wrapV"]?.toBooleanStrictOrNull() ?: base.topology.wrapVertical
-                    ),
-                    mysteryBonusSquares = cfg["mysteryBonuses"]?.toBooleanStrictOrNull() ?: base.mysteryBonusSquares
+                val lex = CompositeLexicon(
+                    lexicons = selected,
+                    splitDigraphs = ruleset.splitDigraphsInMixedLanguage && targetLangs.size > 1,
+                    initialOverrides = ruleset.wordOverrides
                 )
-                val lex = CompositeLexicon(selected, splitDigraphs = ruleset.splitDigraphsInMixedLanguage && targetLangs.size > 1)
                 val bag = LanguageRegistry.resolveTileDistribution(ruleset).expandToBagTiles().shuffled(seededRng).toMutableList()
                 val seats = parseSeats(cfg, aiLevel, aiStyle)
                 val racks = LinkedHashMap<Int, List<Tile>>()

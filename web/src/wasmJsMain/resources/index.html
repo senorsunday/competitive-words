@@ -84,9 +84,9 @@
                   <circle cx="520" cy="28" r="32" fill="currentColor" opacity="0.10"/>
                 </svg>
                 <div class="memphis-hero-copy">
-                  <span id="home-hero-welcome" class="memphis-eyebrow">WELCOME BACK · BROWSER WASM</span>
+                  <span id="home-hero-welcome" class="memphis-eyebrow">WELCOME BACK</span>
                   <h2 id="home-hero-ruleset">Standard</h2>
-                  <p>Play solo against 12 AI tiers, pass &amp; play, or host a live room directly in your browser.</p>
+                  <p>Play solo against 12 AI tiers, pass &amp; play, or host a live room.</p>
                 </div>
                 <div class="memphis-hero-art">
                   <div class="memphis-mini-board">
@@ -137,23 +137,23 @@
             <div class="action-tile-grid">
               <button id="btn-home-play-friends" type="button" class="home-action-tile">
                 <span class="action-tile-icon" aria-hidden="true">👥</span>
-                <span class="action-tile-title">Play with Friends</span>
-                <span class="action-tile-sub">Host or join a live browser room</span>
+                <span class="action-tile-title">Multiplayer &amp; Bots</span>
+                <span class="action-tile-sub">Friends, bots, P2P, or online</span>
               </button>
               <button id="btn-home-custom-setup" type="button" class="home-action-tile">
                 <span class="action-tile-icon" aria-hidden="true">🎛</span>
-                <span class="action-tile-title">All Game Modes</span>
-                <span class="action-tile-sub">Customize board, rules &amp; players</span>
+                <span class="action-tile-title">Custom Rules</span>
+                <span class="action-tile-sub">Board size, wrap &amp; timers</span>
               </button>
             </div>
 
-            <!-- Android 4 Featured Mode Launcher Cards (exact Android order) -->
+            <!-- Android 4 Featured Mode Launcher Cards (exact Android order & copy) -->
             <div class="mode-launcher-stack">
               <button type="button" class="mode-launcher-card accent-secondary" data-launch-mode="GROWING_SOLO" data-launch-open-setup="true">
                 <span class="launcher-icon" aria-hidden="true">📈</span>
                 <span class="launcher-copy">
                   <span class="launcher-title">Growing Board</span>
-                  <span class="launcher-sub">5×5 to 15×15 — Solo, Co-op, Competitive &amp; Chase Hard Mode</span>
+                  <span class="launcher-sub">5×5 → 51×51 expanding board • Solo, Co-op &amp; Competitive • No tips</span>
                 </span>
                 <span class="launcher-chevron" aria-hidden="true">›</span>
               </button>
@@ -161,8 +161,8 @@
               <button type="button" class="mode-launcher-card accent-tertiary" data-launch-mode="FREE_FOR_ALL" data-launch-open-setup="true">
                 <span class="launcher-icon" aria-hidden="true">⚡</span>
                 <span class="launcher-copy">
-                  <span class="launcher-title">Free-for-All</span>
-                  <span class="launcher-sub">Real-time simultaneous play with no turns</span>
+                  <span class="launcher-title">Free-for-All (Real-Time)</span>
+                  <span class="launcher-sub">No turns — race AI bots or play real-time online against humans on one live board</span>
                 </span>
                 <span class="launcher-chevron" aria-hidden="true">›</span>
               </button>
@@ -171,7 +171,7 @@
                 <span class="launcher-icon" aria-hidden="true">✨</span>
                 <span class="launcher-copy">
                   <span class="launcher-title">Item Mode</span>
-                  <span class="launcher-sub">29 single-use tactical power-ups &amp; counters</span>
+                  <span class="launcher-sub">Single-use tactical power-ups on Item Drop boards (29 items)</span>
                 </span>
                 <span class="launcher-chevron" aria-hidden="true">›</span>
               </button>
@@ -180,7 +180,7 @@
                 <span class="launcher-icon" aria-hidden="true">⇄</span>
                 <span class="launcher-copy">
                   <span class="launcher-title">Shifty Mode</span>
-                  <span class="launcher-sub">Telegraphed sliding rows, columns &amp; rings every few turns</span>
+                  <span class="launcher-sub">Rows &amp; columns slide every few turns — telegraphed ahead so you can plan!</span>
                 </span>
                 <span class="launcher-chevron" aria-hidden="true">›</span>
               </button>
@@ -259,9 +259,10 @@
             <div class="home-section">
               <div class="section-header-row">
                 <h2 class="section-title">Game Rules</h2>
-                <button id="btn-home-new-rules" type="button" class="btn btn-tonal btn-sm">+ Setup</button>
+                <button id="btn-home-new-rules" type="button" class="btn btn-tonal btn-sm">+ New Rules</button>
               </div>
               <div id="home-rulesets-list" class="ruleset-card-list"></div>
+              <button id="btn-home-rulesets-toggle" type="button" class="btn btn-ghost btn-full hidden">Show all</button>
             </div>
 
             <div class="home-section">
@@ -286,7 +287,7 @@
               <div class="daily-head">
                 <div class="daily-title-row">
                   <span class="daily-icon" aria-hidden="true">📅</span>
-                  <h2 class="section-title">Daily &amp; Solo Challenges</h2>
+                  <h2 class="section-title">Daily Challenge</h2>
                 </div>
                 <span id="home-daily-date-badge" class="pill pill-tertiary-solid">Today</span>
               </div>
@@ -294,7 +295,7 @@
 
               <div class="daily-btn-stack">
                 <button type="button" class="btn btn-primary btn-full" data-quick-launch="DAILY_MATCH">
-                  Play Daily Match
+                  Play Daily Challenge
                 </button>
                 <button type="button" class="btn btn-tonal btn-full" data-quick-launch="DAILY_PUZZLE">
                   Daily One-Move Puzzle
@@ -313,7 +314,7 @@
                   <button type="button" class="btn btn-tonal" data-quick-launch="SPEED_BLITZ">Speed Blitz</button>
                 </div>
                 <div class="daily-btn-pair">
-                  <button type="button" class="btn btn-outlined" data-quick-launch="SOLITAIRE">Solo Solitaire</button>
+                  <button type="button" class="btn btn-outlined" data-quick-launch="SOLITAIRE">1P Solitaire</button>
                   <button type="button" class="btn btn-outlined" data-quick-launch="DUPLICATE">Duplicate Mode</button>
                 </div>
               </div>
@@ -323,7 +324,7 @@
           <div class="home-pane">
             <article class="m3-card m3-card-elevated ladder-card">
               <div class="ladder-head">
-                <h2 class="section-title">AI Ladder (Levels 1–12)</h2>
+                <h2 class="section-title">AI Ladder (1–12)</h2>
                 <div id="home-ladder-progress-label" class="muted-label">0 / 12 levels cleared</div>
               </div>
               <div class="m3-progress-track" aria-hidden="true">
@@ -344,8 +345,8 @@
             <article class="m3-card m3-card-elevated stats-card">
               <div class="section-header-row">
                 <div>
-                  <h2 class="section-title">Your Browser Stats</h2>
-                  <div class="muted-label">Saved locally in this browser</div>
+                  <h2 class="section-title">Your Stats</h2>
+                  <div class="muted-label">Saved locally on this device</div>
                 </div>
               </div>
               <div class="stat-metric-grid">
@@ -375,12 +376,12 @@
                 <h2 class="section-title">Recent Games</h2>
               </div>
               <div id="home-recent-games-list" class="recent-games-list"></div>
-              <!-- Friendly Quick-Start Tips shown when no completed browser matches yet (matches Android) -->
+              <!-- Friendly Quick Tips shown when no completed matches yet (matches Android) -->
               <article id="home-quick-tips-card" class="m3-card m3-card-outlined tips-card">
-                <h3 class="tips-card-title">Quick-Start Tips</h3>
-                <div class="tip-row"><span class="tip-icon" aria-hidden="true">👆</span><span>Tap a rack tile, then tap a board square — or click any square and type directly.</span></div>
-                <div class="tip-row"><span class="tip-icon" aria-hidden="true">💡</span><span>Tap any played letter on the board to inspect words formed and point breakdown.</span></div>
-                <div class="tip-row"><span class="tip-icon" aria-hidden="true">⇄</span><span>Use Swap to trade unwanted letters, or open Tools for Word Lookup and Rack Practice.</span></div>
+                <h3 class="tips-card-title">Quick Tips</h3>
+                <div class="tip-row"><span class="tip-icon" aria-hidden="true">👆</span><span>Tap a square then tap letters, or drag tiles right onto the board.</span></div>
+                <div class="tip-row"><span class="tip-icon" aria-hidden="true">💡</span><span>Tap any played tile on the board to see who played it and its score math.</span></div>
+                <div class="tip-row"><span class="tip-icon" aria-hidden="true">⇄</span><span>Drag letters sideways in your tray or tap Shuffle to rearrange anytime.</span></div>
               </article>
             </div>
           </div>
@@ -407,17 +408,17 @@
             <button id="btn-tools-dictionaries" type="button" class="home-action-tile">
               <span class="action-tile-icon" aria-hidden="true">📚</span>
               <span class="action-tile-title">Dictionaries</span>
-              <span id="tools-dict-sub" class="action-tile-sub">16 bundled languages + custom word lists</span>
+              <span id="tools-dict-sub" class="action-tile-sub">16 ready offline</span>
             </button>
             <button id="btn-tools-display" type="button" class="home-action-tile">
               <span class="action-tile-icon" aria-hidden="true">Aa</span>
-              <span class="action-tile-title">Display &amp; Accessibility</span>
-              <span class="action-tile-sub">6 board themes, 5 tile styles, AAA &amp; fonts</span>
+              <span class="action-tile-title">Display &amp; Size</span>
+              <span class="action-tile-sub">Text size, contrast, themes &amp; fonts</span>
             </button>
             <button id="btn-tools-multiplayer" type="button" class="home-action-tile">
               <span class="action-tile-icon" aria-hidden="true">🌐</span>
               <span class="action-tile-title">Live Multiplayer</span>
-              <span class="action-tile-sub">Host or join an encrypted room in-browser</span>
+              <span class="action-tile-sub">Host or join an encrypted room</span>
             </button>
           </div>
           <footer class="home-footer">
@@ -1092,6 +1093,238 @@
         <button class="btn btn-icon modal-close" data-close="modal-inspect" type="button" aria-label="Close">✕</button>
       </div>
       <div id="inspect-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Ruleset & Custom Board Studio Modal (matches Android RulesetEditorScreen + BonusLayoutStudio) -->
+  <div id="modal-ruleset-editor" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ruleset-editor-title">
+    <div class="modal-card modal-card-xl">
+      <div class="modal-head">
+        <div class="modal-head-title-row">
+          <h2 id="ruleset-editor-title">New Ruleset &amp; Custom Board</h2>
+          <span id="re-mode-badge" class="pill pill-ruleset">Custom</span>
+        </div>
+        <button class="btn btn-icon modal-close" data-close="modal-ruleset-editor" type="button" aria-label="Close">✕</button>
+      </div>
+      <form id="ruleset-editor-form" class="modal-body ruleset-editor-body">
+        <div class="re-layout">
+          <!-- Left Column: Interactive Board Studio & Live Preview -->
+          <div class="re-studio-pane">
+            <div class="re-studio-head">
+              <div>
+                <h3 class="re-section-title">Board Layout &amp; Custom Studio</h3>
+                <div id="re-board-meta" class="muted-label">15×15 • Flat • Auto bag: 100 tiles</div>
+              </div>
+              <button id="btn-re-customize-manual" type="button" class="btn btn-tonal btn-sm">Customize Manually</button>
+            </div>
+
+            <div class="form-grid re-compact-grid">
+              <label class="field">
+                <span>Bonus Layout</span>
+                <select id="re-bonus-kind">
+                  <option value="SCALED_STANDARD">Standard (Scaled)</option>
+                  <option value="REPEATING_GEOMETRIC">Repeating Geometric</option>
+                  <option value="SYMMETRIC_RANDOM">Symmetric Random</option>
+                  <option value="FULLY_RANDOM">Fully Random</option>
+                  <option value="CUSTOM">Custom Painted</option>
+                </select>
+              </label>
+              <label id="re-geo-pattern-field" class="field hidden">
+                <span>Geometric Pattern</span>
+                <select id="re-geo-pattern">
+                  <option value="RINGS">Concentric Rings</option>
+                  <option value="GRID">Regular Grid</option>
+                  <option value="DIAGONALS">Diagonal X</option>
+                  <option value="CHECKERBOARD">Checkerboard</option>
+                </select>
+              </label>
+              <label id="re-seed-field" class="field hidden">
+                <span>Random Seed</span>
+                <div class="re-inline-input">
+                  <input id="re-seed" type="number" value="42" min="1" max="999999999">
+                  <button id="btn-re-reroll-seed" type="button" class="btn btn-tonal btn-sm" title="Randomize Seed">🎲</button>
+                </div>
+              </label>
+            </div>
+
+            <!-- Interactive Brush Palette & Symmetry Controls -->
+            <div id="re-paint-toolbar" class="re-paint-toolbar">
+              <div class="re-brush-row" role="group" aria-label="Board paint brush">
+                <button type="button" class="re-brush-btn bonus-DOUBLE_LETTER" data-brush="DOUBLE_LETTER">2L</button>
+                <button type="button" class="re-brush-btn bonus-TRIPLE_LETTER" data-brush="TRIPLE_LETTER">3L</button>
+                <button type="button" class="re-brush-btn bonus-QUADRUPLE_LETTER" data-brush="QUADRUPLE_LETTER">4L</button>
+                <button type="button" class="re-brush-btn bonus-DOUBLE_WORD active" data-brush="DOUBLE_WORD">2W</button>
+                <button type="button" class="re-brush-btn bonus-TRIPLE_WORD" data-brush="TRIPLE_WORD">3W</button>
+                <button type="button" class="re-brush-btn bonus-BLOCKED" data-brush="BLOCKED">■ Wall</button>
+                <button type="button" class="re-brush-btn" data-brush="NONE">Erase</button>
+              </div>
+              <div class="re-tool-row">
+                <label class="re-symmetry-label">
+                  <span>Symmetry</span>
+                  <select id="re-symmetry">
+                    <option value="FOUR_WAY" selected>4-Way Mirror</option>
+                    <option value="EIGHT_WAY">8-Way Kaleidoscope</option>
+                    <option value="HORIZONTAL">Horizontal Mirror</option>
+                    <option value="VERTICAL">Vertical Mirror</option>
+                    <option value="ROTATIONAL_180">180° Rotational</option>
+                    <option value="NONE">Single Square</option>
+                  </select>
+                </label>
+                <div class="re-transform-btns">
+                  <button id="btn-re-undo" type="button" class="btn btn-ghost btn-sm" title="Undo" disabled>↶ Undo</button>
+                  <button id="btn-re-redo" type="button" class="btn btn-ghost btn-sm" title="Redo" disabled>↷ Redo</button>
+                  <button id="btn-re-rotate" type="button" class="btn btn-ghost btn-sm" title="Rotate 90°">↻ 90°</button>
+                  <button id="btn-re-flip-h" type="button" class="btn btn-ghost btn-sm" title="Flip Horizontal">⇄</button>
+                  <button id="btn-re-flip-v" type="button" class="btn btn-ghost btn-sm" title="Flip Vertical">⇅</button>
+                  <button id="btn-re-clear-board" type="button" class="btn btn-ghost btn-sm" title="Clear All Bonuses">Clear</button>
+                </div>
+              </div>
+              <div class="re-template-row">
+                <span class="muted-label">Templates:</span>
+                <button type="button" class="btn btn-ghost btn-sm" data-board-template="STANDARD">Standard</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-board-template="ISLAND">Island Walls</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-board-template="CROSS">Cross Arena</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-board-template="EMPTY">Empty</button>
+              </div>
+            </div>
+
+            <!-- Interactive Live Board Grid -->
+            <div class="re-board-frame">
+              <div id="re-board-grid" class="re-board-grid" role="grid" aria-label="Custom board layout editor"></div>
+            </div>
+            <div class="muted-label re-paint-hint">Click or drag any square to paint bonuses or walls (Start Zone ◎ stays playable).</div>
+
+            <!-- Portable Board Pattern Import / Export (ASCII & JSON) -->
+            <div class="re-io-bar">
+              <button id="btn-re-export-ascii" type="button" class="btn btn-tonal btn-sm">Export Board ASCII</button>
+              <button id="btn-re-toggle-import" type="button" class="btn btn-tonal btn-sm">Import Board Pattern</button>
+              <button id="btn-re-export-json" type="button" class="btn btn-ghost btn-sm">Export Ruleset JSON</button>
+              <button id="btn-re-import-json" type="button" class="btn btn-ghost btn-sm">Import Ruleset JSON</button>
+            </div>
+            <div id="re-io-drawer" class="re-io-drawer hidden">
+              <div class="re-io-drawer-head">
+                <span id="re-io-label" class="muted-label">Board ASCII / Ruleset JSON</span>
+                <div class="re-io-drawer-actions">
+                  <button id="btn-re-io-apply" type="button" class="btn btn-primary btn-sm hidden">Apply Import</button>
+                  <button id="btn-re-io-copy" type="button" class="btn btn-tonal btn-sm">Copy</button>
+                  <button id="btn-re-io-close" type="button" class="btn btn-ghost btn-sm">Hide</button>
+                </div>
+              </div>
+              <textarea id="re-io-text" class="re-io-textarea" rows="6" spellcheck="false" placeholder="Paste an Android ASCII board grid (., 2L, 3L, 4L, 2W, 3W, X, ◎) or Ruleset JSON…"></textarea>
+              <div id="re-io-status" class="muted-label"></div>
+            </div>
+          </div>
+
+          <!-- Right Column: Ruleset Properties -->
+          <div class="re-settings-pane">
+            <label class="field">
+              <span>Ruleset Name</span>
+              <input id="re-name" type="text" maxlength="48" placeholder="Auto-generated from board settings">
+            </label>
+
+            <div class="re-group">
+              <h3 class="re-section-title">Board Dimensions &amp; Wrap</h3>
+              <div class="re-size-chips" role="group" aria-label="Quick board sizes">
+                <button type="button" class="btn btn-ghost btn-sm" data-re-size="7">7×7</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-re-size="9">9×9</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-re-size="11">11×11</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-re-size="15">15×15</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-re-size="19">19×19</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-re-size="25">25×25</button>
+              </div>
+              <div class="form-grid re-compact-grid">
+                <label class="field">
+                  <span>Width (5–25)</span>
+                  <input id="re-width" type="number" min="5" max="25" value="15">
+                </label>
+                <label class="field">
+                  <span>Height (5–25)</span>
+                  <input id="re-height" type="number" min="5" max="25" value="15">
+                </label>
+              </div>
+              <div class="re-check-grid">
+                <label class="checkbox-row"><input id="re-wrap-h" type="checkbox"><span>Horizontal Wrap (Side Wrap)</span></label>
+                <label class="checkbox-row"><input id="re-wrap-v" type="checkbox"><span>Vertical Wrap (Full Torus with H)</span></label>
+              </div>
+            </div>
+
+            <div class="re-group">
+              <h3 class="re-section-title">Word Directions &amp; Special Rules</h3>
+              <div class="re-check-grid">
+                <label class="checkbox-row"><input id="re-rev-h" type="checkbox"><span>Reverse Horizontal (←)</span></label>
+                <label class="checkbox-row"><input id="re-rev-v" type="checkbox"><span>Reverse Vertical (↑)</span></label>
+                <label class="checkbox-row"><input id="re-bidir-double" type="checkbox"><span>Double Bidirectional Words (↔×2)</span></label>
+                <label class="checkbox-row"><input id="re-palindrome-triple" type="checkbox"><span>Triple Palindromes (×3)</span></label>
+                <label class="checkbox-row"><input id="re-steal-blank" type="checkbox"><span>Steal Blank Tile on Board</span></label>
+                <label class="checkbox-row"><input id="re-mystery-bonuses" type="checkbox"><span>Mystery Bonus Squares</span></label>
+                <label class="checkbox-row"><input id="re-free-play" type="checkbox"><span>Free-Play Honor Rules (Allow any word)</span></label>
+              </div>
+              <label class="field">
+                <span>Handicap Blank Deficit (0 = off)</span>
+                <input id="re-handicap-blank" type="number" min="0" max="500" step="10" value="0">
+              </label>
+            </div>
+
+            <div class="re-group">
+              <h3 class="re-section-title">Shifty Board Shifts</h3>
+              <label class="field">
+                <span>Shift Interval</span>
+                <select id="re-shifty-interval">
+                  <option value="0" selected>Off</option>
+                  <option value="2">Every 2 turns</option>
+                  <option value="3">Every 3 turns</option>
+                  <option value="4">Every 4 turns</option>
+                  <option value="5">Every 5 turns</option>
+                  <option value="6">Every 6 turns</option>
+                </select>
+              </label>
+              <div id="re-shifty-options" class="re-check-grid hidden">
+                <label class="checkbox-row"><input id="re-shifty-lines" type="checkbox" checked><span>Row &amp; Column Line Shifts</span></label>
+                <label class="checkbox-row"><input id="re-shifty-rings" type="checkbox"><span>Concentric Ring Rotation</span></label>
+                <label class="checkbox-row"><input id="re-shifty-center-only" type="checkbox"><span>Center Ring Only</span></label>
+              </div>
+            </div>
+
+            <div class="re-group">
+              <h3 class="re-section-title">Rack, Tile Bag &amp; Word Overrides</h3>
+              <div class="form-grid re-compact-grid">
+                <label class="field">
+                  <span>Rack Size (3–12)</span>
+                  <input id="re-rack-size" type="number" min="3" max="12" value="7">
+                </label>
+                <label class="field">
+                  <span>Full-Rack Bonus</span>
+                  <input id="re-full-rack-bonus" type="number" min="0" max="500" step="5" value="50">
+                </label>
+                <label class="field">
+                  <span>Min Bag to Swap</span>
+                  <input id="re-min-swap" type="number" min="1" max="50" value="7">
+                </label>
+                <label class="field">
+                  <span>Tile Bag Size</span>
+                  <input id="re-manual-bag" type="number" min="12" max="2000" value="100" disabled>
+                </label>
+              </div>
+              <label class="checkbox-row"><input id="re-auto-bag" type="checkbox" checked><span>Auto-scale tile bag to board size</span></label>
+              <label class="field">
+                <span>Added Words (comma-separated)</span>
+                <input id="re-added-words" type="text" placeholder="e.g. ZYX, QUZ">
+              </label>
+              <label class="field">
+                <span>Banned Words (comma-separated)</span>
+                <input id="re-banned-words" type="text" placeholder="e.g. QI, ZA">
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div id="re-error" class="mp-error hidden" role="alert"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost modal-close" data-close="modal-ruleset-editor">Cancel</button>
+          <button id="btn-re-save-play" type="button" class="btn btn-tonal">Save &amp; Play Now</button>
+          <button id="btn-re-save" type="submit" class="btn btn-primary">Save Ruleset</button>
+        </div>
+      </form>
     </div>
   </div>
 

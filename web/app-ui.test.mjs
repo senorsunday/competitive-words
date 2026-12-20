@@ -157,10 +157,18 @@ function matchesSimpleSelector(node, sel) {
   if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
     const inner = trimmed.slice(1, -1);
     const eqIdx = inner.indexOf('=');
-    if (eqIdx === -1) return Object.prototype.hasOwnProperty.call(node.attributes, inner);
+    const getAttr = (k) => {
+      if (Object.prototype.hasOwnProperty.call(node.attributes, k)) return node.attributes[k];
+      if (k.startsWith('data-')) {
+        const camel = k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+        if (Object.prototype.hasOwnProperty.call(node.dataset, camel)) return node.dataset[camel];
+      }
+      return undefined;
+    };
+    if (eqIdx === -1) return getAttr(inner) !== undefined;
     const key = inner.slice(0, eqIdx).trim();
     const val = inner.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, '');
-    return node.attributes[key] === val;
+    return getAttr(key) === val;
   }
   if (trimmed.startsWith('.')) return node.classList.contains(trimmed.slice(1));
   if (trimmed.startsWith('#')) return node.id === trimmed.slice(1);
@@ -191,6 +199,9 @@ function buildDomFromIndexHtml(searchQuery = '') {
       attrs['data-ai-band'] ||
       attrs['data-launch-mode'] ||
       attrs['data-quick-launch'] ||
+      attrs['data-re-size'] ||
+      attrs['data-brush'] ||
+      attrs['data-board-template'] ||
       attrs['data-close'] ||
       (attrs.class && (
         attrs.class.includes('modal-close') ||
@@ -211,6 +222,10 @@ function buildDomFromIndexHtml(searchQuery = '') {
   if (byId.has('cfg-theme-rack')) byId.get('cfg-theme-rack').value = '7';
   if (byId.has('cfg-ai-level')) byId.get('cfg-ai-level').value = '5';
   if (byId.has('cfg-coop-target')) byId.get('cfg-coop-target').value = '400';
+  if (byId.has('re-bonus-kind')) byId.get('re-bonus-kind').value = 'SCALED_STANDARD';
+  if (byId.has('re-geo-pattern')) byId.get('re-geo-pattern').value = 'RINGS';
+  if (byId.has('re-symmetry')) byId.get('re-symmetry').value = 'FOUR_WAY';
+  if (byId.has('re-shifty-interval')) byId.get('re-shifty-interval').value = '0';
 
   const storage = new Map();
   const localStorage = {
@@ -641,12 +656,16 @@ test('Play tab wires Ruleset cards, Featured Presets, Language switch, and Speci
   byId.get('home-language-select').value = 'en';
   byId.get('home-language-select').dispatchEvent({ type: 'change', target: byId.get('home-language-select') });
 
-  // 3. Verify Play with Friends and All Game Modes action tiles
+  // 3. Verify Multiplayer & Bots and Custom Rules action tiles (matches Android HomeScreen)
   byId.get('btn-home-play-friends').click();
   assert.equal(byId.get('modal-multiplayer').classList.contains('hidden'), false);
   byId.get('modal-multiplayer').classList.add('hidden');
 
   byId.get('btn-home-custom-setup').click();
+  assert.equal(byId.get('modal-ruleset-editor').classList.contains('hidden'), false);
+  byId.get('modal-ruleset-editor').classList.add('hidden');
+
+  byId.get('btn-quick-customize').click();
   assert.equal(byId.get('modal-new-match').classList.contains('hidden'), false);
   byId.get('modal-new-match').classList.add('hidden');
 
@@ -885,7 +904,7 @@ test('PR #3 UI regressions: Cancel button, staged custom dict, keyboard aiming, 
   const { sandbox, byId, document, localStorage } = await bootApp('');
 
   // #21 & #22: Open New Match setup, stage a custom dictionary file, then click Cancel -> must close modal & NOT load dictionary
-  byId.get('btn-home-custom-setup').click();
+  byId.get('btn-quick-customize').click();
   assert.equal(byId.get('modal-new-match').classList.contains('hidden'), false);
   let stagedFileRead = false;
   const stagedFile = {
@@ -1090,4 +1109,133 @@ test('Multiplayer modal wires Online Relay, Direct P2P WebRTC, and Local Tabs tr
   byId.get('btn-mp-leave').click();
   assert.equal(byId.get('modal-multiplayer').classList.contains('hidden'), true);
 });
+
+test('Game Rules uses + New Rules, displays accurate board specs, and Ruleset & Custom Board Studio creates/paints/imports/plays/deletes custom rulesets', async () => {
+  const { sandbox, byId, document, localStorage } = await bootApp('');
+
+  // 1. Game Rules header button matches Android "+ New Rules" and Featured Presets display accurate board dimensions (e.g., 9×9 Quick Blitz, not hardcoded 15×15)
+  assert.match(indexHtml, /id="btn-home-new-rules"[^>]*>\+ New Rules<\/button>/);
+  assert.equal(/>\+ Setup<\/button>/.test(indexHtml), false, 'Game Rules must not use + Setup instead of + New Rules');
+  const blitzStripCard = byId
+    .get('home-preset-strip')
+    .children.find((c) => /Quick Blitz/i.test(c.textContent));
+  assert.ok(blitzStripCard, 'Expected Quick Blitz in Featured Game Presets strip');
+  assert.match(blitzStripCard.textContent, /9×9/, 'Quick Blitz card must show 9×9 dimensions instead of 15×15');
+
+  // Show all / Show fewer toggle expands built-in rulesets list
+  assert.equal(byId.get('btn-home-rulesets-toggle').classList.contains('hidden'), false);
+  const collapsedCount = byId.get('home-rulesets-list').children.length;
+  byId.get('btn-home-rulesets-toggle').click();
+  assert.ok(byId.get('home-rulesets-list').children.length > collapsedCount, 'Show all should reveal remaining rulesets');
+  byId.get('btn-home-rulesets-toggle').click();
+  assert.equal(byId.get('home-rulesets-list').children.length, collapsedCount, 'Show fewer should collapse rulesets list');
+
+  // 2. Click "+ New Rules" -> opens Ruleset & Custom Board Studio with live 15x15 grid
+  byId.get('btn-home-new-rules').click();
+  assert.equal(byId.get('modal-ruleset-editor').classList.contains('hidden'), false);
+  assert.equal(byId.get('re-board-grid').children.length, 225);
+
+  // Switch size to 9x9 via quick chip
+  const chip9 = document.querySelector('[data-re-size="9"]');
+  assert.ok(chip9);
+  chip9.click();
+  assert.equal(byId.get('re-width').value, '9');
+  assert.equal(byId.get('re-height').value, '9');
+  assert.equal(byId.get('re-board-grid').children.length, 81);
+
+  // Select Wall brush (■) with default 4-way symmetry and paint corner (0,0) -> paints all 4 corners & promotes to CUSTOM
+  const wallBrush = document.querySelector('#re-paint-toolbar [data-brush="BLOCKED"]');
+  assert.ok(wallBrush);
+  wallBrush.click();
+  const topLeftCell = byId.get('re-board-grid').children[0];
+  topLeftCell.click();
+  assert.equal(byId.get('re-bonus-kind').value, 'CUSTOM');
+  assert.equal(byId.get('re-board-grid').children[0].dataset.bonus, 'BLOCKED');
+  assert.equal(byId.get('re-board-grid').children[8].dataset.bonus, 'BLOCKED');
+  assert.equal(byId.get('re-board-grid').children[8 * 9 + 0].dataset.bonus, 'BLOCKED');
+  assert.equal(byId.get('re-board-grid').children[8 * 9 + 8].dataset.bonus, 'BLOCKED');
+
+  // Attempting to paint a wall on center Start Zone (4,4) must keep Start Zone playable
+  const centerIdx = 4 * 9 + 4;
+  byId.get('re-board-grid').children[centerIdx].click();
+  assert.notEqual(byId.get('re-board-grid').children[centerIdx].dataset.bonus, 'BLOCKED');
+
+  // Undo & Redo restore board edits
+  assert.equal(byId.get('btn-re-undo').disabled, false);
+  byId.get('btn-re-undo').click();
+  byId.get('btn-re-undo').click();
+  assert.notEqual(byId.get('re-board-grid').children[0].dataset.bonus, 'BLOCKED');
+  byId.get('btn-re-redo').click();
+  assert.equal(byId.get('re-board-grid').children[0].dataset.bonus, 'BLOCKED');
+
+  // Export ASCII & re-import ASCII pattern
+  byId.get('btn-re-export-ascii').click();
+  assert.equal(byId.get('re-io-drawer').classList.contains('hidden'), false);
+  const exportedAscii = byId.get('re-io-text').value;
+  assert.match(exportedAscii, /X/);
+  byId.get('btn-re-toggle-import').click();
+  byId.get('re-io-text').value = [
+    '# Mini Cross (7x7)',
+    'X  .  . 3W  .  .  X',
+    '. 4L  .  .  . 4L  .',
+    '.  . 2L  . 2L  .  .',
+    '3W .  . ◎  .  . 3W',
+    '.  . 2L  . 2L  .  .',
+    '. 4L  .  .  . 4L  .',
+    'X  .  . 3W  .  .  X'
+  ].join('\n');
+  byId.get('btn-re-io-apply').click();
+  assert.equal(byId.get('re-width').value, '7');
+  assert.equal(byId.get('re-height').value, '7');
+  assert.equal(byId.get('re-board-grid').children.length, 49);
+  assert.equal(byId.get('re-board-grid').children[0].dataset.bonus, 'BLOCKED');
+  assert.equal(byId.get('re-board-grid').children[1 * 7 + 1].dataset.bonus, 'QUADRUPLE_LETTER');
+
+  // Name the custom ruleset, set rack size to 8 & Horizontal Wrap, then Save
+  byId.get('re-name').value = 'My Arena 7x7';
+  byId.get('re-wrap-h').checked = true;
+  byId.get('re-rack-size').value = '8';
+  byId.get('ruleset-editor-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+
+  assert.equal(byId.get('modal-ruleset-editor').classList.contains('hidden'), true);
+  assert.equal(byId.get('home-hero-ruleset').textContent, 'My Arena 7x7');
+  const savedJson = JSON.parse(localStorage.getItem('cw-custom-rulesets'));
+  assert.equal(savedJson.length, 1);
+  assert.equal(savedJson[0].name, 'My Arena 7x7');
+  assert.equal(savedJson[0].width, 7);
+  assert.equal(savedJson[0].rackSize, 8);
+
+  // Pin & unpin custom ruleset card on Home
+  const savedId = savedJson[0].id;
+  const pinBtn = byId.get('home-rulesets-list').querySelector(`[data-pin-ruleset="${savedId}"]`);
+  assert.ok(pinBtn, 'Custom ruleset card should expose Pin action button');
+  pinBtn.click();
+  assert.equal(JSON.parse(localStorage.getItem('cw-pinned-rulesets')).includes(savedId), true);
+
+  // Quick Play launches a real 7x7 custom board match with 8-tile rack and painted walls
+  byId.get('btn-quick-play').click();
+  const customMatchReady = await waitForCondition(() =>
+    !byId.get('screen-match').classList.contains('hidden') &&
+    byId.get('board-grid').children.length === 49 &&
+    byId.get('rack-row').children.length === 8
+  );
+  assert.equal(customMatchReady, true, 'Quick Play should launch the saved custom ruleset & painted board');
+  assert.equal(byId.get('board-grid').children[0].classList.contains('bonus-BLOCKED'), true);
+  assert.equal(byId.get('board-grid').children[1 * 7 + 1].classList.contains('bonus-QUADRUPLE_LETTER'), true);
+
+  // Return Home and delete the custom ruleset -> reverts active selection cleanly to Standard
+  byId.get('btn-back-home').click();
+  const delBtn = byId.get('home-rulesets-list').querySelector(`[data-delete-ruleset="${savedId}"]`);
+  assert.ok(delBtn, 'Custom ruleset card should expose Delete action button');
+  delBtn.click();
+  assert.equal(JSON.parse(localStorage.getItem('cw-custom-rulesets')).length, 0);
+  assert.equal(byId.get('home-hero-ruleset').textContent, 'Standard 15×15');
+
+  // Escape closes Ruleset Editor modal cleanly
+  byId.get('btn-home-new-rules').click();
+  assert.equal(byId.get('modal-ruleset-editor').classList.contains('hidden'), false);
+  sandbox.dispatchEvent({ type: 'keydown', key: 'Escape', target: document.body, preventDefault() {} });
+  assert.equal(byId.get('modal-ruleset-editor').classList.contains('hidden'), true);
+});
+
 

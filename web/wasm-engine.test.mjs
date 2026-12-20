@@ -1555,3 +1555,131 @@ test('PR #3 batch 2 multiplayer hardening: hostId authZ, mixed E2E fail-closed, 
   cancellingMgr.leaveRoom(true);
   await assert.rejects(() => pendingJoin, /cancelled/i);
 });
+
+test('Ruleset & Custom Board Studio: previewBonusLayout, ASCII import/export round-trip, and playing custom ruleset & board', () => {
+  // 1. Preview scaled and geometric layouts
+  const scaledPrev = j(
+    api.previewBonusLayout(
+      JSON.stringify({ width: 9, height: 9, bonusKind: 'SCALED_CLASSIC', wrapH: true, wrapV: false, language: 'en' })
+    )
+  );
+  assert.equal(scaledPrev.ok, true);
+  assert.equal(scaledPrev.width, 9);
+  assert.equal(scaledPrev.height, 9);
+  assert.ok(scaledPrev.bonuses.length > 0);
+  assert.equal(scaledPrev.startZone.length, 1);
+  assert.deepEqual(scaledPrev.startZone[0], { x: 4, y: 4 });
+  assert.ok(scaledPrev.autoBagSize >= 20);
+
+  // 2. Custom painted board ASCII export & parse round-trip (7x5 non-square with walls and 4L)
+  const customConfig = {
+    name: 'Bridge Arena',
+    width: 7,
+    height: 5,
+    bonusKind: 'CUSTOM',
+    customOverrides: [
+      { x: 0, y: 0, bonus: 'BLOCKED' },
+      { x: 6, y: 0, bonus: 'BLOCKED' },
+      { x: 0, y: 4, bonus: 'BLOCKED' },
+      { x: 6, y: 4, bonus: 'BLOCKED' },
+      { x: 1, y: 2, bonus: 'QUADRUPLE_LETTER' },
+      { x: 5, y: 2, bonus: 'QUADRUPLE_LETTER' },
+      { x: 3, y: 2, bonus: 'DOUBLE_WORD' },
+      // Attempting to block start zone (3,2) must be ignored
+      { x: 3, y: 2, bonus: 'BLOCKED' }
+    ]
+  };
+  const exported = j(api.exportBoardPatternAscii(JSON.stringify(customConfig)));
+  assert.equal(exported.ok, true);
+  assert.match(exported.ascii, /^# Bridge Arena \(7x5\)/);
+  assert.match(exported.ascii, /\b4L\b/);
+  assert.match(exported.ascii, /\bX\b/);
+
+  const reparsed = j(api.parseBoardPattern(exported.ascii));
+  assert.equal(reparsed.ok, true);
+  assert.equal(reparsed.width, 7);
+  assert.equal(reparsed.height, 5);
+  assert.equal(reparsed.name, 'Bridge Arena');
+  assert.equal(
+    reparsed.overrides.some((o) => o.x === 0 && o.y === 0 && o.bonus === 'BLOCKED'),
+    true,
+    'Corner wall should round-trip through ASCII export/import'
+  );
+  assert.equal(
+    reparsed.overrides.some((o) => o.x === 1 && o.y === 2 && o.bonus === 'QUADRUPLE_LETTER'),
+    true,
+    '4L bonus should round-trip through ASCII export/import'
+  );
+  assert.equal(
+    reparsed.overrides.some((o) => o.x === 3 && o.y === 2 && o.bonus === 'BLOCKED'),
+    false,
+    'Start zone square must never become BLOCKED'
+  );
+
+  // Invalid dimensions rejected cleanly
+  const badPattern = j(api.parseBoardPattern('. .\n. .'));
+  assert.equal(badPattern.ok, false);
+
+  // 3. Launch a live STANDARD match using custom ruleset & custom board
+  const customRuleset = {
+    id: 'custom-arena-test',
+    name: 'Bridge Arena',
+    width: 9,
+    height: 7,
+    wrapH: true,
+    wrapV: false,
+    bonusKind: 'CUSTOM',
+    customOverrides: [
+      { x: 0, y: 0, bonus: 'BLOCKED' },
+      { x: 8, y: 6, bonus: 'BLOCKED' },
+      { x: 2, y: 3, bonus: 'QUADRUPLE_LETTER' },
+      { x: 4, y: 3, bonus: 'DOUBLE_WORD' }
+    ],
+    rackSize: 9,
+    fullRackBonus: 65,
+    allowReverseH: true,
+    allowReverseV: false,
+    doubleBidirectionalWords: true,
+    addedWords: 'ZZQX',
+    bannedWords: 'THE'
+  };
+  const started = j(
+    api.startMode(
+      JSON.stringify({
+        gameMode: 'STANDARD',
+        mode: 'SOLO_AI',
+        playerCount: 2,
+        preset: customRuleset.id,
+        language: 'en',
+        aiLevel: 3,
+        seed: 777,
+        customRuleset: JSON.stringify(customRuleset)
+      })
+    )
+  );
+  assert.equal(started.ok, true, `Custom ruleset failed to start: ${started.error}`);
+  assert.equal(started.state.rulesetName, 'Bridge Arena');
+  assert.equal(started.state.board.width, 9);
+  assert.equal(started.state.board.height, 7);
+  assert.equal(started.state.wrapH, true);
+  assert.equal(started.state.rack.length, 9);
+  assert.equal(
+    started.state.board.bonuses.some((b) => b.x === 0 && b.y === 0 && b.type === 'BLOCKED'),
+    true,
+    'Live board should contain painted BLOCKED wall'
+  );
+  assert.equal(
+    started.state.board.bonuses.some((b) => b.x === 2 && b.y === 3 && b.type === 'QUADRUPLE_LETTER'),
+    true,
+    'Live board should contain painted 4L bonus'
+  );
+
+  // Verify custom word overrides are active in the match lexicon
+  const addedLookup = j(api.lookupWord('ZZQX'));
+  assert.equal(addedLookup.ok, true);
+  assert.equal(addedLookup.valid, true, 'Custom addedWords must be accepted by active match lexicon');
+  const bannedLookup = j(api.lookupWord('THE'));
+  assert.equal(bannedLookup.ok, true);
+  assert.equal(bannedLookup.valid, false, 'Custom bannedWords must be rejected by active match lexicon');
+});
+

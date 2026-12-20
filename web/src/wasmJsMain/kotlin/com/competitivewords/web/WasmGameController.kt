@@ -92,8 +92,26 @@ internal object WasmGameController {
                         bool("wrapH", r.topology.wrapHorizontal)
                         bool("wrapV", r.topology.wrapVertical)
                         bool("shifty", r.isShiftyMode)
+                        int("shiftyIntervalTurns", r.shiftyIntervalTurns)
+                        bool("shiftyLineShiftsEnabled", r.shiftyLineShiftsEnabled)
+                        bool("shiftyRingRotationEnabled", r.shiftyRingRotationEnabled)
+                        bool("shiftyRingCenterOnly", r.shiftyRingCenterOnly)
                         bool("fourWay", r.hasOppositeDirections)
+                        bool("allowReverseH", r.allowReverseHorizontal)
+                        bool("allowReverseV", r.allowReverseVertical)
                         bool("bidirectional", r.isBidirectionalDoubleEffective())
+                        bool("doubleBidirectionalWords", r.doubleBidirectionalWords)
+                        bool("triplePalindromeWords", r.triplePalindromeWords)
+                        bool("allowStealBlank", r.allowStealBlank)
+                        bool("mysteryBonusSquares", r.mysteryBonusSquares)
+                        int("handicapBlankDeficit", r.handicapBlankDeficit)
+                        str("bonusKind", r.bonusLayout.kind.name)
+                        str("geometricPattern", r.bonusLayout.geometricPattern.name)
+                        long("seed", r.bonusLayout.seed)
+                        bool("autoScaleTileBag", r.autoScaleTileBag)
+                        int("targetTileBagSize", r.targetTileBagSize)
+                        int("minBagSizeForSwap", r.minBagSizeForSwap)
+                        bool("freePlayHonorRules", r.freePlayHonorRules)
                         bool("disconnected", false)
                         int("rackSize", r.rackSize)
                         int("fullRackBonus", r.fullRackBonus)
@@ -775,7 +793,7 @@ internal object WasmGameController {
         val requestedLang = languageCode.trim().takeIf { it.isNotEmpty() }?.let { LanguageRegistry.get(it).code }
         val useExplicitLang = requestedLang != null && (active == null || requestedLang != active.languageCode)
         val primaryLang = if (useExplicitLang) {
-            requestedLang!!
+            requestedLang
         } else {
             active?.languageCode ?: requestedLang ?: loadedLexicons.keys.firstOrNull() ?: "en"
         }
@@ -824,6 +842,15 @@ internal object WasmGameController {
             arr("suggestions") { for (s in chosen.prefixSuggestions) str(s) }
         }
     }
+
+    fun previewBonusLayout(configJson: String): String =
+        WasmRulesetStudio.previewBonusLayout(configJson)
+
+    fun parseBoardPattern(rawInput: String): String =
+        WasmRulesetStudio.parseBoardPattern(rawInput)
+
+    fun exportBoardPatternAscii(configJson: String): String =
+        WasmRulesetStudio.exportBoardPatternAscii(configJson)
 
     private fun maybeGenerateAiReaction(
         prevBoard: Board,

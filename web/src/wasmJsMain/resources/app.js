@@ -80,6 +80,12 @@
     recentGames: []
   };
 
+  const STORAGE_CUSTOM_RULESETS = 'cw-custom-rulesets';
+  const STORAGE_PINNED_RULESETS = 'cw-pinned-rulesets';
+  let customRulesets = [];
+  let pinnedRulesetIds = new Set();
+  let showAllRulesets = false;
+
   const DEFAULT_DISPLAY_PREFS = {
     highContrast: false,
     boardTheme: 'CLASSIC_IVORY',
@@ -121,6 +127,99 @@
     try {
       localStorage.setItem('cw-browser-stats', JSON.stringify(browserStats));
     } catch {}
+  }
+
+  function loadCustomRulesets() {
+    try {
+      const raw = localStorage.getItem(STORAGE_CUSTOM_RULESETS);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        customRulesets = parsed
+          .filter((r) => r && typeof r === 'object' && typeof r.id === 'string' && r.id.trim())
+          .map((r) => ({ ...r, isCustom: true }));
+      }
+    } catch {}
+  }
+
+  function saveCustomRulesets() {
+    try {
+      localStorage.setItem(STORAGE_CUSTOM_RULESETS, JSON.stringify(customRulesets));
+    } catch {}
+  }
+
+  function loadPinnedRulesets() {
+    try {
+      const raw = localStorage.getItem(STORAGE_PINNED_RULESETS);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        pinnedRulesetIds = new Set(parsed.map(String));
+      }
+    } catch {}
+  }
+
+  function savePinnedRulesets() {
+    try {
+      localStorage.setItem(STORAGE_PINNED_RULESETS, JSON.stringify(Array.from(pinnedRulesetIds)));
+    } catch {}
+  }
+
+  function allAvailableRulesets() {
+    const builtIns = (catalog?.presets || []).map((p) => ({ ...p, isCustom: false }));
+    return [...builtIns, ...customRulesets];
+  }
+
+  function findRulesetById(id) {
+    const all = allAvailableRulesets();
+    return all.find((r) => r.id === id) || all[0] || null;
+  }
+
+  function formatTopologyLabel(wrapH, wrapV) {
+    if (wrapH && wrapV) return 'Torus';
+    if (wrapH) return 'Side-wrap';
+    if (wrapV) return 'Vertical-wrap';
+    return 'Flat';
+  }
+
+  function formatBonusKindLabel(kind) {
+    switch (String(kind || 'SCALED_CLASSIC').toUpperCase()) {
+      case 'REPEATING_GEOMETRIC': return 'Geometric';
+      case 'SYMMETRIC_RANDOM': return 'Sym. Random';
+      case 'FULLY_RANDOM': return 'Random';
+      case 'CUSTOM': return 'Custom Board';
+      default: return 'Standard';
+    }
+  }
+
+  function formatRulesetSpec(r) {
+    if (!r) return '15×15 • Flat • 7 tiles';
+    const w = Number(r.width || r.boardWidth) || 15;
+    const h = Number(r.height || r.boardHeight) || 15;
+    const parts = [`${w}×${h}`, formatTopologyLabel(!!r.wrapH, !!r.wrapV), `${Number(r.rackSize) || 7} tiles`];
+    if (r.bonusKind && r.bonusKind !== 'SCALED_CLASSIC' && r.bonusKind !== 'SCALED_STANDARD') {
+      parts.push(formatBonusKindLabel(r.bonusKind));
+    }
+    if (Number(r.shiftyIntervalTurns) > 0) parts.push(`Shifty ${r.shiftyIntervalTurns}t`);
+    if (r.allowReverseH || r.allowReverseV) parts.push('Reverse');
+    if (r.doubleBidirectionalWords) parts.push('↔×2');
+    if (r.triplePalindromeWords) parts.push('Pal×3');
+    if (r.allowStealBlank) parts.push('Steal Blank');
+    if (r.mysteryBonusSquares) parts.push('Mystery');
+    if (r.freePlayHonorRules) parts.push('Free-Play');
+    return parts.join(' • ');
+  }
+
+  function syncPresetSelectors() {
+    const all = allAvailableRulesets();
+    if (!all.length) return;
+    const presetTargets = [el('cfg-preset'), el('mp-host-preset')];
+    for (const sel of presetTargets) {
+      if (!sel) continue;
+      const prev = sel.value || lastMatchConfig.preset || 'STANDARD';
+      const fallback = all.some((r) => r.id === prev) ? prev : (all.some((r) => r.id === lastMatchConfig.preset) ? lastMatchConfig.preset : 'STANDARD');
+      populateSelectOptions(sel, all, 'id', (p) => (p.isCustom ? `${p.name} (Custom)` : p.name), fallback);
+    }
   }
 
   function closeMatchOverflowMenu() {
@@ -736,10 +835,7 @@
       if (copyBtn) reactBar.appendChild(copyBtn);
     }
 
-    const presetTargets = [el('cfg-preset'), el('mp-host-preset')];
-    for (const sel of presetTargets) {
-      populateSelectOptions(sel, catalog.presets, 'id', (p) => p.name, 'STANDARD');
-    }
+    syncPresetSelectors();
 
     const langTargets = [el('cfg-language'), el('mp-host-language'), el('home-language-select')];
     for (const sel of langTargets) {
@@ -829,7 +925,7 @@
     }
 
     // 2. Hero Quick-Play Card (ruleset, 4-band AI skill bar, summary line)
-    const activePreset = (catalog.presets || []).find((p) => p.id === lastMatchConfig.preset) || catalog.presets?.[0];
+    const activePreset = findRulesetById(lastMatchConfig.preset);
     const activeLang = (catalog.languages || []).find((l) => l.code === lastMatchConfig.language) || catalog.languages?.[0];
     const aiLevel = Number(lastMatchConfig.aiLevel) || 5;
     const band = aiBandForLevel(aiLevel);
@@ -843,7 +939,8 @@
 
     const qpSummary = el('quick-play-summary');
     if (qpSummary) {
-      qpSummary.textContent = `${activePreset?.name || 'Standard'} • ${activeLang?.displayName || 'English'} • Level ${aiLevel}`;
+      const dims = activePreset ? `${activePreset.width || 15}×${activePreset.height || 15}` : '15×15';
+      qpSummary.textContent = `${activePreset?.name || 'Standard'} (${dims}) • ${activeLang?.displayName || 'English'} • Level ${aiLevel}`;
     }
 
     const skillHeading = el('home-skill-heading');
@@ -858,15 +955,16 @@
       btn.classList.toggle('active', btn.dataset.aiBand === band.id);
     });
 
-    // 3. Featured Presets Strip (Android LazyRow) & Rulesets Section (Android RulesetsSection)
+    // 3. Featured Presets Strip (Android LazyRow) & Game Rules Section (Android RulesetsSection)
     const strip = el('home-preset-strip');
     const rulesetList = el('home-rulesets-list');
+    const toggleBtn = el('btn-home-rulesets-toggle');
     if (strip) strip.textContent = '';
     if (rulesetList) rulesetList.textContent = '';
 
     for (const preset of (catalog.presets || [])) {
       const isSelected = preset.id === lastMatchConfig.preset;
-      const specText = preset.summary || `${preset.boardSize || 15}×${preset.boardSize || 15}`;
+      const specText = formatRulesetSpec(preset);
 
       if (strip) {
         const card = document.createElement('button');
@@ -892,15 +990,45 @@
         card.addEventListener('click', () => {
           lastMatchConfig.preset = preset.id;
           if (el('cfg-preset')) el('cfg-preset').value = preset.id;
+          if (el('mp-host-preset')) el('mp-host-preset').value = preset.id;
           renderHomeScreen();
         });
         strip.appendChild(card);
       }
+    }
 
-      if (rulesetList) {
-        const row = document.createElement('button');
-        row.type = 'button';
-        row.className = isSelected ? 'ruleset-card active' : 'ruleset-card';
+    if (rulesetList) {
+      const allRules = allAvailableRulesets();
+      const sortedRules = [...allRules].sort((a, b) => {
+        const aActive = a.id === lastMatchConfig.preset ? 0 : 1;
+        const bActive = b.id === lastMatchConfig.preset ? 0 : 1;
+        if (aActive !== bActive) return aActive - bActive;
+        const aPin = pinnedRulesetIds.has(a.id) ? 0 : 1;
+        const bPin = pinnedRulesetIds.has(b.id) ? 0 : 1;
+        if (aPin !== bPin) return aPin - bPin;
+        const aCust = a.isCustom ? 0 : 1;
+        const bCust = b.isCustom ? 0 : 1;
+        if (aCust !== bCust) return aCust - bCust;
+        return 0;
+      });
+      const pinnedCount = sortedRules.filter((r) => pinnedRulesetIds.has(r.id)).length;
+      const collapsedLimit = Math.max(3, 1 + pinnedCount);
+      const visibleRules = showAllRulesets ? sortedRules : sortedRules.slice(0, collapsedLimit);
+
+      for (const rule of visibleRules) {
+        const isSelected = rule.id === lastMatchConfig.preset;
+        const isPinned = pinnedRulesetIds.has(rule.id);
+        const specText = formatRulesetSpec(rule);
+
+        const card = document.createElement('div');
+        card.className = isSelected ? 'ruleset-card active' : 'ruleset-card';
+        card.dataset.rulesetId = rule.id;
+
+        const mainBtn = document.createElement('button');
+        mainBtn.type = 'button';
+        mainBtn.className = 'ruleset-card-main';
+        mainBtn.dataset.selectRuleset = rule.id;
+
         const copy = document.createElement('div');
         copy.className = 'ruleset-card-copy';
         const tRow = document.createElement('div');
@@ -913,12 +1041,23 @@
         }
         const nm = document.createElement('span');
         nm.className = 'ruleset-card-name';
-        nm.textContent = preset.name;
+        nm.textContent = rule.name;
         tRow.appendChild(nm);
-        if (preset.id === 'STANDARD') {
+        if (isPinned) {
+          const pinPill = document.createElement('span');
+          pinPill.className = 'pill pill-pinned';
+          pinPill.textContent = 'Pinned';
+          tRow.appendChild(pinPill);
+        }
+        if (rule.id === 'STANDARD') {
           const pill = document.createElement('span');
           pill.className = 'pill pill-ruleset';
           pill.textContent = 'Standard';
+          tRow.appendChild(pill);
+        } else if (rule.isCustom) {
+          const pill = document.createElement('span');
+          pill.className = 'pill pill-custom';
+          pill.textContent = 'Custom';
           tRow.appendChild(pill);
         }
         const sp = document.createElement('div');
@@ -926,13 +1065,82 @@
         sp.textContent = specText;
         copy.appendChild(tRow);
         copy.appendChild(sp);
-        row.appendChild(copy);
-        row.addEventListener('click', () => {
-          lastMatchConfig.preset = preset.id;
-          if (el('cfg-preset')) el('cfg-preset').value = preset.id;
+        mainBtn.appendChild(copy);
+        mainBtn.addEventListener('click', () => {
+          lastMatchConfig.preset = rule.id;
+          if (el('cfg-preset')) el('cfg-preset').value = rule.id;
+          if (el('mp-host-preset')) el('mp-host-preset').value = rule.id;
           renderHomeScreen();
         });
-        rulesetList.appendChild(row);
+
+        const actions = document.createElement('div');
+        actions.className = 'ruleset-card-actions';
+
+        const pinBtn = document.createElement('button');
+        pinBtn.type = 'button';
+        pinBtn.className = isPinned ? 'ruleset-icon-btn pinned' : 'ruleset-icon-btn';
+        pinBtn.dataset.pinRuleset = rule.id;
+        pinBtn.title = isPinned ? 'Unpin ruleset' : 'Pin ruleset';
+        pinBtn.setAttribute('aria-label', `${isPinned ? 'Unpin' : 'Pin'} ${rule.name}`);
+        pinBtn.setAttribute('aria-pressed', isPinned ? 'true' : 'false');
+        pinBtn.textContent = '📌';
+        pinBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (pinnedRulesetIds.has(rule.id)) pinnedRulesetIds.delete(rule.id);
+          else pinnedRulesetIds.add(rule.id);
+          savePinnedRulesets();
+          renderHomeScreen();
+        });
+        actions.appendChild(pinBtn);
+
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'ruleset-icon-btn';
+        editBtn.dataset.editRuleset = rule.id;
+        editBtn.title = rule.isCustom ? 'Edit ruleset & custom board' : 'Copy & customize ruleset';
+        editBtn.setAttribute('aria-label', `${rule.isCustom ? 'Edit' : 'Copy and customize'} ${rule.name}`);
+        editBtn.textContent = rule.isCustom ? '✎' : '⧉';
+        editBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          openRulesetEditor(rule, { copyAsNew: !rule.isCustom });
+        });
+        actions.appendChild(editBtn);
+
+        if (rule.isCustom) {
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'ruleset-icon-btn danger';
+          delBtn.dataset.deleteRuleset = rule.id;
+          delBtn.title = 'Delete custom ruleset';
+          delBtn.setAttribute('aria-label', `Delete ${rule.name}`);
+          delBtn.textContent = '🗑';
+          delBtn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            customRulesets = customRulesets.filter((c) => c.id !== rule.id);
+            pinnedRulesetIds.delete(rule.id);
+            if (lastMatchConfig.preset === rule.id) {
+              lastMatchConfig.preset = 'STANDARD';
+            }
+            saveCustomRulesets();
+            savePinnedRulesets();
+            syncPresetSelectors();
+            renderHomeScreen();
+          });
+          actions.appendChild(delBtn);
+        }
+
+        card.appendChild(mainBtn);
+        card.appendChild(actions);
+        rulesetList.appendChild(card);
+      }
+
+      if (toggleBtn) {
+        if (sortedRules.length > collapsedLimit) {
+          toggleBtn.classList.remove('hidden');
+          toggleBtn.textContent = showAllRulesets ? 'Show fewer' : `Show all (${sortedRules.length})`;
+        } else {
+          toggleBtn.classList.add('hidden');
+        }
       }
     }
 
@@ -1217,6 +1425,18 @@
         ...normalizedConfig,
         seed: normalizedConfig.seed || Date.now()
       };
+      if (normalizedConfig.gameMode === 'STANDARD') {
+        if (normalizedConfig.customRuleset) {
+          payload.customRuleset = typeof normalizedConfig.customRuleset === 'string'
+            ? normalizedConfig.customRuleset
+            : JSON.stringify(normalizedConfig.customRuleset);
+        } else {
+          const selectedRule = findRulesetById(normalizedConfig.preset);
+          if (selectedRule?.isCustom) {
+            payload.customRuleset = JSON.stringify(selectedRule);
+          }
+        }
+      }
       if (!catalogMode(normalizedConfig.gameMode)?.usesBoardSize) {
         delete payload.boardSize;
       }
@@ -1230,7 +1450,8 @@
       }
       stopTicker();
       setActiveScreen('match');
-      lastMatchConfig = { ...lastMatchConfig, ...normalizedConfig };
+      const { customRuleset: _ephemeralCustomRuleset, ...persistedConfig } = normalizedConfig;
+      lastMatchConfig = { ...lastMatchConfig, ...persistedConfig };
       activeMatchConfig = { ...lastMatchConfig };
       lastRecordedFinishKey = null;
       matchState = res.state;
@@ -2860,7 +3081,7 @@
   }
 
   function anyModalOpen() {
-    return ['modal-new-match', 'modal-multiplayer', 'modal-display', 'modal-how-to-play',
+    return ['modal-new-match', 'modal-ruleset-editor', 'modal-multiplayer', 'modal-display', 'modal-how-to-play',
       'modal-item-target', 'modal-blank', 'modal-lookup', 'modal-bag', 'modal-inspect', 'modal-handoff']
       .some((id) => {
         const node = el(id);
@@ -2870,7 +3091,7 @@
 
   function handleKeyDown(ev) {
     if (ev.key === 'Escape') {
-      const openModals = ['modal-new-match', 'modal-multiplayer', 'modal-display', 'modal-how-to-play',
+      const openModals = ['modal-new-match', 'modal-ruleset-editor', 'modal-multiplayer', 'modal-display', 'modal-how-to-play',
         'modal-item-target', 'modal-blank', 'modal-lookup', 'modal-bag', 'modal-inspect']
         .map((id) => el(id))
         .filter((node) => node && !node.classList.contains('hidden'));
@@ -3750,6 +3971,819 @@
     }
   }
 
+  // -------------------------------------------------------------------------
+  // Ruleset & Custom Board Studio (matches Android RulesetEditorScreen + BonusLayoutStudio)
+  // -------------------------------------------------------------------------
+  const RE_BONUS_LABELS = {
+    DOUBLE_LETTER: '2L',
+    TRIPLE_LETTER: '3L',
+    QUADRUPLE_LETTER: '4L',
+    DOUBLE_WORD: '2W',
+    TRIPLE_WORD: '3W',
+    BLOCKED: '■',
+    NONE: ''
+  };
+
+  let reState = {
+    editingId: null,
+    width: 15,
+    height: 15,
+    wrapH: false,
+    wrapV: false,
+    bonusKind: 'SCALED_CLASSIC',
+    geometricPattern: 'RINGS',
+    seed: 42,
+    customOverrides: new Map(), // "x,y" -> BonusSquareType
+    previewBonuses: new Map(),  // "x,y" -> BonusSquareType
+    startZoneSet: new Set(),    // "x,y"
+    activeBrush: 'DOUBLE_WORD',
+    symmetry: 'FOUR_WAY',
+    isPainting: false,
+    lastPointerPaintTs: 0,
+    undoStack: [],
+    redoStack: [],
+    ioMode: null,
+    autoName: 'Standard 15×15',
+    autoBagSize: 100
+  };
+
+  function reCoordKey(x, y) {
+    return `${x},${y}`;
+  }
+
+  function serializeOverridesArray(map) {
+    const out = [];
+    for (const [key, bonus] of map.entries()) {
+      const [xs, ys] = key.split(',');
+      const x = Number(xs);
+      const y = Number(ys);
+      if (Number.isInteger(x) && Number.isInteger(y) && bonus) {
+        out.push({ x, y, bonus });
+      }
+    }
+    return out;
+  }
+
+  function overridesArrayToMap(arr) {
+    const map = new Map();
+    if (!Array.isArray(arr)) return map;
+    for (const item of arr) {
+      if (!item || typeof item !== 'object') continue;
+      const x = Number(item.x);
+      const y = Number(item.y);
+      const bonus = String(item.bonus || item.type || '').trim().toUpperCase();
+      if (Number.isInteger(x) && Number.isInteger(y) && bonus) {
+        map.set(reCoordKey(x, y), bonus);
+      }
+    }
+    return map;
+  }
+
+  function computeFallbackStartZone(width, height) {
+    const xs = width % 2 === 1 ? [Math.floor(width / 2)] : [width / 2 - 1, width / 2];
+    const ys = height % 2 === 1 ? [Math.floor(height / 2)] : [height / 2 - 1, height / 2];
+    const set = new Set();
+    for (const x of xs) {
+      for (const y of ys) set.add(reCoordKey(x, y));
+    }
+    return set;
+  }
+
+  function syncReUndoButtons() {
+    const undoBtn = el('btn-re-undo');
+    const redoBtn = el('btn-re-redo');
+    if (undoBtn) undoBtn.disabled = reState.undoStack.length === 0;
+    if (redoBtn) redoBtn.disabled = reState.redoStack.length === 0;
+  }
+
+  function pushReUndo() {
+    reState.undoStack.push({
+      width: reState.width,
+      height: reState.height,
+      bonusKind: reState.bonusKind,
+      overrides: new Map(reState.customOverrides)
+    });
+    if (reState.undoStack.length > 40) reState.undoStack.shift();
+    reState.redoStack = [];
+    syncReUndoButtons();
+  }
+
+  function snapshotPreviewToCustomOverrides() {
+    const next = new Map();
+    for (const [k, b] of reState.previewBonuses.entries()) {
+      if (b && b !== 'NONE') next.set(k, b);
+    }
+    for (const sk of reState.startZoneSet) {
+      if (!next.has(sk)) next.set(sk, 'NONE');
+    }
+    reState.customOverrides = next;
+    reState.bonusKind = 'CUSTOM';
+    if (el('re-bonus-kind')) el('re-bonus-kind').value = 'CUSTOM';
+  }
+
+  function promoteToCustomBoardIfNeeded() {
+    if (reState.bonusKind !== 'CUSTOM') {
+      snapshotPreviewToCustomOverrides();
+    }
+  }
+
+  function reSymmetryCoords(x, y, w, h, mode) {
+    const raw = [[x, y]];
+    if (mode === 'HORIZONTAL' || mode === 'FOUR_WAY' || mode === 'EIGHT_WAY') {
+      raw.push([w - 1 - x, y]);
+    }
+    if (mode === 'VERTICAL' || mode === 'FOUR_WAY' || mode === 'EIGHT_WAY') {
+      raw.push([x, h - 1 - y]);
+    }
+    if (mode === 'FOUR_WAY' || mode === 'EIGHT_WAY' || mode === 'ROTATIONAL_180') {
+      raw.push([w - 1 - x, h - 1 - y]);
+    }
+    if (mode === 'EIGHT_WAY' && w === h) {
+      raw.push([y, x], [w - 1 - y, x], [y, h - 1 - x], [w - 1 - y, h - 1 - x]);
+    }
+    const seen = new Set();
+    const out = [];
+    for (const [cx, cy] of raw) {
+      if (cx < 0 || cx >= w || cy < 0 || cy >= h) continue;
+      const k = reCoordKey(cx, cy);
+      if (!seen.has(k)) {
+        seen.add(k);
+        out.push([cx, cy]);
+      }
+    }
+    return out;
+  }
+
+  function setReError(msg) {
+    const errEl = el('re-error');
+    if (!errEl) return;
+    if (msg) {
+      errEl.textContent = msg;
+      errEl.classList.remove('hidden');
+    } else {
+      errEl.textContent = '';
+      errEl.classList.add('hidden');
+    }
+  }
+
+  function syncReConditionalControls() {
+    const kind = reState.bonusKind;
+    el('re-geo-pattern-field')?.classList.toggle('hidden', kind !== 'REPEATING_GEOMETRIC');
+    el('re-seed-field')?.classList.toggle('hidden', kind !== 'SYMMETRIC_RANDOM' && kind !== 'FULLY_RANDOM');
+
+    const badge = el('re-mode-badge');
+    if (badge) badge.textContent = kind === 'CUSTOM' ? 'Custom Painted' : formatBonusKindLabel(kind);
+
+    const revEnabled = Boolean(el('re-rev-h')?.checked || el('re-rev-v')?.checked);
+    const bidir = el('re-bidir-double');
+    const pal = el('re-palindrome-triple');
+    if (bidir) {
+      bidir.disabled = !revEnabled;
+      if (!revEnabled) bidir.checked = false;
+    }
+    if (pal) {
+      pal.disabled = !revEnabled;
+      if (!revEnabled) pal.checked = false;
+    }
+
+    const shiftyInterval = Number(el('re-shifty-interval')?.value || 0);
+    el('re-shifty-options')?.classList.toggle('hidden', shiftyInterval <= 0);
+
+    const autoBag = el('re-auto-bag')?.checked !== false;
+    const manualBag = el('re-manual-bag');
+    if (manualBag) {
+      manualBag.disabled = autoBag;
+      if (autoBag) manualBag.value = String(reState.autoBagSize || 100);
+    }
+
+    document.querySelectorAll('[data-re-size]').forEach((btn) => {
+      const sz = Number(btn.dataset.reSize);
+      btn.classList.toggle('active', reState.width === sz && reState.height === sz);
+    });
+  }
+
+  function buildReLayoutPayload(nameOverride = null) {
+    const rawName = nameOverride != null ? nameOverride : (el('re-name')?.value?.trim() || reState.autoName || 'Custom Board');
+    return {
+      name: rawName,
+      width: reState.width,
+      height: reState.height,
+      wrapH: Boolean(el('re-wrap-h')?.checked),
+      wrapV: Boolean(el('re-wrap-v')?.checked),
+      language: lastMatchConfig.language || 'en',
+      bonusKind: reState.bonusKind,
+      geometricPattern: el('re-geo-pattern')?.value || reState.geometricPattern || 'RINGS',
+      seed: Number(el('re-seed')?.value) || reState.seed || 42,
+      customOverrides: reState.bonusKind === 'CUSTOM' ? serializeOverridesArray(reState.customOverrides) : []
+    };
+  }
+
+  function paintReSquare(x, y, recordUndo = true) {
+    if (recordUndo) pushReUndo();
+    promoteToCustomBoardIfNeeded();
+    const brush = reState.activeBrush || 'DOUBLE_WORD';
+    const targets = reSymmetryCoords(x, y, reState.width, reState.height, reState.symmetry);
+    for (const [tx, ty] of targets) {
+      const k = reCoordKey(tx, ty);
+      const isStart = reState.startZoneSet.has(k);
+      if (brush === 'BLOCKED' && isStart) continue;
+      if (brush === 'NONE') {
+        if (isStart) reState.customOverrides.set(k, 'NONE');
+        else reState.customOverrides.delete(k);
+      } else {
+        reState.customOverrides.set(k, brush);
+      }
+    }
+    refreshRulesetBoardPreview();
+  }
+
+  function refreshRulesetBoardPreview() {
+    reState.width = Math.max(5, Math.min(25, Number(el('re-width')?.value) || reState.width || 15));
+    reState.height = Math.max(5, Math.min(25, Number(el('re-height')?.value) || reState.height || 15));
+    reState.wrapH = Boolean(el('re-wrap-h')?.checked);
+    reState.wrapV = Boolean(el('re-wrap-v')?.checked);
+    const rawKind = el('re-bonus-kind')?.value || reState.bonusKind || 'SCALED_CLASSIC';
+    reState.bonusKind = rawKind === 'SCALED_STANDARD' ? 'SCALED_CLASSIC' : rawKind;
+    reState.geometricPattern = el('re-geo-pattern')?.value || reState.geometricPattern || 'RINGS';
+    reState.seed = Number(el('re-seed')?.value) || reState.seed || 42;
+
+    const bonuses = new Map();
+    let startSet = computeFallbackStartZone(reState.width, reState.height);
+    let autoName = `${reState.width}×${reState.height} ${formatTopologyLabel(reState.wrapH, reState.wrapV)}`;
+    let autoBag = Math.max(24, Math.round((reState.width * reState.height / 225) * 100));
+
+    if (wasm && typeof wasm.previewBonusLayout === 'function') {
+      const res = callJson(wasm.previewBonusLayout, JSON.stringify(buildReLayoutPayload()));
+      if (res && res.ok) {
+        if (Array.isArray(res.bonuses)) {
+          for (const b of res.bonuses) {
+            if (b.bonus && b.bonus !== 'NONE') {
+              bonuses.set(reCoordKey(b.x, b.y), b.bonus);
+            }
+          }
+        }
+        if (Array.isArray(res.startZone) && res.startZone.length) {
+          startSet = new Set(res.startZone.map((c) => reCoordKey(c.x, c.y)));
+        }
+        if (res.autoName) autoName = res.autoName;
+        if (res.autoBagSize) autoBag = Number(res.autoBagSize) || autoBag;
+      }
+    } else if (reState.bonusKind === 'CUSTOM') {
+      for (const [k, b] of reState.customOverrides.entries()) {
+        if (b && b !== 'NONE') bonuses.set(k, b);
+      }
+      for (const sk of startSet) {
+        if (!reState.customOverrides.has(sk)) bonuses.set(sk, 'DOUBLE_WORD');
+      }
+    } else {
+      for (const sk of startSet) bonuses.set(sk, 'DOUBLE_WORD');
+    }
+
+    reState.previewBonuses = bonuses;
+    reState.startZoneSet = startSet;
+    reState.autoName = autoName;
+    reState.autoBagSize = autoBag;
+
+    const nameInp = el('re-name');
+    if (nameInp) nameInp.placeholder = autoName;
+
+    let blockedCount = 0;
+    for (const b of bonuses.values()) {
+      if (b === 'BLOCKED') blockedCount++;
+    }
+    const metaEl = el('re-board-meta');
+    if (metaEl) {
+      const wallTxt = blockedCount > 0 ? ` • ${blockedCount} walls` : '';
+      metaEl.textContent = `${reState.width}×${reState.height} • ${formatTopologyLabel(reState.wrapH, reState.wrapV)} • Auto bag: ${autoBag} tiles${wallTxt}`;
+    }
+
+    syncReConditionalControls();
+    syncReUndoButtons();
+
+    const grid = el('re-board-grid');
+    if (!grid) return;
+    grid.textContent = '';
+    grid.style?.setProperty?.('--re-cols', String(reState.width));
+    grid.style?.setProperty?.('--re-rows', String(reState.height));
+
+    for (let y = 0; y < reState.height; y++) {
+      for (let x = 0; x < reState.width; x++) {
+        const k = reCoordKey(x, y);
+        const bonus = bonuses.get(k) || 'NONE';
+        const isStart = startSet.has(k);
+        const cell = document.createElement('button');
+        cell.type = 'button';
+        cell.className = `re-cell${bonus !== 'NONE' ? ` bonus-${bonus}` : ''}${isStart ? ' is-start' : ''}`;
+        cell.dataset.rx = String(x);
+        cell.dataset.ry = String(y);
+        cell.dataset.bonus = bonus;
+        cell.textContent = bonus !== 'NONE' ? (RE_BONUS_LABELS[bonus] || '') : (isStart ? '◎' : '');
+        cell.setAttribute('aria-label', `Row ${y + 1}, Column ${x + 1}${bonus !== 'NONE' ? `, ${bonus}` : ''}${isStart ? ', Start Zone' : ''}`);
+        cell.addEventListener('pointerdown', (ev) => {
+          ev.preventDefault?.();
+          reState.isPainting = true;
+          reState.lastPointerPaintTs = Date.now();
+          paintReSquare(x, y, true);
+        });
+        cell.addEventListener('pointerenter', () => {
+          if (reState.isPainting) {
+            paintReSquare(x, y, false);
+          }
+        });
+        cell.addEventListener('click', () => {
+          if (Date.now() - reState.lastPointerPaintTs > 250) {
+            paintReSquare(x, y, true);
+          }
+        });
+        grid.appendChild(cell);
+      }
+    }
+  }
+
+  function applyReTransform(kind) {
+    pushReUndo();
+    promoteToCustomBoardIfNeeded();
+    const oldW = reState.width;
+    const oldH = reState.height;
+    const next = new Map();
+    if (kind === 'CLEAR') {
+      for (const sk of reState.startZoneSet) next.set(sk, 'NONE');
+      reState.customOverrides = next;
+      refreshRulesetBoardPreview();
+      return;
+    }
+    const newW = kind === 'ROTATE_90' ? oldH : oldW;
+    const newH = kind === 'ROTATE_90' ? oldW : oldH;
+    const newStart = computeFallbackStartZone(newW, newH);
+    for (const [k, bonus] of reState.customOverrides.entries()) {
+      const [xs, ys] = k.split(',');
+      const x = Number(xs);
+      const y = Number(ys);
+      let nx = x;
+      let ny = y;
+      if (kind === 'ROTATE_90') {
+        nx = oldH - 1 - y;
+        ny = x;
+      } else if (kind === 'FLIP_H') {
+        nx = oldW - 1 - x;
+      } else if (kind === 'FLIP_V') {
+        ny = oldH - 1 - y;
+      }
+      if (nx < 0 || nx >= newW || ny < 0 || ny >= newH) continue;
+      const nk = reCoordKey(nx, ny);
+      if (bonus === 'BLOCKED' && newStart.has(nk)) continue;
+      next.set(nk, bonus);
+    }
+    for (const sk of newStart) {
+      if (!next.has(sk)) next.set(sk, 'NONE');
+    }
+    reState.width = newW;
+    reState.height = newH;
+    if (el('re-width')) el('re-width').value = String(newW);
+    if (el('re-height')) el('re-height').value = String(newH);
+    reState.customOverrides = next;
+    refreshRulesetBoardPreview();
+  }
+
+  function applyReBoardTemplate(templateId) {
+    pushReUndo();
+    const w = reState.width;
+    const h = reState.height;
+    const startSet = computeFallbackStartZone(w, h);
+    if (templateId === 'STANDARD') {
+      reState.bonusKind = 'SCALED_CLASSIC';
+      reState.customOverrides = new Map();
+      if (el('re-bonus-kind')) el('re-bonus-kind').value = 'SCALED_STANDARD';
+      refreshRulesetBoardPreview();
+      return;
+    }
+    const next = new Map();
+    if (templateId === 'EMPTY') {
+      for (const sk of startSet) next.set(sk, 'NONE');
+    } else if (templateId === 'ISLAND') {
+      for (const sk of startSet) next.set(sk, 'DOUBLE_WORD');
+      const cx = Math.floor(w / 2);
+      const cy = Math.floor(h / 2);
+      const put = (x, y, b) => {
+        if (x < 0 || x >= w || y < 0 || y >= h) return;
+        const k = reCoordKey(x, y);
+        if (b === 'BLOCKED' && startSet.has(k)) return;
+        next.set(k, b);
+      };
+      // Corner water walls + high-value coastal bonuses
+      for (const [x, y] of [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]]) put(x, y, 'BLOCKED');
+      if (w >= 9 && h >= 9) {
+        for (const [x, y] of [[1, 0], [0, 1], [w - 2, 0], [w - 1, 1], [0, h - 2], [1, h - 1], [w - 1, h - 2], [w - 2, h - 1]]) {
+          put(x, y, 'BLOCKED');
+        }
+      }
+      put(cx, 0, 'TRIPLE_WORD');
+      put(cx, h - 1, 'TRIPLE_WORD');
+      put(0, cy, 'TRIPLE_WORD');
+      put(w - 1, cy, 'TRIPLE_WORD');
+      for (const [dx, dy] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) put(cx + dx, cy + dy, 'TRIPLE_LETTER');
+      for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) put(cx + dx, cy + dy, 'DOUBLE_LETTER');
+    } else if (templateId === 'CROSS') {
+      for (const sk of startSet) next.set(sk, 'DOUBLE_WORD');
+      const cutX = Math.max(1, Math.min(3, Math.floor(w / 4)));
+      const cutY = Math.max(1, Math.min(3, Math.floor(h / 4)));
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const inCorner = (x < cutX || x >= w - cutX) && (y < cutY || y >= h - cutY);
+          const k = reCoordKey(x, y);
+          if (inCorner && !startSet.has(k)) next.set(k, 'BLOCKED');
+        }
+      }
+      const cx = Math.floor(w / 2);
+      const cy = Math.floor(h / 2);
+      next.set(reCoordKey(cx, 0), 'TRIPLE_WORD');
+      next.set(reCoordKey(cx, h - 1), 'TRIPLE_WORD');
+      next.set(reCoordKey(0, cy), 'TRIPLE_WORD');
+      next.set(reCoordKey(w - 1, cy), 'TRIPLE_WORD');
+      for (const [x, y] of [[cutX, cutY], [w - 1 - cutX, cutY], [cutX, h - 1 - cutY], [w - 1 - cutX, h - 1 - cutY]]) {
+        const k = reCoordKey(x, y);
+        if (!startSet.has(k)) next.set(k, 'QUADRUPLE_LETTER');
+      }
+    }
+    reState.bonusKind = 'CUSTOM';
+    reState.customOverrides = next;
+    if (el('re-bonus-kind')) el('re-bonus-kind').value = 'CUSTOM';
+    refreshRulesetBoardPreview();
+  }
+
+  function openReIoDrawer(mode, label, text, showApply) {
+    reState.ioMode = mode;
+    const drawer = el('re-io-drawer');
+    const lbl = el('re-io-label');
+    const ta = el('re-io-text');
+    const applyBtn = el('btn-re-io-apply');
+    const status = el('re-io-status');
+    if (lbl) lbl.textContent = label;
+    if (ta) ta.value = text;
+    if (applyBtn) applyBtn.classList.toggle('hidden', !showApply);
+    if (status) status.textContent = '';
+    if (drawer) drawer.classList.remove('hidden');
+  }
+
+  function populateEditorFieldsFromRuleset(src, { copyAsNew = false } = {}) {
+    const r = src || {};
+    const w = Math.max(5, Math.min(25, Number(r.width || r.boardWidth) || 15));
+    const h = Math.max(5, Math.min(25, Number(r.height || r.boardHeight) || 15));
+    reState.editingId = (!copyAsNew && r.isCustom && r.id) ? r.id : null;
+    reState.width = w;
+    reState.height = h;
+    reState.wrapH = Boolean(r.wrapH);
+    reState.wrapV = Boolean(r.wrapV);
+    reState.bonusKind = String(r.bonusKind || 'SCALED_CLASSIC').toUpperCase();
+    reState.geometricPattern = String(r.geometricPattern || 'RINGS').toUpperCase();
+    reState.seed = Number(r.seed) || 42;
+    reState.customOverrides = overridesArrayToMap(r.customOverrides);
+    reState.undoStack = [];
+    reState.redoStack = [];
+    reState.isPainting = false;
+
+    const titleEl = el('ruleset-editor-title');
+    if (titleEl) {
+      titleEl.textContent = reState.editingId ? 'Edit Ruleset & Custom Board' : 'New Ruleset & Custom Board';
+    }
+    const nameEl = el('re-name');
+    if (nameEl) {
+      if (reState.editingId) nameEl.value = r.name || '';
+      else if (copyAsNew && r.name && r.id !== 'STANDARD') nameEl.value = `${r.name} (Custom)`;
+      else nameEl.value = '';
+    }
+
+    if (el('re-width')) el('re-width').value = String(w);
+    if (el('re-height')) el('re-height').value = String(h);
+    if (el('re-wrap-h')) el('re-wrap-h').checked = reState.wrapH;
+    if (el('re-wrap-v')) el('re-wrap-v').checked = reState.wrapV;
+    if (el('re-bonus-kind')) {
+      el('re-bonus-kind').value = reState.bonusKind === 'SCALED_CLASSIC' ? 'SCALED_STANDARD' : reState.bonusKind;
+    }
+    if (el('re-geo-pattern')) el('re-geo-pattern').value = reState.geometricPattern;
+    if (el('re-seed')) el('re-seed').value = String(reState.seed);
+
+    if (el('re-rev-h')) el('re-rev-h').checked = Boolean(r.allowReverseH);
+    if (el('re-rev-v')) el('re-rev-v').checked = Boolean(r.allowReverseV);
+    if (el('re-bidir-double')) el('re-bidir-double').checked = Boolean(r.doubleBidirectionalWords);
+    if (el('re-palindrome-triple')) el('re-palindrome-triple').checked = Boolean(r.triplePalindromeWords);
+    if (el('re-steal-blank')) el('re-steal-blank').checked = Boolean(r.allowStealBlank);
+    if (el('re-mystery-bonuses')) el('re-mystery-bonuses').checked = Boolean(r.mysteryBonusSquares);
+    if (el('re-free-play')) el('re-free-play').checked = Boolean(r.freePlayHonorRules);
+    if (el('re-handicap-blank')) el('re-handicap-blank').value = String(Number(r.handicapBlankDeficit) || 0);
+
+    if (el('re-shifty-interval')) el('re-shifty-interval').value = String(Number(r.shiftyIntervalTurns) || 0);
+    if (el('re-shifty-lines')) el('re-shifty-lines').checked = r.shiftyLineShiftsEnabled !== false;
+    if (el('re-shifty-rings')) el('re-shifty-rings').checked = Boolean(r.shiftyRingRotationEnabled);
+    if (el('re-shifty-center-only')) el('re-shifty-center-only').checked = Boolean(r.shiftyRingCenterOnly);
+
+    if (el('re-rack-size')) el('re-rack-size').value = String(Number(r.rackSize) || 7);
+    if (el('re-full-rack-bonus')) el('re-full-rack-bonus').value = String(r.fullRackBonus != null ? Number(r.fullRackBonus) : 50);
+    if (el('re-min-swap')) el('re-min-swap').value = String(Number(r.minBagSizeForSwap) || 7);
+    const autoBag = r.autoScaleTileBag !== false;
+    if (el('re-auto-bag')) el('re-auto-bag').checked = autoBag;
+    if (el('re-manual-bag')) el('re-manual-bag').value = String(Number(r.targetTileBagSize) || 100);
+    if (el('re-added-words')) el('re-added-words').value = String(r.addedWords || '');
+    if (el('re-banned-words')) el('re-banned-words').value = String(r.bannedWords || '');
+
+    el('re-io-drawer')?.classList.add('hidden');
+    setReError('');
+    refreshRulesetBoardPreview();
+  }
+
+  function openRulesetEditor(sourceRuleset, { copyAsNew = false } = {}) {
+    populateEditorFieldsFromRuleset(sourceRuleset || findRulesetById('STANDARD'), { copyAsNew });
+    el('modal-ruleset-editor')?.classList.remove('hidden');
+  }
+
+  function collectRulesetObjectFromEditor() {
+    const width = Math.max(5, Math.min(25, Number(el('re-width')?.value) || 15));
+    const height = Math.max(5, Math.min(25, Number(el('re-height')?.value) || 15));
+    const allowReverseH = Boolean(el('re-rev-h')?.checked);
+    const allowReverseV = Boolean(el('re-rev-v')?.checked);
+    const hasRev = allowReverseH || allowReverseV;
+    const autoScaleTileBag = el('re-auto-bag')?.checked !== false;
+    const shiftyIntervalTurns = Math.max(0, Math.min(12, Number(el('re-shifty-interval')?.value) || 0));
+    const rawName = (el('re-name')?.value || '').trim();
+    const name = rawName || reState.autoName || `${width}×${height} Custom`;
+    const id = reState.editingId || `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+
+    return {
+      id,
+      name,
+      isCustom: true,
+      width,
+      height,
+      wrapH: Boolean(el('re-wrap-h')?.checked),
+      wrapV: Boolean(el('re-wrap-v')?.checked),
+      bonusKind: reState.bonusKind,
+      geometricPattern: el('re-geo-pattern')?.value || 'RINGS',
+      seed: Number(el('re-seed')?.value) || 42,
+      customOverrides: reState.bonusKind === 'CUSTOM' ? serializeOverridesArray(reState.customOverrides) : [],
+      rackSize: Math.max(3, Math.min(12, Number(el('re-rack-size')?.value) || 7)),
+      fullRackBonus: Math.max(0, Math.min(1000, Number(el('re-full-rack-bonus')?.value) || 0)),
+      minBagSizeForSwap: Math.max(1, Math.min(50, Number(el('re-min-swap')?.value) || 7)),
+      autoScaleTileBag,
+      targetTileBagSize: autoScaleTileBag ? null : Math.max(12, Math.min(2000, Number(el('re-manual-bag')?.value) || 100)),
+      allowReverseH,
+      allowReverseV,
+      doubleBidirectionalWords: hasRev && Boolean(el('re-bidir-double')?.checked),
+      triplePalindromeWords: hasRev && Boolean(el('re-palindrome-triple')?.checked),
+      allowStealBlank: Boolean(el('re-steal-blank')?.checked),
+      mysteryBonusSquares: Boolean(el('re-mystery-bonuses')?.checked),
+      freePlayHonorRules: Boolean(el('re-free-play')?.checked),
+      handicapBlankDeficit: Math.max(0, Math.min(500, Number(el('re-handicap-blank')?.value) || 0)),
+      shiftyIntervalTurns,
+      shiftyLineShiftsEnabled: shiftyIntervalTurns > 0 ? Boolean(el('re-shifty-lines')?.checked) : true,
+      shiftyRingRotationEnabled: shiftyIntervalTurns > 0 ? Boolean(el('re-shifty-rings')?.checked) : false,
+      shiftyRingCenterOnly: shiftyIntervalTurns > 0 ? Boolean(el('re-shifty-center-only')?.checked) : false,
+      addedWords: (el('re-added-words')?.value || '').trim(),
+      bannedWords: (el('re-banned-words')?.value || '').trim()
+    };
+  }
+
+  function saveRulesetFromEditor({ playImmediately = false } = {}) {
+    setReError('');
+    const w = Number(el('re-width')?.value);
+    const h = Number(el('re-height')?.value);
+    if (!Number.isFinite(w) || w < 5 || w > 25 || !Number.isFinite(h) || h < 5 || h > 25) {
+      setReError('Board width and height must be between 5 and 25.');
+      return null;
+    }
+    const saved = collectRulesetObjectFromEditor();
+    const existingIdx = customRulesets.findIndex((c) => c.id === saved.id);
+    if (existingIdx >= 0) {
+      customRulesets[existingIdx] = saved;
+    } else {
+      customRulesets.unshift(saved);
+    }
+    saveCustomRulesets();
+    lastMatchConfig.preset = saved.id;
+    syncPresetSelectors();
+    if (el('cfg-preset')) el('cfg-preset').value = saved.id;
+    if (el('mp-host-preset')) el('mp-host-preset').value = saved.id;
+    renderHomeScreen();
+    el('modal-ruleset-editor')?.classList.add('hidden');
+
+    if (playImmediately) {
+      startModeSession({
+        ...lastMatchConfig,
+        gameMode: 'STANDARD',
+        mode: 'SOLO_AI',
+        playerCount: 2,
+        preset: saved.id,
+        customRuleset: JSON.stringify(saved)
+      });
+    }
+    return saved;
+  }
+
+  function bindRulesetEditorEvents() {
+    window.addEventListener('pointerup', () => {
+      reState.isPainting = false;
+    });
+
+    document.querySelectorAll('#re-paint-toolbar [data-brush]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        reState.activeBrush = btn.dataset.brush || 'DOUBLE_WORD';
+        document.querySelectorAll('#re-paint-toolbar [data-brush]').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+        });
+      });
+    });
+
+    el('re-symmetry')?.addEventListener('change', (ev) => {
+      reState.symmetry = String(ev.target.value || 'FOUR_WAY');
+    });
+
+    el('btn-re-customize-manual')?.addEventListener('click', () => {
+      pushReUndo();
+      snapshotPreviewToCustomOverrides();
+      refreshRulesetBoardPreview();
+    });
+
+    el('re-bonus-kind')?.addEventListener('change', (ev) => {
+      const rawNext = String(ev.target.value || 'SCALED_STANDARD');
+      const nextKind = rawNext === 'SCALED_STANDARD' ? 'SCALED_CLASSIC' : rawNext;
+      if (nextKind === 'CUSTOM' && reState.bonusKind !== 'CUSTOM') {
+        pushReUndo();
+        snapshotPreviewToCustomOverrides();
+      } else {
+        reState.bonusKind = nextKind;
+      }
+      refreshRulesetBoardPreview();
+    });
+
+    ['re-geo-pattern', 're-seed', 're-width', 're-height', 're-wrap-h', 're-wrap-v'].forEach((id) => {
+      el(id)?.addEventListener('change', () => refreshRulesetBoardPreview());
+    });
+
+    ['re-rev-h', 're-rev-v', 're-shifty-interval', 're-auto-bag'].forEach((id) => {
+      el(id)?.addEventListener('change', () => syncReConditionalControls());
+    });
+
+    el('btn-re-reroll-seed')?.addEventListener('click', () => {
+      const nextSeed = Math.floor(Math.random() * 999999) + 1;
+      reState.seed = nextSeed;
+      if (el('re-seed')) el('re-seed').value = String(nextSeed);
+      refreshRulesetBoardPreview();
+    });
+
+    document.querySelectorAll('[data-re-size]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sz = Number(btn.dataset.reSize) || 15;
+        reState.width = sz;
+        reState.height = sz;
+        if (el('re-width')) el('re-width').value = String(sz);
+        if (el('re-height')) el('re-height').value = String(sz);
+        refreshRulesetBoardPreview();
+      });
+    });
+
+    el('btn-re-undo')?.addEventListener('click', () => {
+      if (!reState.undoStack.length) return;
+      reState.redoStack.push({
+        width: reState.width,
+        height: reState.height,
+        bonusKind: reState.bonusKind,
+        overrides: new Map(reState.customOverrides)
+      });
+      const prev = reState.undoStack.pop();
+      reState.width = prev.width;
+      reState.height = prev.height;
+      reState.bonusKind = prev.bonusKind;
+      reState.customOverrides = new Map(prev.overrides);
+      if (el('re-width')) el('re-width').value = String(prev.width);
+      if (el('re-height')) el('re-height').value = String(prev.height);
+      if (el('re-bonus-kind')) el('re-bonus-kind').value = prev.bonusKind === 'SCALED_CLASSIC' ? 'SCALED_STANDARD' : prev.bonusKind;
+      refreshRulesetBoardPreview();
+    });
+
+    el('btn-re-redo')?.addEventListener('click', () => {
+      if (!reState.redoStack.length) return;
+      reState.undoStack.push({
+        width: reState.width,
+        height: reState.height,
+        bonusKind: reState.bonusKind,
+        overrides: new Map(reState.customOverrides)
+      });
+      const next = reState.redoStack.pop();
+      reState.width = next.width;
+      reState.height = next.height;
+      reState.bonusKind = next.bonusKind;
+      reState.customOverrides = new Map(next.overrides);
+      if (el('re-width')) el('re-width').value = String(next.width);
+      if (el('re-height')) el('re-height').value = String(next.height);
+      if (el('re-bonus-kind')) el('re-bonus-kind').value = next.bonusKind === 'SCALED_CLASSIC' ? 'SCALED_STANDARD' : next.bonusKind;
+      refreshRulesetBoardPreview();
+    });
+
+    el('btn-re-rotate')?.addEventListener('click', () => applyReTransform('ROTATE_90'));
+    el('btn-re-flip-h')?.addEventListener('click', () => applyReTransform('FLIP_H'));
+    el('btn-re-flip-v')?.addEventListener('click', () => applyReTransform('FLIP_V'));
+    el('btn-re-clear-board')?.addEventListener('click', () => applyReTransform('CLEAR'));
+
+    document.querySelectorAll('[data-board-template]').forEach((btn) => {
+      btn.addEventListener('click', () => applyReBoardTemplate(btn.dataset.boardTemplate));
+    });
+
+    el('btn-re-export-ascii')?.addEventListener('click', () => {
+      if (wasm && typeof wasm.exportBoardPatternAscii === 'function') {
+        const res = callJson(wasm.exportBoardPatternAscii, JSON.stringify(buildReLayoutPayload()));
+        if (res?.ok) {
+          openReIoDrawer('EXPORT_ASCII', `Board ASCII (${res.width}×${res.height}) — Android compatible`, res.ascii, false);
+          return;
+        }
+      }
+      const lines = [`# ${el('re-name')?.value?.trim() || reState.autoName} (${reState.width}x${reState.height})`];
+      for (let y = 0; y < reState.height; y++) {
+        const cols = [];
+        for (let x = 0; x < reState.width; x++) {
+          const k = reCoordKey(x, y);
+          const b = reState.previewBonuses.get(k) || 'NONE';
+          const tok = b === 'BLOCKED' ? 'X' : (b === 'NONE' ? (reState.startZoneSet.has(k) ? '◎' : '.') : (RE_BONUS_LABELS[b] || '.'));
+          cols.push(tok.padStart(2, ' '));
+        }
+        lines.push(cols.join(' '));
+      }
+      openReIoDrawer('EXPORT_ASCII', `Board ASCII (${reState.width}×${reState.height})`, lines.join('\n'), false);
+    });
+
+    el('btn-re-toggle-import')?.addEventListener('click', () => {
+      openReIoDrawer('IMPORT_BOARD', 'Paste ASCII Board Grid (., 2L, 3L, 4L, 2W, 3W, X, ◎) or Board JSON', '', true);
+    });
+
+    el('btn-re-export-json')?.addEventListener('click', () => {
+      const obj = collectRulesetObjectFromEditor();
+      openReIoDrawer('EXPORT_JSON', 'Ruleset JSON (Portable Export)', JSON.stringify(obj, null, 2), false);
+    });
+
+    el('btn-re-import-json')?.addEventListener('click', () => {
+      openReIoDrawer('IMPORT_JSON', 'Paste Ruleset JSON to Import', '', true);
+    });
+
+    el('btn-re-io-copy')?.addEventListener('click', () => {
+      const text = el('re-io-text')?.value || '';
+      if (text) copyText(text, 'board pattern');
+    });
+
+    el('btn-re-io-close')?.addEventListener('click', () => {
+      el('re-io-drawer')?.classList.add('hidden');
+    });
+
+    el('btn-re-io-apply')?.addEventListener('click', () => {
+      const raw = (el('re-io-text')?.value || '').trim();
+      const status = el('re-io-status');
+      if (!raw) {
+        if (status) status.textContent = 'Paste a board grid or JSON first.';
+        return;
+      }
+      if (reState.ioMode === 'IMPORT_JSON') {
+        try {
+          const parsed = JSON.parse(raw);
+          if (!parsed || typeof parsed !== 'object') throw new Error('Expected a JSON object');
+          populateEditorFieldsFromRuleset({ ...parsed, isCustom: false }, { copyAsNew: true });
+          if (parsed.name && el('re-name')) el('re-name').value = String(parsed.name);
+          if (status) status.textContent = '✓ Imported ruleset JSON.';
+        } catch (err) {
+          if (status) status.textContent = `Import failed: ${err?.message || 'Invalid JSON'}`;
+        }
+        return;
+      }
+      if (wasm && typeof wasm.parseBoardPattern === 'function') {
+        const res = callJson(wasm.parseBoardPattern, raw);
+        if (!res?.ok) {
+          if (status) status.textContent = res?.error || 'Could not parse board pattern.';
+          return;
+        }
+        pushReUndo();
+        reState.width = res.width;
+        reState.height = res.height;
+        reState.bonusKind = 'CUSTOM';
+        reState.customOverrides = overridesArrayToMap(res.overrides);
+        if (el('re-width')) el('re-width').value = String(res.width);
+        if (el('re-height')) el('re-height').value = String(res.height);
+        if (el('re-bonus-kind')) el('re-bonus-kind').value = 'CUSTOM';
+        if (res.name && el('re-name') && !el('re-name').value.trim()) {
+          el('re-name').value = res.name;
+        }
+        refreshRulesetBoardPreview();
+        if (status) status.textContent = `✓ Imported ${res.width}×${res.height} custom board.`;
+      } else {
+        if (status) status.textContent = 'Board parser unavailable until engine initializes.';
+      }
+    });
+
+    el('ruleset-editor-form')?.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      saveRulesetFromEditor({ playImmediately: false });
+    });
+
+    el('btn-re-save-play')?.addEventListener('click', () => {
+      saveRulesetFromEditor({ playImmediately: true });
+    });
+  }
+
   function bindUiEvents() {
     // Home NavigationRail + Bottom NavigationBar
     document.querySelectorAll('[data-home-tab]').forEach((btn) => {
@@ -3806,8 +4840,18 @@
       el('modal-multiplayer').classList.remove('hidden');
     };
     el('btn-home-play-friends')?.addEventListener('click', openMultiplayerModal);
-    el('btn-home-custom-setup')?.addEventListener('click', () => openSetupModalForMode(lastMatchConfig.gameMode || 'STANDARD', lastMatchConfig.preset));
-    el('btn-home-new-rules')?.addEventListener('click', () => openSetupModalForMode('STANDARD', lastMatchConfig.preset));
+    el('btn-home-custom-setup')?.addEventListener('click', () => {
+      const current = findRulesetById(lastMatchConfig.preset);
+      openRulesetEditor(current, { copyAsNew: !current?.isCustom });
+    });
+    el('btn-home-new-rules')?.addEventListener('click', () => {
+      openRulesetEditor(findRulesetById('STANDARD'), { copyAsNew: true });
+    });
+    el('btn-home-rulesets-toggle')?.addEventListener('click', () => {
+      showAllRulesets = !showAllRulesets;
+      renderHomeScreen();
+    });
+    bindRulesetEditorEvents();
 
     el('home-language-select')?.addEventListener('change', (ev) => {
       const lang = String(ev.target.value || 'en');
@@ -4303,6 +5347,8 @@
     } catch {}
 
     loadBrowserStats();
+    loadCustomRulesets();
+    loadPinnedRulesets();
     loadDisplayPrefs();
     initMultiplayer();
     bindUiEvents();
