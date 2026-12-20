@@ -318,6 +318,7 @@
                   <h2 class="section-title">Your Stats</h2>
                   <div class="muted-label">Saved locally on this device</div>
                 </div>
+                <span id="stat-elo" class="pill pill-ruleset">Estimated Elo: 1200</span>
               </div>
               <div class="stat-metric-grid">
                 <div class="stat-metric-tile">
@@ -657,13 +658,59 @@
 
           <!-- Mode-specific options -->
           <label id="cfg-board-size-field" class="field hidden">
-            <span>Board Size</span>
+            <span id="cfg-board-size-label">Board Size</span>
             <select id="cfg-board-size"></select>
           </label>
 
           <label id="cfg-coop-target-field" class="field hidden">
             <span>Co-op Target Score</span>
-            <input id="cfg-coop-target" type="number" min="150" max="1200" step="50" value="400">
+            <select id="cfg-coop-target">
+              <option value="250">250 pts</option>
+              <option value="350" selected>350 pts (Default)</option>
+              <option value="500">500 pts</option>
+            </select>
+          </label>
+
+          <div id="cfg-shifty-section" class="field field-full re-subcard hidden">
+            <div class="re-subcard-title">Shifty Mode Settings</div>
+            <label class="field">
+              <span>Shifty Board Size</span>
+              <select id="cfg-shifty-size">
+                <option value="9">9×9 Quick</option>
+                <option value="11" selected>11×11 Medium (Default)</option>
+                <option value="15">15×15 Standard</option>
+              </select>
+            </label>
+            <div class="re-subcard-label">Shift Frequency</div>
+            <div id="cfg-shifty-intervals" class="re-chip-row" role="group" aria-label="Shifty mode shift frequency">
+              <button type="button" class="re-chip" data-cfg-shifty-interval="2">Every 2 turns</button>
+              <button type="button" class="re-chip active" data-cfg-shifty-interval="3">Every 3 turns</button>
+              <button type="button" class="re-chip" data-cfg-shifty-interval="4">Every 4 turns</button>
+              <button type="button" class="re-chip" data-cfg-shifty-interval="5">Every 5 turns</button>
+              <button type="button" class="re-chip" data-cfg-shifty-interval="6">Every 6 turns</button>
+            </div>
+            <div id="cfg-shifty-balance-warn" class="muted-label re-field-hint hidden">Tip: Shift frequency divides evenly into player count — the same seat will trigger every shift.</div>
+            <div class="re-subcard-label">Shift Types</div>
+            <div class="re-check-grid">
+              <label class="checkbox-row"><input id="cfg-shifty-lines" type="checkbox" checked><span>Row &amp; Column Shifts</span></label>
+              <label class="checkbox-row"><input id="cfg-shifty-rings" type="checkbox"><span>90° Ring Rotations</span></label>
+            </div>
+            <div id="cfg-shifty-ring-placement" class="re-ring-placement hidden">
+              <div class="re-subcard-label">Ring Placement</div>
+              <div class="re-chip-row" role="group" aria-label="Shifty mode ring placement">
+                <button type="button" class="re-chip active" data-cfg-ring-center="false">Random Anywhere</button>
+                <button type="button" class="re-chip" data-cfg-ring-center="true">Center Only</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="cfg-growing-coop-note" class="field field-full muted-label hidden">
+            Cooperative Growing Board is local human teammates only (2–4 players).
+          </div>
+
+          <label id="cfg-growing-show-racks-field" class="field field-checkbox field-full hidden">
+            <input id="cfg-growing-show-all-racks" type="checkbox">
+            <span>Show All Racks (view teammate racks in Cooperative mode)</span>
           </label>
 
           <label id="cfg-growing-decay-field" class="field field-checkbox field-full hidden">
@@ -687,10 +734,9 @@
           <label id="cfg-theme-rack-field" class="field hidden">
             <span>Theme Rack Size</span>
             <select id="cfg-theme-rack">
-              <option value="7" selected>7 Tiles</option>
-              <option value="8">8 Tiles</option>
               <option value="9">9 Tiles</option>
-              <option value="10">10 Tiles</option>
+              <option value="10" selected>10 Tiles (Default)</option>
+              <option value="11">11 Tiles</option>
             </select>
           </label>
 
@@ -775,6 +821,18 @@
           </label>
         </div>
 
+        <div class="display-section">
+          <div class="display-section-head">
+            <h3>Text &amp; Tile Size</h3>
+          </div>
+          <div id="display-text-scale" class="segmented-group" role="group" aria-label="Text and tile size">
+            <button type="button" class="btn btn-chip active" data-display-scale="1">100%</button>
+            <button type="button" class="btn btn-chip" data-display-scale="1.25">125%</button>
+            <button type="button" class="btn btn-chip" data-display-scale="1.5">150%</button>
+            <button type="button" class="btn btn-chip" data-display-scale="1.8">180%</button>
+          </div>
+        </div>
+
         <div class="display-section display-checkboxes">
           <label class="field field-checkbox">
             <input id="display-show-coords" type="checkbox">
@@ -783,6 +841,10 @@
           <label class="field field-checkbox">
             <input id="display-bonus-patterns" type="checkbox">
             <span>Colorblind Bonus Patterns (distinct geometric borders on 3W / 2W / 3L / 2L)</span>
+          </label>
+          <label class="field field-checkbox">
+            <input id="display-reduce-motion" type="checkbox">
+            <span>Reduce Motion (minimize animations and transitions)</span>
           </label>
         </div>
 
@@ -984,7 +1046,7 @@
           <li><strong>Place letters:</strong> Tap a rack tile then a board square, or click any empty square to aim (click again to toggle → / ↓) and type from your keyboard.</li>
           <li><strong>Bonus squares:</strong> <code>2L</code> / <code>3L</code> / <code>4L</code> multiply the letter; <code>2W</code> / <code>3W</code> multiply the whole word.</li>
           <li><strong>Inspect words:</strong> Tap any tile already on the board to see who played it and its word score breakdown.</li>
-          <li><strong>Growing Board &amp; Chase:</strong> Cross score thresholds to expand from 5×5 to 15×15. In Hard Mode, outrun Outer Decay or Chase center decay!</li>
+          <li><strong>Growing Board &amp; Chase:</strong> Cross score thresholds to expand from 5×5 to 51×51. In Hard Mode, outrun Outer Decay or Chase center decay!</li>
           <li><strong>Keyboard shortcuts:</strong> <kbd>Enter</kbd> play word · <kbd>Backspace</kbd> undo tile · <kbd>Esc</kbd> recall draft · <kbd>Space</kbd> shuffle rack.</li>
         </ul>
         <div class="modal-actions">

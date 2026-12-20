@@ -48,7 +48,7 @@ test('Wasm bridge initializes full unified catalog (modes, 29 items, presets, 16
   assert.equal(catalog.practiceModes.length, 4);
   assert.equal(catalog.curatedDecks.length, 6);
   assert.equal(catalog.gridlockSizes.length, 3);
-  assert.equal(catalog.boardSizes.length, 4);
+  assert.equal(catalog.boardSizes.length, 3);
   assert.equal(catalog.quickReactions.length, 5);
   assert.equal(catalog.themeTokens.bonus.tw, '#9a2b00');
   assert.match(catalog.todayIsoDate, /^\d{4}-\d{2}-\d{2}$/);

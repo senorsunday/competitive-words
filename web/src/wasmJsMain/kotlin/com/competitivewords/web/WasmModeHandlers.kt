@@ -136,6 +136,17 @@ internal object WasmModeHandlers {
                     }
                     selected = targetLangs.map { loadedLexicons.getValue(it) }
                     val base = presetDesc.ruleset
+                    val parsedShiftyInterval = cfg["shiftyIntervalTurns"]?.toIntOrNull()?.let { raw ->
+                        if (raw <= 0) 0 else raw.coerceIn(
+                            ShiftyBoardEngine.SUPPORTED_INTERVALS.first(),
+                            ShiftyBoardEngine.SUPPORTED_INTERVALS.last()
+                        )
+                    } ?: base.shiftyIntervalTurns
+                    val rawLines = cfg["shiftyLineShiftsEnabled"]?.toBooleanStrictOrNull() ?: base.shiftyLineShiftsEnabled
+                    val rawRings = cfg["shiftyRingRotationEnabled"]?.toBooleanStrictOrNull() ?: base.shiftyRingRotationEnabled
+                    val effectiveLines = if (!rawLines && !rawRings) true else rawLines
+                    val effectiveRings = rawRings
+                    val effectiveRingCenterOnly = cfg["shiftyRingCenterOnly"]?.toBooleanStrictOrNull() ?: base.shiftyRingCenterOnly
                     ruleset = base.copy(
                         languageCodes = targetLangs,
                         lexiconRefs = selected.map { it.ref },
@@ -148,7 +159,11 @@ internal object WasmModeHandlers {
                             wrapHorizontal = cfg["wrapH"]?.toBooleanStrictOrNull() ?: base.topology.wrapHorizontal,
                             wrapVertical = cfg["wrapV"]?.toBooleanStrictOrNull() ?: base.topology.wrapVertical
                         ),
-                        mysteryBonusSquares = cfg["mysteryBonuses"]?.toBooleanStrictOrNull() ?: base.mysteryBonusSquares
+                        mysteryBonusSquares = cfg["mysteryBonuses"]?.toBooleanStrictOrNull() ?: base.mysteryBonusSquares,
+                        shiftyIntervalTurns = parsedShiftyInterval,
+                        shiftyLineShiftsEnabled = effectiveLines,
+                        shiftyRingRotationEnabled = effectiveRings,
+                        shiftyRingCenterOnly = effectiveRingCenterOnly
                     )
                 }
                 val lex = CompositeLexicon(
@@ -238,8 +253,13 @@ internal object WasmModeHandlers {
 
             "TERRITORY", "DRAFT", "BOMB_SQUARES", "COOP_CROSSWORD", "KING_OF_THE_HILL", "THEME_MODE" -> {
                 val kind = SpecialModesEngine.SpecialModeKind.valueOf(gameMode)
-                val seats = parseSeats(cfg, aiLevel, aiStyle)
+                val parsedSeats = parseSeats(cfg, aiLevel, aiStyle)
                     .let { if (it.size < 2) it + PlayerSeat(1, "ai-1", "AI Lv.$aiLevel", PlayerKind.AI, aiTier = aiLevel, aiStyle = aiStyle) else it }
+                val seats = if (kind == SpecialModesEngine.SpecialModeKind.COOP_CROSSWORD) {
+                    parsedSeats.take(2).mapIndexed { idx, s -> s.copy(seatIndex = idx) }
+                } else {
+                    parsedSeats
+                }
                 val category = ThemeModeEngine.ThemeCategory.entries.firstOrNull {
                     it.name == cfg["themeCategory"]?.uppercase()
                 } ?: ThemeModeEngine.ThemeCategory.FOODS
@@ -424,11 +444,13 @@ internal object WasmModeHandlers {
                     lexiconRefs = listOf(single.ref),
                     decayStyle = resolvedDecayStyle
                 )
+                val showAllRacks = cfg["showAllRacks"]?.toBooleanStrictOrNull() ?: false
                 val session = GrowingBoardEngine.startSession(
                     sessionId = "grow-$matchCounter-$seed",
                     mode = variant,
                     baseRuleset = baseRuleset,
                     seats = effectiveSeats,
+                    showAllRacks = variant == GrowingBoardEngine.GrowingBoardMode.COOPERATIVE && showAllRacks,
                     hardModeDecay = effectiveHardDecay,
                     lexicon = lex,
                     rng = seededRng,
@@ -905,6 +927,13 @@ internal object WasmModeHandlers {
                             active.pendingDecayMs = 0L
                             active.session = res.first
                             Result.success("Swapped ${ids.size} tile(s)")
+                        }
+                        "TOGGLE_SHOW_ALL_RACKS" -> {
+                            if (s.mode != GrowingBoardEngine.GrowingBoardMode.COOPERATIVE) {
+                                return Result.failure(IllegalArgumentException("Show All Racks is only available in Cooperative mode"))
+                            }
+                            active.session = s.copy(showAllRacks = !s.showAllRacks)
+                            Result.success(if (active.session.showAllRacks) "Showing teammate racks" else "Teammate racks hidden")
                         }
                         "FINISH", "RESIGN" -> {
                             active.pendingDecayMs = 0L

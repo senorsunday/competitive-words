@@ -122,7 +122,7 @@ object GameCatalog {
             title = "Growing Board · Solo",
             shortTitle = "Growing (Solo)",
             description = "Start on a tight 5×5 board and climb through expanding milestones on your own score thresholds.",
-            welcomeMessage = "Score points to expand the board from 5×5 all the way to 15×15.",
+            welcomeMessage = "Score points to expand the board from 5×5 all the way to 51×51.",
             isSoloOnly = true,
             usesGrowingDecay = true
         ),
@@ -536,7 +536,6 @@ object GameCatalog {
     val boardSizeOptions: List<LabelOption> = listOf(
         LabelOption("9", "9×9 Quick"),
         LabelOption("11", "11×11 Medium"),
-        LabelOption("13", "13×13 Extended"),
         LabelOption("15", "15×15 Standard")
     )
 

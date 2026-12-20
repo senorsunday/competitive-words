@@ -753,6 +753,28 @@ internal object WasmStateSerializer {
                 int("nextThreshold", nextStage?.let { s.effectiveThreshold(it, visibleSeat) })
                 str("nextRewardType", nextStage?.rewardType?.name)
                 int("nextBoardSize", nextStage?.boardSize)
+                int("nextRefillTiles", nextStage?.let { s.effectiveRefillTiles(it) })
+                bool("showAllRacks", s.showAllRacks)
+                if (s.mode == GrowingBoardEngine.GrowingBoardMode.COOPERATIVE && s.showAllRacks) {
+                    arr("teammateRacks") {
+                        for (seat in s.seats) {
+                            if (seat.seatIndex == visibleSeat) continue
+                            obj {
+                                int("seatIndex", seat.seatIndex)
+                                str("displayName", seat.displayName)
+                                arr("tiles") {
+                                    for (t in s.racks[seat.seatIndex].orEmpty()) {
+                                        obj {
+                                            str("symbol", if (t.isBlank) "?" else t.symbol)
+                                            int("points", t.points)
+                                            bool("isBlank", t.isBlank)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 bool("canSwap", GrowingBoardEngine.canSeatSwap(s, visibleSeat))
                 bool("hardModeDecay", s.hardModeDecay)
                 str("decayStyle", s.effectiveDecayStyle.name)

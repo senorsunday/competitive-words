@@ -217,6 +217,9 @@ function buildDomFromIndexHtml(searchQuery = '') {
       attrs['data-board-template'] ||
       attrs['data-shifty-interval'] ||
       attrs['data-ring-center'] ||
+      attrs['data-cfg-shifty-interval'] ||
+      attrs['data-cfg-ring-center'] ||
+      attrs['data-display-scale'] ||
       attrs['data-clock-mode'] ||
       attrs['data-overtime-policy'] ||
       attrs['data-challenge-policy'] ||
@@ -239,9 +242,11 @@ function buildDomFromIndexHtml(searchQuery = '') {
   // Ensure default select values match index.html defaults
   if (byId.has('cfg-mode')) byId.get('cfg-mode').value = 'SOLO_AI';
   if (byId.has('cfg-players')) byId.get('cfg-players').value = '2';
-  if (byId.has('cfg-theme-rack')) byId.get('cfg-theme-rack').value = '7';
+  if (byId.has('cfg-theme-rack')) byId.get('cfg-theme-rack').value = '10';
   if (byId.has('cfg-ai-level')) byId.get('cfg-ai-level').value = '5';
-  if (byId.has('cfg-coop-target')) byId.get('cfg-coop-target').value = '400';
+  if (byId.has('cfg-coop-target')) byId.get('cfg-coop-target').value = '350';
+  if (byId.has('cfg-shifty-size')) byId.get('cfg-shifty-size').value = '11';
+  if (byId.has('cfg-shifty-lines')) byId.get('cfg-shifty-lines').checked = true;
   if (byId.has('re-bonus-kind')) byId.get('re-bonus-kind').value = 'SCALED_STANDARD';
   if (byId.has('re-geo-pattern')) byId.get('re-geo-pattern').value = 'RINGS';
   if (byId.has('re-symmetry')) byId.get('re-symmetry').value = 'FOUR_WAY';
@@ -539,7 +544,7 @@ test('app.js launches Growing Board Chase from Android-matched Home Mode Launche
 
   assert.equal(byId.get('screen-match').classList.contains('hidden'), false);
   assert.equal(byId.get('board-grid').children.length, 25);
-  assert.match(byId.get('mode-hud').textContent, /Chase · Decay:/);
+  assert.match(byId.get('mode-hud').textContent, /Chase · (?:⏱|⏸) \d+s/);
   const centerCell = byId.get('board-grid').children[2 * 5 + 2];
   assert.equal(centerCell.classList.contains('decay-danger'), true);
 });
@@ -1440,6 +1445,132 @@ test('Ruleset Editor matches Android ranges, controls, presets, languages, clock
   assert.equal(saved.overrideLock, true);
   assert.ok(Array.isArray(saved.customTileDistribution) && saved.customTileDistribution.length > 20);
 });
+
+test('WASM aligns with Android across Shifty, Theme, Co-op, Item, Free-for-All, Growing Board, Progress Elo, and Display Accessibility', async () => {
+  // 1. Copy parity: Growing Board says 5×5 to 51×51 (not 15×15)
+  assert.equal(indexHtml.includes('5×5 to 15×15'), false, 'index.html must not contain stale 5×5 to 15×15 copy');
+  assert.equal(indexHtml.includes('5×5 to 51×51'), true, 'index.html should describe Growing Board up to 51×51');
+
+  const { byId, document, localStorage } = await bootApp('');
+
+  // 2. Progress tab renders Estimated Elo: 1200 pill
+  document.querySelector('[data-home-tab="progress"]').click();
+  assert.match(byId.get('stat-elo').textContent, /1200/);
+  document.querySelector('[data-home-tab="play"]').click();
+
+  // 3. Display & Accessibility: Text Scale 150% and Reduce Motion
+  byId.get('btn-display').click();
+  const scale150 = document.querySelector('[data-display-scale="1.5"]');
+  assert.ok(scale150, 'Expected 150% text scale button in Display modal');
+  scale150.click();
+  assert.equal(document.documentElement.style.getPropertyValue('--ui-font-scale'), '1.5');
+  byId.get('display-reduce-motion').checked = true;
+  byId.get('display-reduce-motion').dispatchEvent({ type: 'change', target: byId.get('display-reduce-motion') });
+  assert.equal(document.documentElement.dataset.reduceMotion, 'true');
+  assert.equal(JSON.parse(localStorage.getItem('cw-display-prefs')).fontScale, 1.5);
+  assert.equal(JSON.parse(localStorage.getItem('cw-display-prefs')).reduceMotion, true);
+  byId.get('modal-display').classList.add('hidden');
+
+  // 4. Theme Mode: focused launch hides #mode-tabs, uses Android 9/10/11 rack size (default 10), launches 11-tile rack
+  document.querySelector('[data-launch-mode="THEME_MODE"]').click();
+  assert.equal(byId.get('mode-tabs').classList.contains('hidden'), true, 'Focused mode setup hides mode category tabs');
+  assert.equal(byId.get('cfg-theme-rack').value, '10', 'Theme Mode rack size defaults to 10 (Android)');
+  assert.equal(indexHtml.includes('<option value="7">7 Tiles'), false, 'Theme Mode should not offer 7-tile rack');
+  byId.get('cfg-theme-rack').value = '11';
+  byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  const themeLoaded = await waitForCondition(() =>
+    !byId.get('screen-match').classList.contains('hidden') &&
+    byId.get('rack-row').children.length === 11
+  );
+  assert.equal(themeLoaded, true, 'Theme Mode should launch with 11-tile rack when selected');
+  byId.get('btn-back-home').click();
+
+  // 5. Co-op Crossword: defaults to 350 pts, hides #cfg-players-field, strictly enforces 2 seats even if cfg-players is 4
+  document.querySelector('[data-launch-mode="COOP_CROSSWORD"]').click();
+  assert.equal(byId.get('cfg-coop-target').value, '350', 'Co-op Crossword defaults to 350 pts (Android)');
+  assert.equal(byId.get('cfg-players-field').classList.contains('hidden'), true, 'Co-op Crossword hides player count selector');
+  byId.get('cfg-players').value = '4';
+  byId.get('cfg-coop-target').value = '500';
+  byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  const coopLoaded = await waitForCondition(() =>
+    !byId.get('screen-match').classList.contains('hidden') &&
+    byId.get('scoreboard').children.length === 2
+  );
+  assert.equal(coopLoaded, true, 'Co-op Crossword must always launch with exactly 2 seats');
+  assert.match(byId.get('mode-hud').textContent, /500/);
+  byId.get('btn-back-home').click();
+
+  // 6. Shifty Mode: focused setup shows Shifty config, interval balance warning on 4 (divisible by 2P), enforces lines || rings, launches 9×9 board
+  document.querySelector('[data-launch-preset="SHIFTY_BOARD"]').click();
+  assert.match(byId.get('new-match-title').textContent, /Shifty Mode Setup/);
+  assert.equal(byId.get('cfg-shifty-section').classList.contains('hidden'), false);
+  byId.get('cfg-players').value = '2';
+  byId.get('cfg-players').dispatchEvent({ type: 'change', target: byId.get('cfg-players') });
+  document.querySelector('[data-cfg-shifty-interval="4"]').click();
+  assert.equal(byId.get('cfg-shifty-balance-warn').classList.contains('hidden'), false, 'Interval 4 with 2P should show balance warning');
+  document.querySelector('[data-cfg-shifty-interval="3"]').click();
+  assert.equal(byId.get('cfg-shifty-balance-warn').classList.contains('hidden'), true, 'Interval 3 with 2P should clear balance warning');
+  // Turning off Line Shifts auto-enables Ring Rotations and reveals ring placement
+  byId.get('cfg-shifty-lines').checked = false;
+  byId.get('cfg-shifty-lines').dispatchEvent({ type: 'change', target: byId.get('cfg-shifty-lines') });
+  assert.equal(byId.get('cfg-shifty-rings').checked, true);
+  assert.equal(byId.get('cfg-shifty-ring-placement').classList.contains('hidden'), false);
+  byId.get('cfg-shifty-size').value = '9';
+  byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  const shiftyLoaded = await waitForCondition(() =>
+    !byId.get('screen-match').classList.contains('hidden') &&
+    byId.get('board-grid').children.length === 81
+  );
+  assert.equal(shiftyLoaded, true, 'Shifty Mode should launch 9×9 (81-cell) board');
+  byId.get('btn-back-home').click();
+
+  // 7. Item Mode board sizes align with Android (9, 11, 15 — no 13); Free-for-All hides match-type and supports 11, 15, GROWING
+  document.querySelector('[data-launch-mode="ITEM_MODE"]').click();
+  const itemSizeValues = byId.get('cfg-board-size').children.map((o) => o.value);
+  assert.deepEqual(itemSizeValues, ['9', '11', '15'], 'Item Mode should offer Android 9/11/15 board sizes');
+  byId.get('modal-new-match').classList.add('hidden');
+
+  document.querySelector('[data-launch-mode="FREE_FOR_ALL"]').click();
+  assert.equal(byId.get('cfg-match-type-field').classList.contains('hidden'), true, 'Free-for-All hides Match Type');
+  const ffaSizeValues = byId.get('cfg-board-size').children.map((o) => o.value);
+  assert.deepEqual(ffaSizeValues, ['11', '15', 'GROWING'], 'Free-for-All offers Blitz 11×11, Standard 15×15, and Growing Board');
+  byId.get('cfg-board-size').value = 'GROWING';
+  byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  const ffaGrowingLoaded = await waitForCondition(() =>
+    !byId.get('screen-match').classList.contains('hidden') &&
+    byId.get('board-grid').children.length === 25 &&
+    /Growing/i.test(byId.get('active-ruleset-pill').textContent)
+  );
+  assert.equal(ffaGrowingLoaded, true, 'Free-for-All with Growing Board format should launch 5×5 FFA_GROWING');
+  byId.get('btn-back-home').click();
+
+  // 8. Growing Board setup shows 3 variants; Cooperative hides AI, supports Show All Racks, and toggles live in HUD
+  document.querySelector('[data-launch-mode="GROWING_SOLO"]').click();
+  assert.equal(byId.get('mode-cards-grid').children.length, 3, 'Growing Board setup shows Solo, Cooperative, Competitive variants');
+  const coopVariantCard = byId.get('mode-cards-grid').children.find((c) => /Cooperative/i.test(c.textContent));
+  assert.ok(coopVariantCard, 'Expected Cooperative Growing Board variant card');
+  coopVariantCard.click();
+  assert.equal(byId.get('cfg-ai-section').classList.contains('hidden'), true, 'Growing Cooperative hides AI opponent controls');
+  assert.equal(byId.get('cfg-growing-show-racks-field').classList.contains('hidden'), false, 'Growing Cooperative shows Show All Racks toggle');
+  byId.get('cfg-growing-show-all-racks').checked = true;
+  byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  const gbCoopLoaded = await waitForCondition(() => {
+    const strip = byId.get('mode-hud').querySelector('.teammate-racks-strip');
+    return !byId.get('screen-match').classList.contains('hidden') &&
+      byId.get('board-grid').children.length === 25 &&
+      Boolean(strip) &&
+      strip.children.length > 0;
+  });
+  assert.equal(gbCoopLoaded, true, 'Growing Cooperative with Show All Racks should render teammate racks strip');
+  const toggleRacksBtn = byId.get('mode-hud').querySelectorAll('button').find((b) => b.id === 'btn-gb-toggle-all-racks');
+  assert.ok(toggleRacksBtn, 'Expected live Show All Racks toggle button in Growing Board HUD');
+  toggleRacksBtn.click();
+  const racksHidden = await waitForCondition(() =>
+    !byId.get('mode-hud').querySelector('.teammate-racks-strip')
+  );
+  assert.equal(racksHidden, true, 'Clicking live Show All Racks toggle should hide teammate racks strip');
+});
+
 
 
 
