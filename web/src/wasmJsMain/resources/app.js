@@ -95,6 +95,8 @@
   let customRulesets = [];
   let pinnedRulesetIds = new Set();
   let showAllRulesets = false;
+  let homeInDevExpanded = false;
+  let showMpInDevModes = false;
 
   const DEFAULT_DISPLAY_PREFS = {
     highContrast: false,
@@ -850,9 +852,8 @@
       }
     }
 
-    // Multiplayer mode dropdowns
-    populateSelectOptions(el('mp-host-mode'), mpModes, 'id', (m) => m.title, catalog.defaultModeId || 'STANDARD');
-    populateSelectOptions(el('mp-lobby-mode'), mpModes, 'id', (m) => m.shortTitle || m.title, catalog.defaultModeId || 'STANDARD');
+    // Multiplayer mode dropdowns (In-Development modes hidden until expanded)
+    refreshMultiplayerModeSelects(catalog.defaultModeId || 'STANDARD', catalog.defaultModeId || 'STANDARD');
 
     // Quick reactions bar in live multiplayer panel
     const reactBar = el('mp-reaction-bar');
@@ -1371,6 +1372,41 @@
     });
     browserStats.recentGames = browserStats.recentGames.slice(0, 10);
     saveBrowserStats();
+  }
+
+  function syncMpInDevToggleButtons() {
+    for (const id of ['btn-mp-host-in-dev-toggle', 'btn-mp-lobby-in-dev-toggle']) {
+      const btn = el(id);
+      if (btn) btn.setAttribute('aria-expanded', showMpInDevModes ? 'true' : 'false');
+    }
+  }
+
+  function refreshMultiplayerModeSelects(preferredHostMode, preferredLobbyMode) {
+    if (!catalog) return;
+    const allMpModes = (catalog.modes || []).filter((m) => m.supportsMultiplayer);
+    const desiredHost = preferredHostMode || el('mp-host-mode')?.value || catalog.defaultModeId || 'STANDARD';
+    const desiredLobby = preferredLobbyMode || el('mp-lobby-mode')?.value || catalog.defaultModeId || 'STANDARD';
+    if (catalogMode(desiredHost)?.isInDevelopment || catalogMode(desiredLobby)?.isInDevelopment) {
+      showMpInDevModes = true;
+    }
+    const visibleMpModes = showMpInDevModes
+      ? allMpModes
+      : allMpModes.filter((m) => !m.isInDevelopment);
+    const fallback = catalog.defaultModeId || 'STANDARD';
+    const nextHost = visibleMpModes.some((m) => m.id === desiredHost) ? desiredHost : fallback;
+    const nextLobby = visibleMpModes.some((m) => m.id === desiredLobby) ? desiredLobby : fallback;
+    populateSelectOptions(el('mp-host-mode'), visibleMpModes, 'id', (m) => m.title, nextHost);
+    populateSelectOptions(el('mp-lobby-mode'), visibleMpModes, 'id', (m) => m.shortTitle || m.title, nextLobby);
+    syncMpInDevToggleButtons();
+    const hostDesc = catalogMode(nextHost);
+    el('mp-host-preset-field')?.classList.toggle('hidden', !hostDesc?.usesPresets);
+  }
+
+  function syncHomeInDevToggle() {
+    const btn = el('btn-home-in-dev-toggle');
+    const panel = el('home-in-dev-modes-panel');
+    if (btn) btn.setAttribute('aria-expanded', homeInDevExpanded ? 'true' : 'false');
+    if (panel) panel.classList.toggle('hidden', !homeInDevExpanded);
   }
 
   function renderModeCards() {
@@ -4102,7 +4138,12 @@
     el('btn-mp-ready').classList.toggle('hidden', isHost || (isWebRtc && !view.webrtcConnected));
 
     if (isHost) {
-      el('mp-lobby-mode').value = normalizeModeId(view.matchConfig.gameMode);
+      const lobbyModeId = normalizeModeId(view.matchConfig.gameMode);
+      if (catalogMode(lobbyModeId)?.isInDevelopment && !showMpInDevModes) {
+        showMpInDevModes = true;
+        refreshMultiplayerModeSelects(el('mp-host-mode')?.value, lobbyModeId);
+      }
+      el('mp-lobby-mode').value = lobbyModeId;
       el('mp-lobby-bots').value = String(view.aiFillCount || 0);
       el('btn-mp-start').disabled = !view.canStart;
       el('btn-mp-start').textContent = view.status === 'IN_MATCH' ? 'Restart Match' : 'Start Match';
@@ -6011,6 +6052,13 @@
       renderHomeScreen();
     });
 
+    // Home In-Development Modes expanding toggle (collapsed by default)
+    syncHomeInDevToggle();
+    el('btn-home-in-dev-toggle')?.addEventListener('click', () => {
+      homeInDevExpanded = !homeInDevExpanded;
+      syncHomeInDevToggle();
+    });
+
     // Home Mode Launcher Cards (Growing Board, FFA, Item Mode, Shifty, 6 In-Development Modes)
     document.querySelectorAll('[data-launch-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -6339,6 +6387,12 @@
       const desc = catalogMode(ev.target.value);
       el('mp-host-preset-field').classList.toggle('hidden', !desc?.usesPresets);
     });
+    const toggleMpInDev = () => {
+      showMpInDevModes = !showMpInDevModes;
+      refreshMultiplayerModeSelects();
+    };
+    el('btn-mp-host-in-dev-toggle')?.addEventListener('click', toggleMpInDev);
+    el('btn-mp-lobby-in-dev-toggle')?.addEventListener('click', toggleMpInDev);
     el('btn-mp-host').addEventListener('click', async () => {
       el('mp-error-box').classList.add('hidden');
       const displayName = el('mp-display-name').value.trim() || 'Host';

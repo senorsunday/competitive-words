@@ -2537,6 +2537,67 @@ kbd {
   color: var(--text-muted);
 }
 
+.in-dev-toggle-header {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--outline-variant);
+  background: var(--surface-variant);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 0.92rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  transition: border-color 0.14s ease, filter 0.14s ease, background-color 0.14s ease;
+}
+
+.in-dev-toggle-header:hover {
+  border-color: var(--primary);
+  filter: brightness(1.04);
+}
+
+.in-dev-toggle-compact {
+  min-height: 48px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 0.84rem;
+}
+
+.in-dev-toggle-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.in-dev-toggle-chevron {
+  font-size: 1rem;
+  line-height: 1;
+  color: var(--text-muted);
+  transition: transform 0.18s ease;
+  flex-shrink: 0;
+}
+
+.in-dev-toggle-header[aria-expanded="true"] .in-dev-toggle-chevron {
+  transform: rotate(180deg);
+}
+
+.in-dev-modes-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.in-dev-modes-panel.hidden {
+  display: none;
+}
+
 /* Material 3 Cards */
 .m3-card {
   border-radius: 16px;

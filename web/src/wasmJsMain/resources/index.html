@@ -179,62 +179,73 @@
               </button>
             </div>
 
-            <!-- Android In-Development Modes Section (6 cards in exact Android order & copy) -->
-            <div class="home-section">
-              <div class="section-header-row">
-                <h2 class="section-title">In-Development Modes</h2>
-                <span class="pill pill-tertiary">In Development</span>
-              </div>
-              <p class="section-sub">Experimental modes — tap any mode to configure match options before playing.</p>
-              <div class="mode-launcher-stack">
-                <button type="button" class="mode-launcher-card accent-primary subtle" data-launch-mode="THEME_MODE" data-launch-open-setup="true">
-                  <span class="launcher-icon" aria-hidden="true">📖</span>
-                  <span class="launcher-copy">
-                    <span class="launcher-title">Theme Mode</span>
-                    <span class="launcher-sub">Play exclusively with curated thematic words (Foods, Countries, Emotions, Animals, Science, Sports) using bigger 9–11 tile racks and empirically balanced bags.</span>
-                  </span>
-                  <span class="launcher-chevron" aria-hidden="true">›</span>
-                </button>
-                <button type="button" class="mode-launcher-card accent-secondary subtle" data-launch-mode="TERRITORY" data-launch-open-setup="true">
-                  <span class="launcher-icon" aria-hidden="true">🗺</span>
-                  <span class="launcher-copy">
-                    <span class="launcher-title">Territory</span>
-                    <span class="launcher-sub">Claim squares with your tiles and steal adjacent rival territory. Biggest connected cluster wins end-game bonuses.</span>
-                  </span>
-                  <span class="launcher-chevron" aria-hidden="true">›</span>
-                </button>
-                <button type="button" class="mode-launcher-card accent-tertiary subtle" data-launch-mode="DRAFT" data-launch-open-setup="true">
-                  <span class="launcher-icon" aria-hidden="true">🎴</span>
-                  <span class="launcher-copy">
-                    <span class="launcher-title">Draft Mode</span>
-                    <span class="launcher-sub">Refill your rack by drafting tiles from a shared face-up 6-tile market instead of blind drawing.</span>
-                  </span>
-                  <span class="launcher-chevron" aria-hidden="true">›</span>
-                </button>
-                <button type="button" class="mode-launcher-card accent-primary subtle" data-launch-mode="BOMB_SQUARES" data-launch-open-setup="true">
-                  <span class="launcher-icon" aria-hidden="true">🔥</span>
-                  <span class="launcher-copy">
-                    <span class="launcher-title">Bomb Squares</span>
-                    <span class="launcher-sub">Ticking bombs appear on the board. Play on them to defuse for +15 pts before they detonate a 3×3 crater!</span>
-                  </span>
-                  <span class="launcher-chevron" aria-hidden="true">›</span>
-                </button>
-                <button type="button" class="mode-launcher-card accent-secondary subtle" data-launch-mode="COOP_CROSSWORD" data-launch-open-setup="true">
-                  <span class="launcher-icon" aria-hidden="true">🤝</span>
-                  <span class="launcher-copy">
-                    <span class="launcher-title">Co-op Crossword</span>
-                    <span class="launcher-sub">Team up to hit a shared score goal together. Gift key tiles to your partner to unlock huge combos.</span>
-                  </span>
-                  <span class="launcher-chevron" aria-hidden="true">›</span>
-                </button>
-                <button type="button" class="mode-launcher-card accent-tertiary subtle" data-launch-mode="KING_OF_THE_HILL" data-launch-open-setup="true">
-                  <span class="launcher-icon" aria-hidden="true">👑</span>
-                  <span class="launcher-copy">
-                    <span class="launcher-title">King of the Hill</span>
-                    <span class="launcher-sub">A golden 3×3 Crown Zone moves every 3 turns with boosted multipliers and +5 bonus per tile inside.</span>
-                  </span>
-                  <span class="launcher-chevron" aria-hidden="true">›</span>
-                </button>
+            <!-- Android In-Development Modes Section: collapsed by default behind an expanding toggle -->
+            <div id="home-in-dev-modes-section" class="home-section">
+              <button
+                id="btn-home-in-dev-toggle"
+                type="button"
+                class="in-dev-toggle-header"
+                aria-expanded="false"
+                aria-controls="home-in-dev-modes-panel"
+              >
+                <span class="in-dev-toggle-title-group">
+                  <span class="section-title">In-Development Modes</span>
+                  <span class="pill pill-tertiary">In Development</span>
+                </span>
+                <span class="in-dev-toggle-chevron" aria-hidden="true">▾</span>
+              </button>
+              <div id="home-in-dev-modes-panel" class="in-dev-modes-panel hidden">
+                <p class="section-sub">Experimental modes — tap any mode to configure match options before playing.</p>
+                <div class="mode-launcher-stack">
+                  <button type="button" class="mode-launcher-card accent-primary subtle" data-launch-mode="THEME_MODE" data-launch-open-setup="true">
+                    <span class="launcher-icon" aria-hidden="true">📖</span>
+                    <span class="launcher-copy">
+                      <span class="launcher-title">Theme Mode</span>
+                      <span class="launcher-sub">Play exclusively with curated thematic words (Foods, Countries, Emotions, Animals, Science, Sports) using bigger 9–11 tile racks and empirically balanced bags.</span>
+                    </span>
+                    <span class="launcher-chevron" aria-hidden="true">›</span>
+                  </button>
+                  <button type="button" class="mode-launcher-card accent-secondary subtle" data-launch-mode="TERRITORY" data-launch-open-setup="true">
+                    <span class="launcher-icon" aria-hidden="true">🗺</span>
+                    <span class="launcher-copy">
+                      <span class="launcher-title">Territory</span>
+                      <span class="launcher-sub">Claim squares with your tiles and steal adjacent rival territory. Biggest connected cluster wins end-game bonuses.</span>
+                    </span>
+                    <span class="launcher-chevron" aria-hidden="true">›</span>
+                  </button>
+                  <button type="button" class="mode-launcher-card accent-tertiary subtle" data-launch-mode="DRAFT" data-launch-open-setup="true">
+                    <span class="launcher-icon" aria-hidden="true">🎴</span>
+                    <span class="launcher-copy">
+                      <span class="launcher-title">Draft Mode</span>
+                      <span class="launcher-sub">Refill your rack by drafting tiles from a shared face-up 6-tile market instead of blind drawing.</span>
+                    </span>
+                    <span class="launcher-chevron" aria-hidden="true">›</span>
+                  </button>
+                  <button type="button" class="mode-launcher-card accent-primary subtle" data-launch-mode="BOMB_SQUARES" data-launch-open-setup="true">
+                    <span class="launcher-icon" aria-hidden="true">🔥</span>
+                    <span class="launcher-copy">
+                      <span class="launcher-title">Bomb Squares</span>
+                      <span class="launcher-sub">Ticking bombs appear on the board. Play on them to defuse for +15 pts before they detonate a 3×3 crater!</span>
+                    </span>
+                    <span class="launcher-chevron" aria-hidden="true">›</span>
+                  </button>
+                  <button type="button" class="mode-launcher-card accent-secondary subtle" data-launch-mode="COOP_CROSSWORD" data-launch-open-setup="true">
+                    <span class="launcher-icon" aria-hidden="true">🤝</span>
+                    <span class="launcher-copy">
+                      <span class="launcher-title">Co-op Crossword</span>
+                      <span class="launcher-sub">Team up to hit a shared score goal together. Gift key tiles to your partner to unlock huge combos.</span>
+                    </span>
+                    <span class="launcher-chevron" aria-hidden="true">›</span>
+                  </button>
+                  <button type="button" class="mode-launcher-card accent-tertiary subtle" data-launch-mode="KING_OF_THE_HILL" data-launch-open-setup="true">
+                    <span class="launcher-icon" aria-hidden="true">👑</span>
+                    <span class="launcher-copy">
+                      <span class="launcher-title">King of the Hill</span>
+                      <span class="launcher-sub">A golden 3×3 Crown Zone moves every 3 turns with boosted multipliers and +5 bonus per tile inside.</span>
+                    </span>
+                    <span class="launcher-chevron" aria-hidden="true">›</span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -893,6 +904,18 @@
                 <span>Multiplayer Mode</span>
                 <select id="mp-host-mode"></select>
               </label>
+              <button
+                id="btn-mp-host-in-dev-toggle"
+                type="button"
+                class="in-dev-toggle-header in-dev-toggle-compact"
+                aria-expanded="false"
+              >
+                <span class="in-dev-toggle-title-group">
+                  <span>In-Development Modes</span>
+                  <span class="pill pill-tertiary">In Development</span>
+                </span>
+                <span class="in-dev-toggle-chevron" aria-hidden="true">▾</span>
+              </button>
               <label id="mp-host-preset-field" class="field">
                 <span>Board Preset</span>
                 <select id="mp-host-preset"></select>
@@ -991,6 +1014,18 @@
                 <option value="3">3 AI Bots</option>
               </select>
             </label>
+            <button
+              id="btn-mp-lobby-in-dev-toggle"
+              type="button"
+              class="in-dev-toggle-header in-dev-toggle-compact field-span-2"
+              aria-expanded="false"
+            >
+              <span class="in-dev-toggle-title-group">
+                <span>In-Development Modes</span>
+                <span class="pill pill-tertiary">In Development</span>
+              </span>
+              <span class="in-dev-toggle-chevron" aria-hidden="true">▾</span>
+            </button>
           </div>
 
           <div id="mp-guest-summary" class="muted hidden" style="margin-top:10px;"></div>

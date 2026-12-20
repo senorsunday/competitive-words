@@ -694,7 +694,29 @@ test('Play tab wires Ruleset cards, Featured Presets, Language switch, and Speci
   assert.equal(byId.get('modal-new-match').classList.contains('hidden'), false);
   byId.get('modal-new-match').classList.add('hidden');
 
-  // 4. All 6 In-Development Mode + Featured Mode launcher cards open Setup with their mode selected in #mode-cards-grid
+  // 4. In-Development Modes start collapsed behind an expanding toggle on Home and Multiplayer modal
+  assert.equal(byId.get('home-in-dev-modes-panel').classList.contains('hidden'), true, 'In-Development Modes panel must start collapsed on Home');
+  assert.equal(byId.get('btn-home-in-dev-toggle').getAttribute('aria-expanded'), 'false');
+  byId.get('btn-home-in-dev-toggle').click();
+  assert.equal(byId.get('home-in-dev-modes-panel').classList.contains('hidden'), false, 'Clicking toggle expands In-Development Modes panel');
+  assert.equal(byId.get('btn-home-in-dev-toggle').getAttribute('aria-expanded'), 'true');
+  byId.get('btn-home-in-dev-toggle').click();
+  assert.equal(byId.get('home-in-dev-modes-panel').classList.contains('hidden'), true, 'Clicking toggle again collapses In-Development Modes panel');
+  assert.equal(byId.get('btn-home-in-dev-toggle').getAttribute('aria-expanded'), 'false');
+  byId.get('btn-home-in-dev-toggle').click();
+
+  // Multiplayer mode selector hides In-Development modes until its toggle is expanded
+  const initialMpHostModes = byId.get('mp-host-mode').children.map((o) => o.value);
+  assert.equal(initialMpHostModes.includes('TERRITORY'), false, 'Multiplayer mode selector must hide In-Development modes by default');
+  assert.equal(byId.get('btn-mp-host-in-dev-toggle').getAttribute('aria-expanded'), 'false');
+  byId.get('btn-mp-host-in-dev-toggle').click();
+  assert.equal(byId.get('btn-mp-host-in-dev-toggle').getAttribute('aria-expanded'), 'true');
+  const expandedMpHostModes = byId.get('mp-host-mode').children.map((o) => o.value);
+  assert.equal(expandedMpHostModes.includes('TERRITORY'), true, 'Expanding Multiplayer toggle reveals In-Development modes');
+  byId.get('btn-mp-host-in-dev-toggle').click();
+  assert.equal(byId.get('mp-host-mode').children.map((o) => o.value).includes('TERRITORY'), false, 'Collapsing Multiplayer toggle hides In-Development modes again');
+
+  // All 6 In-Development Mode + Featured Mode launcher cards open Setup with their mode selected in #mode-cards-grid
   const launchModes = [
     { attr: 'FREE_FOR_ALL', titleMatch: /Free-for-All/i, inDev: false },
     { attr: 'THEME_MODE', titleMatch: /Theme/i, inDev: true },

@@ -105,6 +105,16 @@ class CoreAppScreensRobolectricTest {
         composeRule.waitForIdle()
         assertTrue(quickPlayClicked)
         assertTrue(!settingsClicked)
+
+        // In-Development Modes start collapsed behind an expanding toggle
+        composeRule.onNodeWithTag("home_in_dev_modes_toggle").assertExists()
+        composeRule.onNodeWithTag("home_special_card_theme_mode").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_in_dev_modes_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_special_card_theme_mode").assertExists()
+        composeRule.onNodeWithTag("home_in_dev_modes_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_special_card_theme_mode").assertDoesNotExist()
     }
 
     @Test
@@ -174,6 +184,13 @@ class CoreAppScreensRobolectricTest {
             }
         }
         composeRule.waitForIdle()
+
+        // Lobby In-Development Modes start collapsed behind an expanding toggle
+        composeRule.onNodeWithTag("lobby_in_dev_modes_toggle").assertExists()
+        composeRule.onNodeWithTag("lobby_variant_territory").assertDoesNotExist()
+        composeRule.onNodeWithTag("lobby_in_dev_modes_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lobby_variant_territory").assertExists()
 
         composeRule.onNodeWithContentDescription(app.getString(R.string.action_back)).performClick()
         composeRule.waitForIdle()

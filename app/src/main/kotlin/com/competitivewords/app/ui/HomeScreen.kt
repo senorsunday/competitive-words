@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -687,106 +688,137 @@ fun HomeScreen(
                 onClick = onOpenShiftyMode
             )
 
-            // In-Development Modes Section Header + 6 Individual Mode Cards
+            // In-Development Modes: collapsed by default behind an expanding toggle
+            var inDevModesExpanded by rememberSaveable { mutableStateOf(false) }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("home_in_dev_modes_section"),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Surface(
+                    onClick = { inDevModesExpanded = !inDevModesExpanded },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(
+                        if (highContrast) 1.5.dp else 1.dp,
+                        MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("home_in_dev_modes_toggle")
                 ) {
-                    Text(
-                        text = tr(R.string.in_development_modes_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .semantics { heading() }
-                    )
-                    Surface(
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                        shape = RoundedCornerShape(999.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = tr(R.string.in_development_badge),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            text = tr(R.string.in_development_modes_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics { heading() }
+                        )
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Text(
+                                text = tr(R.string.in_development_badge),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                        Icon(
+                            imageVector = if (inDevModesExpanded) AppIcons.ExpandLess else AppIcons.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
-                Text(
-                    text = tr(R.string.in_development_modes_sub),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
 
-                val inDevModes = listOf(
-                    Triple(
-                        com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.THEME_MODE,
-                        R.string.mode_theme_title to R.string.mode_theme_desc,
-                        AppIcons.MenuBook
-                    ),
-                    Triple(
-                        com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.TERRITORY,
-                        R.string.mode_territory_title to R.string.mode_territory_desc,
-                        AppIcons.Map
-                    ),
-                    Triple(
-                        com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.DRAFT,
-                        R.string.mode_draft_title to R.string.mode_draft_desc,
-                        AppIcons.Style
-                    ),
-                    Triple(
-                        com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.BOMB_SQUARES,
-                        R.string.mode_bombs_title to R.string.mode_bombs_desc,
-                        AppIcons.Whatshot
-                    ),
-                    Triple(
-                        com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.COOP_CROSSWORD,
-                        R.string.mode_coop_title to R.string.mode_coop_desc,
-                        AppIcons.Groups
-                    ),
-                    Triple(
-                        com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.KING_OF_THE_HILL,
-                        R.string.mode_koth_title to R.string.mode_koth_desc,
-                        AppIcons.WorkspacePremium
-                    )
-                )
+                AnimatedVisibility(visible = inDevModesExpanded) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = tr(R.string.in_development_modes_sub),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
 
-                inDevModes.forEachIndexed { idx, (kind, textPair, icon) ->
-                    val (titleRes, descRes) = textPair
-                    val accentColor = when (idx % 3) {
-                        0 -> MaterialTheme.colorScheme.primary
-                        1 -> MaterialTheme.colorScheme.secondary
-                        else -> MaterialTheme.colorScheme.tertiary
+                        val inDevModes = listOf(
+                            Triple(
+                                com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.THEME_MODE,
+                                R.string.mode_theme_title to R.string.mode_theme_desc,
+                                AppIcons.MenuBook
+                            ),
+                            Triple(
+                                com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.TERRITORY,
+                                R.string.mode_territory_title to R.string.mode_territory_desc,
+                                AppIcons.Map
+                            ),
+                            Triple(
+                                com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.DRAFT,
+                                R.string.mode_draft_title to R.string.mode_draft_desc,
+                                AppIcons.Style
+                            ),
+                            Triple(
+                                com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.BOMB_SQUARES,
+                                R.string.mode_bombs_title to R.string.mode_bombs_desc,
+                                AppIcons.Whatshot
+                            ),
+                            Triple(
+                                com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.COOP_CROSSWORD,
+                                R.string.mode_coop_title to R.string.mode_coop_desc,
+                                AppIcons.Groups
+                            ),
+                            Triple(
+                                com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.KING_OF_THE_HILL,
+                                R.string.mode_koth_title to R.string.mode_koth_desc,
+                                AppIcons.WorkspacePremium
+                            )
+                        )
+
+                        inDevModes.forEachIndexed { idx, (kind, textPair, icon) ->
+                            val (titleRes, descRes) = textPair
+                            val accentColor = when (idx % 3) {
+                                0 -> MaterialTheme.colorScheme.primary
+                                1 -> MaterialTheme.colorScheme.secondary
+                                else -> MaterialTheme.colorScheme.tertiary
+                            }
+                            val onAccentColor = when (idx % 3) {
+                                0 -> MaterialTheme.colorScheme.onPrimary
+                                1 -> MaterialTheme.colorScheme.onSecondary
+                                else -> MaterialTheme.colorScheme.onTertiary
+                            }
+                            val containerColor = when (idx % 3) {
+                                0 -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f)
+                                1 -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.38f)
+                                else -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.32f)
+                            }
+                            ModeLauncherCard(
+                                icon = icon,
+                                title = tr(titleRes),
+                                subtitle = tr(descRes),
+                                accentColor = accentColor,
+                                onAccentColor = onAccentColor,
+                                containerColor = containerColor,
+                                highContrast = highContrast,
+                                testTag = "home_special_card_${kind.name.lowercase()}",
+                                onClick = { onOpenSpecialMode(kind) }
+                            )
+                        }
                     }
-                    val onAccentColor = when (idx % 3) {
-                        0 -> MaterialTheme.colorScheme.onPrimary
-                        1 -> MaterialTheme.colorScheme.onSecondary
-                        else -> MaterialTheme.colorScheme.onTertiary
-                    }
-                    val containerColor = when (idx % 3) {
-                        0 -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f)
-                        1 -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.38f)
-                        else -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.32f)
-                    }
-                    ModeLauncherCard(
-                        icon = icon,
-                        title = tr(titleRes),
-                        subtitle = tr(descRes),
-                        accentColor = accentColor,
-                        onAccentColor = onAccentColor,
-                        containerColor = containerColor,
-                        highContrast = highContrast,
-                        testTag = "home_special_card_${kind.name.lowercase()}",
-                        onClick = { onOpenSpecialMode(kind) }
-                    )
                 }
             }
 

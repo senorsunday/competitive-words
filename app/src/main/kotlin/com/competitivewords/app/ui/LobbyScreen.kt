@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -483,160 +485,196 @@ fun LobbyScreen(
                                             .testTag("lobby_variant_ffa")
                                     )
                                 }
-                                // In-Development Modes section below
-                                Row(
+                                // In-Development Modes: collapsed by default behind an expanding toggle
+                                val isInDevVariantSelected = uiState.lobbyGameVariant == LobbyGameVariant.TERRITORY ||
+                                    uiState.lobbyGameVariant == LobbyGameVariant.DRAFT ||
+                                    uiState.lobbyGameVariant == LobbyGameVariant.BOMB_SQUARES ||
+                                    uiState.lobbyGameVariant == LobbyGameVariant.COOP_CROSSWORD ||
+                                    uiState.lobbyGameVariant == LobbyGameVariant.KING_OF_THE_HILL ||
+                                    uiState.lobbyGameVariant == LobbyGameVariant.THEME_MODE
+                                var inDevVariantsExpanded by rememberSaveable { mutableStateOf(isInDevVariantSelected) }
+                                LaunchedEffect(isInDevVariantSelected) {
+                                    if (isInDevVariantSelected) inDevVariantsExpanded = true
+                                }
+                                Surface(
+                                    onClick = { inDevVariantsExpanded = !inDevVariantsExpanded },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(top = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        .padding(top = 4.dp)
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("lobby_in_dev_modes_toggle")
                                 ) {
-                                    Text(
-                                        text = tr(R.string.in_development_modes_title),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                                        shape = RoundedCornerShape(999.dp)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Text(
-                                            text = tr(R.string.in_development_badge),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            text = tr(R.string.in_development_modes_title),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                                            shape = RoundedCornerShape(999.dp)
+                                        ) {
+                                            Text(
+                                                text = tr(R.string.in_development_badge),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = if (inDevVariantsExpanded) AppIcons.ExpandLess else AppIcons.ExpandMore,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
                                 }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    FilterChip(
-                                        selected = uiState.lobbyGameVariant == LobbyGameVariant.TERRITORY,
-                                        enabled = canEditVariant,
-                                        onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.TERRITORY) },
-                                        leadingIcon = {
-                                            Icon(AppIcons.Map, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        },
-                                        label = {
-                                            Text(
-                                                text = tr(R.string.special_mode_territory_title),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                AnimatedVisibility(visible = inDevVariantsExpanded) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            FilterChip(
+                                                selected = uiState.lobbyGameVariant == LobbyGameVariant.TERRITORY,
+                                                enabled = canEditVariant,
+                                                onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.TERRITORY) },
+                                                leadingIcon = {
+                                                    Icon(AppIcons.Map, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                },
+                                                label = {
+                                                    Text(
+                                                        text = tr(R.string.special_mode_territory_title),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .testTag("lobby_variant_territory")
                                             )
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .testTag("lobby_variant_territory")
-                                    )
-                                    FilterChip(
-                                        selected = uiState.lobbyGameVariant == LobbyGameVariant.DRAFT,
-                                        enabled = canEditVariant,
-                                        onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.DRAFT) },
-                                        leadingIcon = {
-                                            Icon(AppIcons.Style, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        },
-                                        label = {
-                                            Text(
-                                                text = tr(R.string.special_mode_draft_title),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                            FilterChip(
+                                                selected = uiState.lobbyGameVariant == LobbyGameVariant.DRAFT,
+                                                enabled = canEditVariant,
+                                                onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.DRAFT) },
+                                                leadingIcon = {
+                                                    Icon(AppIcons.Style, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                },
+                                                label = {
+                                                    Text(
+                                                        text = tr(R.string.special_mode_draft_title),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .testTag("lobby_variant_draft")
                                             )
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .testTag("lobby_variant_draft")
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    FilterChip(
-                                        selected = uiState.lobbyGameVariant == LobbyGameVariant.BOMB_SQUARES,
-                                        enabled = canEditVariant,
-                                        onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.BOMB_SQUARES) },
-                                        leadingIcon = {
-                                            Icon(AppIcons.Whatshot, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        },
-                                        label = {
-                                            Text(
-                                                text = tr(R.string.special_mode_bomb_title),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            FilterChip(
+                                                selected = uiState.lobbyGameVariant == LobbyGameVariant.BOMB_SQUARES,
+                                                enabled = canEditVariant,
+                                                onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.BOMB_SQUARES) },
+                                                leadingIcon = {
+                                                    Icon(AppIcons.Whatshot, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                },
+                                                label = {
+                                                    Text(
+                                                        text = tr(R.string.special_mode_bomb_title),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .testTag("lobby_variant_bomb")
                                             )
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .testTag("lobby_variant_bomb")
-                                    )
-                                    FilterChip(
-                                        selected = uiState.lobbyGameVariant == LobbyGameVariant.COOP_CROSSWORD,
-                                        enabled = canEditVariant,
-                                        onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.COOP_CROSSWORD) },
-                                        leadingIcon = {
-                                            Icon(AppIcons.Groups, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        },
-                                        label = {
-                                            Text(
-                                                text = tr(R.string.special_mode_coop_title),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                            FilterChip(
+                                                selected = uiState.lobbyGameVariant == LobbyGameVariant.COOP_CROSSWORD,
+                                                enabled = canEditVariant,
+                                                onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.COOP_CROSSWORD) },
+                                                leadingIcon = {
+                                                    Icon(AppIcons.Groups, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                },
+                                                label = {
+                                                    Text(
+                                                        text = tr(R.string.special_mode_coop_title),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .testTag("lobby_variant_coop")
                                             )
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .testTag("lobby_variant_coop")
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    FilterChip(
-                                        selected = uiState.lobbyGameVariant == LobbyGameVariant.KING_OF_THE_HILL,
-                                        enabled = canEditVariant,
-                                        onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.KING_OF_THE_HILL) },
-                                        leadingIcon = {
-                                            Icon(AppIcons.WorkspacePremium, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        },
-                                        label = {
-                                            Text(
-                                                text = tr(R.string.special_mode_koth_title),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            FilterChip(
+                                                selected = uiState.lobbyGameVariant == LobbyGameVariant.KING_OF_THE_HILL,
+                                                enabled = canEditVariant,
+                                                onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.KING_OF_THE_HILL) },
+                                                leadingIcon = {
+                                                    Icon(AppIcons.WorkspacePremium, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                },
+                                                label = {
+                                                    Text(
+                                                        text = tr(R.string.special_mode_koth_title),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .testTag("lobby_variant_koth")
                                             )
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .testTag("lobby_variant_koth")
-                                    )
-                                    FilterChip(
-                                        selected = uiState.lobbyGameVariant == LobbyGameVariant.THEME_MODE,
-                                        enabled = canEditVariant,
-                                        onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.THEME_MODE) },
-                                        leadingIcon = {
-                                            Icon(AppIcons.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        },
-                                        label = {
-                                            Text(
-                                                text = tr(R.string.special_mode_theme_title),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                            FilterChip(
+                                                selected = uiState.lobbyGameVariant == LobbyGameVariant.THEME_MODE,
+                                                enabled = canEditVariant,
+                                                onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.THEME_MODE) },
+                                                leadingIcon = {
+                                                    Icon(AppIcons.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                },
+                                                label = {
+                                                    Text(
+                                                        text = tr(R.string.special_mode_theme_title),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .testTag("lobby_variant_theme")
                                             )
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .testTag("lobby_variant_theme")
-                                    )
+                                        }
+                                    }
                                 }
                             }
 
