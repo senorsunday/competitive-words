@@ -351,7 +351,7 @@ test('app.js boots onto Android-matched Home screen (4 tabs, Quick Play, AI Ladd
   assert.equal(byId.get('screen-match').classList.contains('hidden'), true);
   assert.equal(byId.get('home-tab-play').classList.contains('hidden'), false);
   assert.equal(byId.get('home-ladder-grid').children.length, 12);
-  assert.ok(byId.get('home-preset-strip').children.length >= 3);
+  assert.equal(byId.has('home-preset-strip'), false);
   assert.ok(byId.get('home-rulesets-list').children.length >= 3);
 
   // Switch Home tab to Compete, Progress, Tools, and back to Play
@@ -409,17 +409,15 @@ test('app.js boots onto Android-matched Home screen (4 tabs, Quick Play, AI Ladd
   byId.get('btn-home-resume').click();
   assert.equal(byId.get('screen-match').classList.contains('hidden'), false);
 
-  // 4. Theme toggle flips dark -> light and persists in localStorage with Android Light M3 primary
+  // 4. Display & Accessibility modal toggles Light theme (single path — no duplicate btn-theme) & persists in localStorage with Android Light M3 primary
   const darkBg = document.documentElement.style.getPropertyValue('--bg');
-  byId.get('btn-theme').click();
+  byId.get('btn-display').click();
+  assert.equal(byId.get('modal-display').classList.contains('hidden'), false);
+  byId.get('display-theme-light').click();
   assert.equal(document.documentElement.dataset.theme, 'light');
   assert.equal(localStorage.getItem('cw-theme'), 'light');
   assert.notEqual(document.documentElement.style.getPropertyValue('--bg'), darkBg);
   assert.equal(document.documentElement.style.getPropertyValue('--primary'), '#00527a');
-
-  // 4b. Display & Accessibility modal updates Board Theme, Tile Theme, High Contrast, Color Vision, Font & Coordinates
-  byId.get('btn-display').click();
-  assert.equal(byId.get('modal-display').classList.contains('hidden'), false);
 
   // Switch Board Theme to Tournament Emerald (index 1)
   byId.get('display-board-themes').children[1].click();
@@ -617,10 +615,9 @@ test('Compete tab launches all 9 Daily & Solo Challenges and wires AI Ladder pro
   await waitForCondition(() => !byId.get('screen-match').classList.contains('hidden'));
   assert.equal(byId.get('cfg-ai-level').value, '10');
 
-  // Match Setup button on Ladder opens Setup modal
+  // Ladder has a single Challenge CTA without a duplicate Match Setup button
   byId.get('btn-back-home').click();
-  byId.get('btn-ladder-custom').click();
-  assert.equal(byId.get('modal-new-match').classList.contains('hidden'), false);
+  assert.equal(byId.has('btn-ladder-custom'), false, 'AI Ladder must not duplicate Match Setup button');
 });
 
 test('Play tab wires Ruleset cards, Featured Presets, Language switch, and Special & Item Mode launchers', async () => {
@@ -634,16 +631,21 @@ test('Play tab wires Ruleset cards, Featured Presets, Language switch, and Speci
   assert.ok(byId.get('quick-play-summary').textContent.length > 0);
   assert.ok(secondRulesetText.length > 0);
 
-  // 2. Switch Active Language to Spanish -> syncs setup & multiplayer selects and loads es-open.lex
+  // 2. Switch Active Language to Spanish via Tools -> Dictionaries modal -> syncs setup & multiplayer selects and loads es-starter.lex
+  document.querySelector('[data-home-tab="tools"]').click();
+  byId.get('btn-tools-dictionaries').click();
+  assert.equal(byId.get('modal-dictionaries').classList.contains('hidden'), false);
   byId.get('home-language-select').value = 'es';
   byId.get('home-language-select').dispatchEvent({ type: 'change', target: byId.get('home-language-select') });
   assert.equal(byId.get('cfg-language').value, 'es');
   assert.equal(byId.get('mp-host-language').value, 'es');
+  byId.get('modal-dictionaries').classList.add('hidden');
+  document.querySelector('[data-home-tab="play"]').click();
 
-  // Select a Featured Preset chip and launch Quick Play -> fetches Spanish lexicon and starts match
-  const firstPreset = byId.get('home-preset-strip').children[0];
-  assert.ok(firstPreset, 'Expected featured preset card');
-  firstPreset.click();
+  // Select a ruleset card in the unified Game Rules list and launch Quick Play -> fetches Spanish lexicon and starts match
+  const firstRulesetMain = byId.get('home-rulesets-list').children[0].querySelector('.ruleset-card-main');
+  assert.ok(firstRulesetMain, 'Expected ruleset card button');
+  firstRulesetMain.click();
   byId.get('btn-quick-play').click();
   const esLoaded = await waitForCondition(() =>
     fetchedUrls.includes('lexicons/bundled/es-starter.lex') &&
@@ -656,14 +658,13 @@ test('Play tab wires Ruleset cards, Featured Presets, Language switch, and Speci
   byId.get('home-language-select').value = 'en';
   byId.get('home-language-select').dispatchEvent({ type: 'change', target: byId.get('home-language-select') });
 
-  // 3. Verify Multiplayer & Bots and Custom Rules action tiles (matches Android HomeScreen)
+  // 3. Verify single Multiplayer & Bots card, + New Rules, and Quick Play customize (no duplicate Custom Rules tile)
   byId.get('btn-home-play-friends').click();
   assert.equal(byId.get('modal-multiplayer').classList.contains('hidden'), false);
   byId.get('modal-multiplayer').classList.add('hidden');
 
-  byId.get('btn-home-custom-setup').click();
-  assert.equal(byId.get('modal-ruleset-editor').classList.contains('hidden'), false);
-  byId.get('modal-ruleset-editor').classList.add('hidden');
+  assert.equal(byId.has('btn-home-custom-setup'), false, 'Play tab must not duplicate Custom Rules tile alongside Game Rules');
+  assert.equal(byId.has('home-preset-strip'), false, 'Play tab must not duplicate Featured Game Presets strip alongside Game Rules');
 
   byId.get('btn-quick-customize').click();
   assert.equal(byId.get('modal-new-match').classList.contains('hidden'), false);
@@ -765,8 +766,9 @@ test('Match screen full turn lifecycle (Play, Recall, Swap, Pass, Overflow Menu,
   const turnCommitted = await waitForCondition(() => byId.get('history-list').children.length >= 1, 60);
   assert.equal(turnCommitted, true, 'Committing Hint play should record move in turn history');
 
-  // Open unified Bag & Turn History modal via clickable TopAppBar title and switch tabs
-  byId.get('btn-match-title-bag').click();
+  // Open unified Bag & Turn History modal via single TopAppBar Bag icon button and switch tabs
+  assert.equal(byId.has('btn-match-title-bag'), false, 'Match TopAppBar title must not duplicate the Bag/History icon button');
+  byId.get('btn-bag').click();
   assert.equal(byId.get('modal-bag').classList.contains('hidden'), false);
   assert.equal(byId.get('bag-pane-tiles').classList.contains('hidden'), false);
   assert.equal(byId.get('bag-pane-history').classList.contains('hidden'), true);
@@ -816,8 +818,31 @@ test('Match screen full turn lifecycle (Play, Recall, Swap, Pass, Overflow Menu,
   assert.equal(byId.get('home-recent-games-list').children.length, 1);
 });
 
-test('Tools tab wires all 6 Android action tiles and keyboard shortcuts respect active screen & open modals', async () => {
+test('Tools tab wires 4 unique Android-matched tiles, TopAppBar owns Display, and duplicate menu paths are eliminated', async () => {
   const { sandbox, byId, document } = await bootApp('');
+
+  // Verify duplicate navigation entry points are removed across Home & Match
+  for (const removedId of [
+    'btn-home-theme',
+    'btn-home-custom-setup',
+    'home-preset-strip',
+    'btn-ladder-custom',
+    'btn-tools-display',
+    'btn-tools-multiplayer',
+    'btn-match-title-bag',
+    'btn-new-match',
+    'btn-multiplayer',
+    'btn-lookup',
+    'btn-theme'
+  ]) {
+    assert.equal(byId.has(removedId), false, `Duplicate navigation element #${removedId} must not exist`);
+  }
+
+  // Home TopAppBar Aa button is the single Home entry for Display & Accessibility
+  byId.get('btn-home-display').click();
+  assert.equal(byId.get('modal-display').classList.contains('hidden'), false);
+  sandbox.dispatchEvent({ type: 'keydown', key: 'Escape', target: document.body, preventDefault() {} });
+  assert.equal(byId.get('modal-display').classList.contains('hidden'), true);
 
   // Open Tools tab
   document.querySelector('[data-home-tab="tools"]').click();
@@ -838,25 +863,14 @@ test('Tools tab wires all 6 Android action tiles and keyboard shortcuts respect 
   sandbox.dispatchEvent({ type: 'keydown', key: 'Escape', target: document.body, preventDefault() {} });
   assert.equal(byId.get('modal-how-to-play').classList.contains('hidden'), true);
 
-  // 3. Dictionaries tile
+  // 3. Dictionaries tile opens dedicated Dictionaries & Languages modal (not Match Setup)
   byId.get('btn-tools-dictionaries').click();
-  assert.equal(byId.get('modal-new-match').classList.contains('hidden'), false);
-  sandbox.dispatchEvent({ type: 'keydown', key: 'Escape', target: document.body, preventDefault() {} });
+  assert.equal(byId.get('modal-dictionaries').classList.contains('hidden'), false);
   assert.equal(byId.get('modal-new-match').classList.contains('hidden'), true);
-
-  // 4. Display & Accessibility tile
-  byId.get('btn-tools-display').click();
-  assert.equal(byId.get('modal-display').classList.contains('hidden'), false);
   sandbox.dispatchEvent({ type: 'keydown', key: 'Escape', target: document.body, preventDefault() {} });
-  assert.equal(byId.get('modal-display').classList.contains('hidden'), true);
+  assert.equal(byId.get('modal-dictionaries').classList.contains('hidden'), true);
 
-  // 5. Live Multiplayer tile
-  byId.get('btn-tools-multiplayer').click();
-  assert.equal(byId.get('modal-multiplayer').classList.contains('hidden'), false);
-  sandbox.dispatchEvent({ type: 'keydown', key: 'Escape', target: document.body, preventDefault() {} });
-  assert.equal(byId.get('modal-multiplayer').classList.contains('hidden'), true);
-
-  // 6. Practice Tools tile launches live Rack Trainer in Match screen
+  // 4. Practice Tools tile launches live Rack Trainer in Match screen
   byId.get('btn-tools-practice').click();
   const practiceReady = await waitForCondition(() =>
     !byId.get('screen-match').classList.contains('hidden') &&
@@ -982,7 +996,8 @@ test('PR #3 UI regressions: Cancel button, staged custom dict, keyboard aiming, 
   assert.equal(statsAfterResign.wins, 0, 'Resigned human player must not be credited a win');
 
   // #19: 3-player Pass & Play resignation keeps match IN_PROGRESS and prompts privacy handoff to Player 2
-  byId.get('btn-new-match').click();
+  byId.get('btn-back-home').click();
+  byId.get('btn-quick-customize').click();
   byId.get('cfg-mode').value = 'PASS_AND_PLAY';
   byId.get('cfg-players').value = '3';
   byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
@@ -993,7 +1008,8 @@ test('PR #3 UI regressions: Cancel button, staged custom dict, keyboard aiming, 
   byId.get('btn-handoff-reveal').click();
 
   // #20: 3-player Solo vs AI resignation triggers AI seat turn automatically
-  byId.get('btn-new-match').click();
+  byId.get('btn-back-home').click();
+  byId.get('btn-quick-customize').click();
   byId.get('cfg-mode').value = 'SOLO_AI';
   byId.get('cfg-players').value = '3';
   byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
@@ -1003,7 +1019,8 @@ test('PR #3 UI regressions: Cancel button, staged custom dict, keyboard aiming, 
   assert.equal(aiContinued, true, 'Resigning in 3P Solo vs AI must schedule AI turns for remaining bots');
 
   // Arch #1 & #21: Starting a failing setup (empty custom dict) must NOT flip activeMatchConfig or break current match
-  byId.get('btn-new-match').click();
+  byId.get('btn-back-home').click();
+  byId.get('btn-quick-customize').click();
   byId.get('cfg-mode').value = 'PASS_AND_PLAY';
   byId.get('cfg-players').value = '2';
   const emptyDictFile = {
@@ -1113,20 +1130,20 @@ test('Multiplayer modal wires Online Relay, Direct P2P WebRTC, and Local Tabs tr
 test('Game Rules uses + New Rules, displays accurate board specs, and Ruleset & Custom Board Studio creates/paints/imports/plays/deletes custom rulesets', async () => {
   const { sandbox, byId, document, localStorage } = await bootApp('');
 
-  // 1. Game Rules header button matches Android "+ New Rules" and Featured Presets display accurate board dimensions (e.g., 9×9 Quick Blitz, not hardcoded 15×15)
+  // 1. Game Rules header button matches Android "+ New Rules" and unified rulesets display accurate board dimensions (e.g., 9×9 Quick Blitz, not hardcoded 15×15)
   assert.match(indexHtml, /id="btn-home-new-rules"[^>]*>\+ New Rules<\/button>/);
   assert.equal(/>\+ Setup<\/button>/.test(indexHtml), false, 'Game Rules must not use + Setup instead of + New Rules');
-  const blitzStripCard = byId
-    .get('home-preset-strip')
-    .children.find((c) => /Quick Blitz/i.test(c.textContent));
-  assert.ok(blitzStripCard, 'Expected Quick Blitz in Featured Game Presets strip');
-  assert.match(blitzStripCard.textContent, /9×9/, 'Quick Blitz card must show 9×9 dimensions instead of 15×15');
 
   // Show all / Show fewer toggle expands built-in rulesets list
   assert.equal(byId.get('btn-home-rulesets-toggle').classList.contains('hidden'), false);
   const collapsedCount = byId.get('home-rulesets-list').children.length;
   byId.get('btn-home-rulesets-toggle').click();
   assert.ok(byId.get('home-rulesets-list').children.length > collapsedCount, 'Show all should reveal remaining rulesets');
+  const blitzRulesetCard = byId
+    .get('home-rulesets-list')
+    .children.find((c) => /Quick Blitz/i.test(c.textContent));
+  assert.ok(blitzRulesetCard, 'Expected Quick Blitz in unified Game Rules list');
+  assert.match(blitzRulesetCard.textContent, /9×9/, 'Quick Blitz card must show 9×9 dimensions instead of 15×15');
   byId.get('btn-home-rulesets-toggle').click();
   assert.equal(byId.get('home-rulesets-list').children.length, collapsedCount, 'Show fewer should collapse rulesets list');
 

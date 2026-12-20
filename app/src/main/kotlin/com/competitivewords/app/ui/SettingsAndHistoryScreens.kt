@@ -80,7 +80,6 @@ fun ProfileAndSettingsScreen(
     // Keyed to the applied URL so a restored backup or other change refreshes the draft.
     var signalingUrl by remember(uiState.networkSettings.signalingServerUrl) { mutableStateOf(uiState.networkSettings.signalingServerUrl) }
     var showAdvancedTechnical by remember { mutableStateOf(false) }
-    var showQuickPlayDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
     var showMultiplayerGuide by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
@@ -123,14 +122,6 @@ fun ProfileAndSettingsScreen(
     val res = LocalAppResources.current
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-
-    if (showQuickPlayDialog) {
-        QuickPlayCustomizeDialog(
-            uiState = uiState,
-            viewModel = viewModel,
-            onDismiss = { showQuickPlayDialog = false }
-        )
-    }
 
     if (showLicensesDialog) {
         SettingsLicensesDialog(
@@ -1037,53 +1028,6 @@ fun ProfileAndSettingsScreen(
                     }
 
                     HorizontalDivider()
-                    Text(
-                        tr(R.string.quick_play_settings_section),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.semantics { heading() }
-                    )
-                    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = quickPlaySummaryText(uiState, viewModel),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = AppLocalization.aiLevelLabel(res, uiState.quickPlaySettings.aiTier) +
-                                    " • " + AppLocalization.aiStyleName(res, uiState.quickPlaySettings.aiStyle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                FilledTonalButton(
-                                    onClick = { showQuickPlayDialog = true },
-                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 46.dp)
-                                ) {
-                                    Icon(AppIcons.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(tr(R.string.quick_play_customize_btn))
-                                }
-                                if (uiState.quickPlaySettings.isCustomized) {
-                                    OutlinedButton(
-                                        onClick = { viewModel.resetQuickPlaySettings() },
-                                        modifier = Modifier.defaultMinSize(minHeight = 46.dp)
-                                    ) {
-                                        Text(tr(R.string.quick_play_reset_short))
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    HorizontalDivider()
                     // Live Board & Tile Preview (Issue #55)
                     val isDarkPreview = resolveDarkTheme(a11y)
                     val previewBg = BoardPalette.bonusColor(
@@ -1614,37 +1558,6 @@ fun ProfileAndSettingsScreen(
                     Text(tr(R.string.settings_stats_heading), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                     Text(tr(R.string.settings_stats_line1, uiState.stats.matchesPlayed, uiState.stats.wins, uiState.stats.losses))
                     Text(tr(R.string.settings_stats_line2, uiState.stats.averageScore, uiState.stats.highestScoringWord, uiState.stats.highestWordScore))
-
-                    HorizontalDivider()
-                    Text(tr(R.string.settings_dictionaries_heading), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-                    OutlinedCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 60.dp)
-                            .clickable { onOpenLexicons() }
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(AppIcons.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Column {
-                                    Text(tr(R.string.settings_dictionaries_card_title), fontWeight = FontWeight.Bold)
-                                    Text(
-                                        tr(R.string.settings_dictionaries_card_sub, uiState.installedLexicons.size),
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
-                            }
-                            Icon(AppIcons.ChevronRight, contentDescription = tr(R.string.settings_a11y_open_dictionaries))
-                        }
-                    }
 
                     HorizontalDivider()
                     OutlinedCard(modifier = Modifier.fillMaxWidth()) {

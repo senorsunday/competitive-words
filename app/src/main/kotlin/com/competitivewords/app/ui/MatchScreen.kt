@@ -150,7 +150,6 @@ fun MatchScreen(
     var pan by remember(match.matchId) { mutableStateOf(Offset.Zero) }
     var showMinimap by remember(match.matchId) { mutableStateOf(board.width > 20 || board.height > 20) }
     var showOverrideDialog by remember { mutableStateOf(false) }
-    var showHelpDialog by remember { mutableStateOf(false) }
     var showPassConfirmDialog by remember { mutableStateOf(false) }
     var showWebHostDialog by remember { mutableStateOf(false) }
     var showBagHistoryDialog by remember { mutableStateOf(false) }
@@ -1222,7 +1221,7 @@ fun MatchScreen(
     }
 
     val keyboardFocusRequester = remember { FocusRequester() }
-    val anyModalOpen = showOverrideDialog || showHelpDialog || showPassConfirmDialog || showKeyboardShortcutsDialog ||
+    val anyModalOpen = showOverrideDialog || showPassConfirmDialog || showKeyboardShortcutsDialog ||
         showBagHistoryDialog || showDraftBreakdownDialog || showWebHostDialog ||
         showSmsSendTurnDialog || showSmsImportTurnDialog || showNfcTurnDialog || uiState.pendingBlankCoord != null ||
         uiState.pendingAmbiguousLoop != null || uiState.inspectedTile != null ||
@@ -1366,7 +1365,7 @@ fun MatchScreen(
             topBar = {
                 TopAppBar(
                     title = {
-                        Column(modifier = Modifier.clickable { showBagHistoryDialog = true }) {
+                        Column {
                             Text(
                                 match.ruleset.name,
                                 style = MaterialTheme.typography.titleMedium,
@@ -1423,7 +1422,9 @@ fun MatchScreen(
                         }
                         IconButton(
                             onClick = { showBagHistoryDialog = true },
-                            modifier = Modifier.size(48.dp)
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("match_bag_history_button")
                         ) {
                             Icon(AppIcons.History, tr(R.string.match_bag_history_btn))
                         }
@@ -1440,17 +1441,12 @@ fun MatchScreen(
                                 expanded = showMatchOverflowMenu,
                                 onDismissRequest = { showMatchOverflowMenu = false }
                             ) {
-                                if (uiState.webHostRunning && uiState.webHostUrls.isNotEmpty()) {
-                                    DropdownMenuItem(
-                                        text = { Text(tr(R.string.match_a11y_web_address)) },
-                                        leadingIcon = { Icon(AppIcons.Language, contentDescription = null) },
-                                        onClick = {
-                                            showMatchOverflowMenu = false
-                                            showWebHostDialog = true
-                                        }
-                                    )
-                                }
-                                if (match.status != MatchStatus.FINISHED && match.seats.count { it.kind == PlayerKind.HUMAN } >= 2) {
+                                // Remote multiplayer matches already show the top MatchSyncStatusPill with a 1-tap Change Sync Method button;
+                                // show Change Sync Method in overflow only when Pass & Play (pill hidden) so there is never a duplicate path.
+                                val showSyncInOverflow = match.status != MatchStatus.FINISHED &&
+                                    uiState.connectionMode == ConnectionMode.PASS_AND_PLAY &&
+                                    match.seats.count { it.kind == PlayerKind.HUMAN } >= 2
+                                if (showSyncInOverflow) {
                                     DropdownMenuItem(
                                         text = { Text(tr(R.string.sync_method_menu_item)) },
                                         leadingIcon = { Icon(AppIcons.SwapHoriz, contentDescription = null) },
@@ -1459,56 +1455,6 @@ fun MatchScreen(
                                             showChangeSyncMethodDialog = true
                                         },
                                         modifier = Modifier.testTag("match_change_sync_method_menu_item")
-                                    )
-                                }
-                                DropdownMenuItem(
-                                    text = { Text(tr(R.string.sms_turn_send_btn)) },
-                                    leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
-                                    onClick = {
-                                        showMatchOverflowMenu = false
-                                        showSmsSendTurnDialog = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(tr(R.string.sms_turn_import_btn)) },
-                                    leadingIcon = { Icon(AppIcons.ContentCopy, contentDescription = null) },
-                                    onClick = {
-                                        showMatchOverflowMenu = false
-                                        showSmsImportTurnDialog = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(tr(R.string.nfc_turn_handoff_title)) },
-                                    leadingIcon = { Icon(AppIcons.Nfc, contentDescription = null) },
-                                    onClick = {
-                                        showMatchOverflowMenu = false
-                                        showNfcTurnDialog = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(tr(R.string.qr_turn_show_btn)) },
-                                    leadingIcon = { Icon(AppIcons.QrCode, contentDescription = null) },
-                                    onClick = {
-                                        showMatchOverflowMenu = false
-                                        showQrTurnSendDialog = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(tr(R.string.qr_turn_scan_btn)) },
-                                    leadingIcon = { Icon(AppIcons.QrCode, contentDescription = null) },
-                                    onClick = {
-                                        showMatchOverflowMenu = false
-                                        showQrTurnScanDialog = true
-                                    }
-                                )
-                                if (uiState.connectionMode != ConnectionMode.UHF_RADIO) {
-                                    DropdownMenuItem(
-                                        text = { Text(tr(R.string.uhf_enable_in_match_btn)) },
-                                        leadingIcon = { Icon(AppIcons.Sensors, contentDescription = null) },
-                                        onClick = {
-                                            showMatchOverflowMenu = false
-                                            viewModel.switchActiveMatchSyncMode(ConnectionMode.UHF_RADIO)
-                                        }
                                     )
                                 }
                                 if (match.status == MatchStatus.IN_PROGRESS && match.seats.count { it.kind == PlayerKind.HUMAN } >= 2) {
@@ -1560,14 +1506,6 @@ fun MatchScreen(
                                     onClick = {
                                         showMatchOverflowMenu = false
                                         onOpenGuide()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(tr(R.string.match_help_btn)) },
-                                    leadingIcon = { Icon(AppIcons.HelpOutline, contentDescription = null) },
-                                    onClick = {
-                                        showMatchOverflowMenu = false
-                                        showHelpDialog = true
                                     }
                                 )
                             }
@@ -2166,33 +2104,6 @@ fun MatchScreen(
                     onClick = { showWebHostDialog = false },
                     modifier = Modifier.defaultMinSize(minHeight = 52.dp)
                 ) { Text(tr(R.string.action_close)) }
-            }
-        )
-    }
-
-    // Friendly "How to Play" Large-Print Guide Dialog
-    if (showHelpDialog) {
-        AlertDialog(
-            onDismissRequest = { showHelpDialog = false },
-            title = { Text(tr(R.string.match_help_title)) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(tr(R.string.match_help_1), style = MaterialTheme.typography.bodyMedium)
-                    Text(tr(R.string.match_help_2), style = MaterialTheme.typography.bodyMedium)
-                    Text(tr(R.string.match_help_3), style = MaterialTheme.typography.bodyMedium)
-                    Text(tr(R.string.match_help_4), style = MaterialTheme.typography.bodyMedium)
-                    Text(tr(R.string.match_help_5), style = MaterialTheme.typography.bodyMedium)
-                    Text(tr(R.string.match_help_6), style = MaterialTheme.typography.bodyMedium)
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = { showHelpDialog = false },
-                    modifier = Modifier.defaultMinSize(minWidth = 100.dp, minHeight = 52.dp)
-                ) { Text(tr(R.string.match_help_got_it)) }
             }
         )
     }

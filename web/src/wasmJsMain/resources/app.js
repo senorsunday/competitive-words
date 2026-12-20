@@ -323,13 +323,6 @@
   function setColorMode(mode) {
     const next = mode === 'light' ? 'light' : 'dark';
     document.documentElement.dataset.theme = next;
-    const glyph = next === 'dark' ? '☀' : '☾';
-    const homeThemeBtn = el('btn-home-theme');
-    if (homeThemeBtn) homeThemeBtn.textContent = glyph;
-    const menuIcon = el('theme-menu-icon');
-    if (menuIcon) menuIcon.textContent = glyph;
-    const menuLabel = el('theme-menu-label');
-    if (menuLabel) menuLabel.textContent = next === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme';
     applyThemeTokens(next);
     try { localStorage.setItem('cw-theme', next); } catch {}
   }
@@ -955,47 +948,10 @@
       btn.classList.toggle('active', btn.dataset.aiBand === band.id);
     });
 
-    // 3. Featured Presets Strip (Android LazyRow) & Game Rules Section (Android RulesetsSection)
-    const strip = el('home-preset-strip');
+    // 3. Unified Game Rules Section (Android RulesetsSection)
     const rulesetList = el('home-rulesets-list');
     const toggleBtn = el('btn-home-rulesets-toggle');
-    if (strip) strip.textContent = '';
     if (rulesetList) rulesetList.textContent = '';
-
-    for (const preset of (catalog.presets || [])) {
-      const isSelected = preset.id === lastMatchConfig.preset;
-      const specText = formatRulesetSpec(preset);
-
-      if (strip) {
-        const card = document.createElement('button');
-        card.type = 'button';
-        card.className = isSelected ? 'preset-strip-card active' : 'preset-strip-card';
-        const top = document.createElement('div');
-        top.className = 'preset-strip-top';
-        const nm = document.createElement('span');
-        nm.className = 'preset-strip-name';
-        nm.textContent = preset.name;
-        top.appendChild(nm);
-        if (isSelected) {
-          const chk = document.createElement('span');
-          chk.className = 'preset-strip-check';
-          chk.textContent = '✓';
-          top.appendChild(chk);
-        }
-        const sp = document.createElement('span');
-        sp.className = 'preset-strip-spec';
-        sp.textContent = specText;
-        card.appendChild(top);
-        card.appendChild(sp);
-        card.addEventListener('click', () => {
-          lastMatchConfig.preset = preset.id;
-          if (el('cfg-preset')) el('cfg-preset').value = preset.id;
-          if (el('mp-host-preset')) el('mp-host-preset').value = preset.id;
-          renderHomeScreen();
-        });
-        strip.appendChild(card);
-      }
-    }
 
     if (rulesetList) {
       const allRules = allAvailableRulesets();
@@ -3081,8 +3037,8 @@
   }
 
   function anyModalOpen() {
-    return ['modal-new-match', 'modal-ruleset-editor', 'modal-multiplayer', 'modal-display', 'modal-how-to-play',
-      'modal-item-target', 'modal-blank', 'modal-lookup', 'modal-bag', 'modal-inspect', 'modal-handoff']
+    return ['modal-new-match', 'modal-ruleset-editor', 'modal-multiplayer', 'modal-display', 'modal-dictionaries',
+      'modal-how-to-play', 'modal-item-target', 'modal-blank', 'modal-lookup', 'modal-bag', 'modal-inspect', 'modal-handoff']
       .some((id) => {
         const node = el(id);
         return node && !node.classList.contains('hidden');
@@ -3091,8 +3047,8 @@
 
   function handleKeyDown(ev) {
     if (ev.key === 'Escape') {
-      const openModals = ['modal-new-match', 'modal-ruleset-editor', 'modal-multiplayer', 'modal-display', 'modal-how-to-play',
-        'modal-item-target', 'modal-blank', 'modal-lookup', 'modal-bag', 'modal-inspect']
+      const openModals = ['modal-new-match', 'modal-ruleset-editor', 'modal-multiplayer', 'modal-display', 'modal-dictionaries',
+        'modal-how-to-play', 'modal-item-target', 'modal-blank', 'modal-lookup', 'modal-bag', 'modal-inspect']
         .map((id) => el(id))
         .filter((node) => node && !node.classList.contains('hidden'));
       if (openModals.length) {
@@ -3725,12 +3681,10 @@
     mp = new window.CwMultiplayerManager({
       onStatusChange: (st) => {
         const pill = el('mp-status-pill');
-        const mpBtn = el('btn-multiplayer');
         const sidePanel = el('mp-room-panel');
         if (st.status === 'DISCONNECTED') {
           pill.classList.add('hidden');
           sidePanel.classList.add('hidden');
-          if (mpBtn) mpBtn.textContent = '👥 Live Multiplayer Room';
         } else {
           const roleLbl = st.role === 'HOST' ? 'Host' : `Seat ${(st.mySeatIndex || 0) + 1}`;
           const transportTag = st.transportMode === 'WEBRTC'
@@ -3749,7 +3703,6 @@
             : `${transportTag} · ${roleLbl}`;
           const copyInline = el('btn-mp-copy-inline');
           if (copyInline) copyInline.classList.toggle('hidden', st.transportMode === 'WEBRTC');
-          if (mpBtn) mpBtn.textContent = `👥 Room ${st.roomCode || '…'}`;
         }
         renderMultiplayerModal();
       },
@@ -4790,14 +4743,10 @@
       btn.addEventListener('click', () => setActiveHomeTab(btn.dataset.homeTab));
     });
 
-    // Home TopAppBar actions
+    // Home TopAppBar action (single Display & Accessibility entry)
     el('btn-home-display')?.addEventListener('click', () => {
       syncDisplayModalUi();
       el('modal-display')?.classList.remove('hidden');
-    });
-    el('btn-home-theme')?.addEventListener('click', () => {
-      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-      setColorMode(next);
     });
 
     // Home Resume Card
@@ -4840,10 +4789,6 @@
       el('modal-multiplayer').classList.remove('hidden');
     };
     el('btn-home-play-friends')?.addEventListener('click', openMultiplayerModal);
-    el('btn-home-custom-setup')?.addEventListener('click', () => {
-      const current = findRulesetById(lastMatchConfig.preset);
-      openRulesetEditor(current, { copyAsNew: !current?.isCustom });
-    });
     el('btn-home-new-rules')?.addEventListener('click', () => {
       openRulesetEditor(findRulesetById('STANDARD'), { copyAsNew: true });
     });
@@ -4890,7 +4835,7 @@
       });
     });
 
-    // Compete Tab AI Ladder CTAs
+    // Compete Tab AI Ladder CTA
     el('btn-ladder-challenge-next')?.addEventListener('click', () => {
       const beaten = new Set(browserStats.beatenLadderLevels || []);
       let nextLvl = 1;
@@ -4909,9 +4854,8 @@
         aiLevel: lvl
       });
     });
-    el('btn-ladder-custom')?.addEventListener('click', () => openSetupModalForMode('STANDARD', lastMatchConfig.preset));
 
-    // Tools Tab Tiles
+    // Tools Tab Tiles (4 unique tools matching Android Tools tab)
     el('btn-tools-lookup')?.addEventListener('click', async () => {
       await ensureLanguageLoaded(lastMatchConfig.language || 'en').catch(() => {});
       el('modal-lookup')?.classList.remove('hidden');
@@ -4923,16 +4867,12 @@
     el('btn-tools-guide')?.addEventListener('click', () => {
       el('modal-how-to-play')?.classList.remove('hidden');
     });
-    el('btn-tools-dictionaries')?.addEventListener('click', () => openSetupModalForMode('STANDARD', lastMatchConfig.preset));
-    el('btn-tools-display')?.addEventListener('click', () => {
-      syncDisplayModalUi();
-      el('modal-display')?.classList.remove('hidden');
+    el('btn-tools-dictionaries')?.addEventListener('click', () => {
+      el('modal-dictionaries')?.classList.remove('hidden');
     });
-    el('btn-tools-multiplayer')?.addEventListener('click', openMultiplayerModal);
 
-    // Match Screen TopAppBar Back, Title-to-Bag, Overflow Menu
+    // Match Screen TopAppBar Back & Overflow Menu
     el('btn-back-home')?.addEventListener('click', () => setActiveScreen('home'));
-    el('btn-match-title-bag')?.addEventListener('click', openBagModal);
     el('btn-match-menu')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
       const menu = el('match-overflow-menu');
@@ -4962,22 +4902,11 @@
       el('bag-pane-tiles')?.classList.add('hidden');
     });
 
-    el('btn-new-match').addEventListener('click', () => {
-      closeMatchOverflowMenu();
-      el('modal-new-match').classList.remove('hidden');
-    });
-    el('btn-multiplayer').addEventListener('click', openMultiplayerModal);
     el('btn-mp-open-lobby').addEventListener('click', () => {
       renderMultiplayerModal();
       el('modal-multiplayer').classList.remove('hidden');
     });
     el('btn-bag').addEventListener('click', openBagModal);
-    el('btn-lookup').addEventListener('click', async () => {
-      closeMatchOverflowMenu();
-      await ensureLanguageLoaded(lastMatchConfig.language || 'en').catch(() => {});
-      el('modal-lookup').classList.remove('hidden');
-      el('lookup-input').focus();
-    });
     el('btn-display')?.addEventListener('click', () => {
       closeMatchOverflowMenu();
       syncDisplayModalUi();
@@ -5031,12 +4960,6 @@
       }
       renderBoard();
       updateActionButtons();
-    });
-
-    el('btn-theme').addEventListener('click', () => {
-      closeMatchOverflowMenu();
-      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-      setColorMode(next);
     });
 
     el('btn-play').addEventListener('click', commitPlay);

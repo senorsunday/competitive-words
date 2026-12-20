@@ -3230,24 +3230,16 @@ kbd {
   flex-direction: column;
 }
 
-.match-title-trigger {
+.match-title-block {
   min-width: 0;
   flex: 1;
   text-align: left;
-  border: none;
-  background: transparent;
   color: var(--text);
   font-family: var(--font-body);
   padding: 4px 6px;
-  border-radius: 10px;
-  cursor: pointer;
   display: flex;
   flex-direction: column;
   gap: 2px;
-}
-
-.match-title-trigger:hover {
-  background: var(--surface-variant);
 }
 
 .match-title-primary {

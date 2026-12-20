@@ -360,4 +360,55 @@ class CoreAppScreensRobolectricTest {
         composeRule.waitForIdle()
         assertEquals(2, backCount)
     }
+
+    @Test
+    fun homeScreen_and_settings_eliminateDuplicateNavigationPaths() {
+        val vm = createViewModel()
+        vm.completeOnboarding()
+        var lobbyOpened = false
+        var lexiconsOpened = false
+
+        setAppContent {
+            val state by vm.uiState.collectAsState()
+            CompetitiveWordsTheme {
+                HomeScreen(
+                    uiState = state,
+                    viewModel = vm,
+                    onStartQuickPlay = {},
+                    onQuickPlayVsComputer = {},
+                    onOpenLobby = { lobbyOpened = true },
+                    onOpenRulesetEditor = {},
+                    onResumeMatch = {},
+                    onOpenHistory = {},
+                    onOpenAchievements = {},
+                    onOpenStats = {},
+                    onOpenWordLookup = {},
+                    onOpenPractice = {},
+                    onOpenGuide = {},
+                    onOpenDuplicate = {},
+                    onOpenFinishedMatch = {},
+                    onOpenLexicons = { lexiconsOpened = true },
+                    onOpenSettings = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Play tab keeps single Multiplayer card and removes duplicate Custom Rules tile & Featured Game Presets strip
+        composeRule.onNodeWithTag("home_multiplayer_card").assertExists().performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(lobbyOpened)
+        composeRule.onNodeWithText(app.getString(R.string.home_custom_rules_title)).assertDoesNotExist()
+        composeRule.onNodeWithText(app.getString(R.string.preset_gallery_title)).assertDoesNotExist()
+
+        // Tools tab exposes 4 unique tools (Word Lookup, Practice, Guide, Dictionaries) without duplicating TopAppBar Display/Settings
+        composeRule.onNodeWithText(app.getString(R.string.nav_tab_tools)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tools_word_lookup_tile").assertExists()
+        composeRule.onNodeWithTag("tools_practice_tools_tile").assertExists()
+        composeRule.onNodeWithTag("tools_dictionaries_tile").assertExists().performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(lexiconsOpened)
+        composeRule.onNodeWithText(app.getString(R.string.home_display_size_title)).assertDoesNotExist()
+    }
 }

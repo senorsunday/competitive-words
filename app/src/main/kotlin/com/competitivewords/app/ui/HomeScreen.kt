@@ -620,33 +620,18 @@ fun HomeScreen(
                 }
             }
 
-            // Balanced 2-column Quick Mode Action Cards (full-width, matched height)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                HomeActionTile(
-                    icon = AppIcons.Groups,
-                    title = tr(R.string.home_play_friends_title),
-                    subtitle = tr(R.string.home_play_friends_sub),
-                    highContrast = highContrast,
-                    onClick = onOpenLobby,
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-                HomeActionTile(
-                    icon = AppIcons.Tune,
-                    title = tr(R.string.home_custom_rules_title),
-                    subtitle = tr(R.string.home_custom_rules_sub),
-                    highContrast = highContrast,
-                    onClick = {
-                        viewModel.selectRuleset(uiState.activeRuleset)
-                        onOpenRulesetEditor()
-                    },
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-            }
+            // Single Multiplayer & Bots entry card (Custom Rules lives in the Game Rules section)
+            ModeLauncherCard(
+                icon = AppIcons.Groups,
+                title = tr(R.string.home_play_friends_title),
+                subtitle = tr(R.string.home_play_friends_sub),
+                accentColor = MaterialTheme.colorScheme.primary,
+                onAccentColor = MaterialTheme.colorScheme.onPrimary,
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                highContrast = highContrast,
+                testTag = "home_multiplayer_card",
+                onClick = onOpenLobby
+            )
 
             // Growing Board Mode Card (Solo, Cooperative, Competitive)
             ModeLauncherCard(
@@ -805,82 +790,6 @@ fun HomeScreen(
                 }
             }
 
-            // Curated 1-Tap Featured Game Presets Strip (Issue #40)
-            val featuredPresets = remember(uiState.installedLexicons) {
-                RulesetPresets.allPresets(uiState.installedLexicons)
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    tr(R.string.preset_gallery_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.semantics { heading() }
-                )
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(featuredPresets, key = { it.id.name }) { preset ->
-                        val isActive = uiState.activeRuleset.id == preset.ruleset.id
-                        OutlinedCard(
-                            border = BorderStroke(
-                                width = if (isActive) 2.dp else 1.dp,
-                                color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                            ),
-                            colors = CardDefaults.outlinedCardColors(
-                                containerColor = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface
-                            ),
-                            modifier = Modifier
-                                .width(196.dp)
-                                .clickable { viewModel.applyRulesetPreset(preset) }
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = AppLocalization.presetTitle(res, preset.id),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    if (isActive) {
-                                        Icon(
-                                            Icons.Default.CheckCircle,
-                                            contentDescription = tr(R.string.home_active_badge),
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                                val revDirTag = buildString {
-                                    if (preset.ruleset.allowReverseHorizontal) append("←")
-                                    if (preset.ruleset.allowReverseVertical) append("↑")
-                                }.takeIf { it.isNotEmpty() }?.let { " • $it" }.orEmpty()
-                                val houseBonusTag = buildList {
-                                    if (preset.ruleset.isBidirectionalDoubleEffective()) add("↔×2")
-                                    if (preset.ruleset.isPalindromeTripleEffective()) add("×3")
-                                    if (preset.ruleset.isShiftyMode) add(tr(R.string.shifty_short_badge, preset.ruleset.shiftyIntervalTurns))
-                                }.takeIf { it.isNotEmpty() }?.joinToString(" • ")?.let { " • $it" }.orEmpty()
-                                Text(
-                                    text = "${tr(R.string.home_spec_board, preset.ruleset.boardWidth, preset.ruleset.boardHeight)} • ${AppLocalization.topologyLabel(res, preset.ruleset.topology)}$revDirTag$houseBonusTag",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -1288,17 +1197,21 @@ fun HomeScreen(
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(
-                                onClick = onOpenStats,
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                            ) { Text(tr(R.string.stats_view_details)) }
-                            if (uiState.matchHistory.isNotEmpty()) {
-                                TextButton(
-                                    onClick = onOpenHistory,
-                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                                ) { Text(tr(R.string.home_past_games)) }
-                            }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = tr(R.string.stats_view_details),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Icon(
+                                imageVector = AppIcons.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                     Row(
@@ -1374,10 +1287,22 @@ fun HomeScreen(
                                     )
                                 }
                             }
-                            TextButton(
-                                onClick = onOpenAchievements,
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                            ) { Text(tr(R.string.ach_home_view_all)) }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = tr(R.string.ach_home_view_all),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Icon(
+                                    imageVector = AppIcons.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
 
                         LinearProgressIndicator(
@@ -1429,14 +1354,31 @@ fun HomeScreen(
     @Composable
     fun RulesetsSection() {
         val pinnedIds = uiState.pinnedRulesetIds
-        val orderedRulesets = remember(uiState.savedRulesets, uiState.activeRuleset.id, pinnedIds) {
-            uiState.savedRulesets.sortedWith(
+        val presetDescriptors = remember(uiState.installedLexicons) {
+            RulesetPresets.allPresets(uiState.installedLexicons)
+        }
+        val presetById = remember(presetDescriptors) {
+            presetDescriptors.associateBy { it.ruleset.id }
+        }
+        val savedIds = remember(uiState.savedRulesets) {
+            uiState.savedRulesets.map { it.id }.toSet()
+        }
+        val mergedRulesets = remember(uiState.savedRulesets, presetDescriptors) {
+            val savedById = uiState.savedRulesets.associateBy { it.id }
+            val extraPresets = presetDescriptors
+                .map { it.ruleset }
+                .filterNot { it.id in savedById }
+            uiState.savedRulesets + extraPresets
+        }
+        val orderedRulesets = remember(mergedRulesets, uiState.activeRuleset.id, pinnedIds, savedIds) {
+            mergedRulesets.sortedWith(
                 compareByDescending<Ruleset> { it.id == uiState.activeRuleset.id }
                     .thenByDescending { it.id in pinnedIds }
+                    .thenByDescending { it.id in savedIds }
             )
         }
-        val collapsedCount = remember(orderedRulesets, uiState.activeRuleset.id, pinnedIds) {
-            maxOf(2, orderedRulesets.count { it.id == uiState.activeRuleset.id || it.id in pinnedIds })
+        val collapsedCount = remember(orderedRulesets, uiState.activeRuleset.id, pinnedIds, savedIds) {
+            maxOf(3, orderedRulesets.count { it.id == uiState.activeRuleset.id || it.id in pinnedIds || (it.id in savedIds && !it.isBuiltIn) })
         }
         val displayedRulesets = if (showAllRulesets || orderedRulesets.size <= collapsedCount) {
             orderedRulesets
@@ -1494,6 +1436,13 @@ fun HomeScreen(
                     }
                 }.joinToString(" • ")
 
+                val isCatalogPresetOnly = r.id !in savedIds && r.id in presetById
+                val presetDescriptor = presetById[r.id]
+                val displayName = if (isCatalogPresetOnly && presetDescriptor != null) {
+                    AppLocalization.presetTitle(res, presetDescriptor.id)
+                } else {
+                    r.name
+                }
                 OutlinedCard(
                     border = BorderStroke(
                         width = if (isSelected) 2.dp else 1.dp,
@@ -1504,7 +1453,13 @@ fun HomeScreen(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { viewModel.selectRuleset(r) }
+                        .clickable {
+                            if (isCatalogPresetOnly && presetDescriptor != null) {
+                                viewModel.applyRulesetPreset(presetDescriptor)
+                            } else {
+                                viewModel.selectRuleset(r)
+                            }
+                        }
                 ) {
                     Row(
                         modifier = Modifier
@@ -1530,7 +1485,7 @@ fun HomeScreen(
                                     )
                                 }
                                 Text(
-                                    r.name,
+                                    displayName,
                                     fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.titleSmall,
                                     maxLines = 1,
@@ -1551,7 +1506,7 @@ fun HomeScreen(
                                         )
                                     }
                                 }
-                                if (r.isBuiltIn) {
+                                if (r.isBuiltIn || isCatalogPresetOnly) {
                                     Surface(
                                         color = MaterialTheme.colorScheme.primaryContainer,
                                         shape = RoundedCornerShape(6.dp)
@@ -1594,11 +1549,11 @@ fun HomeScreen(
                             modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
-                                if (r.isBuiltIn) AppIcons.ContentCopy else Icons.Default.Edit,
-                                contentDescription = if (r.isBuiltIn) tr(R.string.home_copy_customize) else tr(R.string.action_edit)
+                                if (r.isBuiltIn || isCatalogPresetOnly) AppIcons.ContentCopy else Icons.Default.Edit,
+                                contentDescription = if (r.isBuiltIn || isCatalogPresetOnly) tr(R.string.home_copy_customize) else tr(R.string.action_edit)
                             )
                         }
-                        if (!r.isBuiltIn) {
+                        if (!r.isBuiltIn && !isCatalogPresetOnly) {
                             IconButton(
                                 onClick = { pendingDeleteRuleset = r },
                                 modifier = Modifier.size(48.dp)
@@ -1797,42 +1752,10 @@ fun HomeScreen(
                     subtitle = tr(R.string.home_dictionaries_sub, uiState.installedLexicons.size),
                     highContrast = highContrast,
                     onClick = onOpenLexicons,
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                HomeActionTile(
-                    icon = AppIcons.TextFields,
-                    title = tr(R.string.home_display_size_title),
-                    subtitle = if (uiState.accessibilitySettings.isEasyReadActive) tr(R.string.home_easy_read_on) else tr(R.string.home_text_size_contrast),
-                    highContrast = highContrast,
-                    onClick = { showQuickDisplayDialog = true },
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-                HomeActionTile(
-                    icon = Icons.Default.Settings,
-                    title = tr(R.string.home_settings),
-                    subtitle = if (isGuestMode) {
-                        "${uiState.profile.displayName} • ${tr(R.string.guest_mode_badge)}"
-                    } else {
-                        uiState.authenticatedEmail?.takeIf { it.isNotBlank() } ?: uiState.profile.displayName
-                    },
-                    highContrast = highContrast,
-                    onClick = onOpenSettings,
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-            }
-
-            if (isGuestMode) {
-                GuestDisabledFeaturesCard(
-                    onRequestSignIn = onRequestSignIn,
-                    testTagPrefix = "tools"
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .testTag("tools_dictionaries_tile")
                 )
             }
         }
@@ -1903,13 +1826,11 @@ fun HomeScreen(
                                             contentDescription = null
                                         )
                                     },
-                                    onClick = {
-                                        showAccountMenu = false
-                                        onOpenSettings()
-                                    }
+                                    enabled = false,
+                                    onClick = {}
                                 )
-                                HorizontalDivider()
                                 if (isGuestMode) {
+                                    HorizontalDivider()
                                     DropdownMenuItem(
                                         text = {
                                             Text(
@@ -1956,23 +1877,6 @@ fun HomeScreen(
                                         onClick = {
                                             showAccountMenu = false
                                             onRequestSignIn()
-                                        }
-                                    )
-                                } else {
-                                    DropdownMenuItem(
-                                        text = { Text(tr(R.string.conn_firebase_online)) },
-                                        leadingIcon = { Icon(AppIcons.CloudUpload, contentDescription = null) },
-                                        onClick = {
-                                            showAccountMenu = false
-                                            onOpenLobby()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(tr(R.string.home_settings)) },
-                                        leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                                        onClick = {
-                                            showAccountMenu = false
-                                            onOpenSettings()
                                         }
                                     )
                                 }
@@ -2272,17 +2176,6 @@ fun HomeScreen(
                         Text(tr(R.string.home_high_contrast), fontWeight = FontWeight.SemiBold)
                     }
                 }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showQuickDisplayDialog = false
-                        onOpenSettings()
-                    },
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("home_all_a11y_settings_btn")
-                ) { Text(tr(R.string.home_all_a11y_settings_btn)) }
             },
             confirmButton = {
                 Button(

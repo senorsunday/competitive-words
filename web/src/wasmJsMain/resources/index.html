@@ -26,9 +26,6 @@
         <button id="btn-home-display" class="m3-icon-btn" type="button" aria-label="Display and Accessibility" title="Display &amp; Accessibility">
           <span class="icon-glyph icon-aa" aria-hidden="true">Aa</span>
         </button>
-        <button id="btn-home-theme" class="m3-icon-btn" type="button" aria-label="Toggle light and dark theme" title="Toggle light / dark theme">
-          <span aria-hidden="true">☀</span>
-        </button>
       </div>
     </header>
 
@@ -133,19 +130,15 @@
               </div>
             </article>
 
-            <!-- Android 2-Column Quick Mode Action Tiles -->
-            <div class="action-tile-grid">
-              <button id="btn-home-play-friends" type="button" class="home-action-tile">
-                <span class="action-tile-icon" aria-hidden="true">👥</span>
-                <span class="action-tile-title">Multiplayer &amp; Bots</span>
-                <span class="action-tile-sub">Friends, bots, P2P, or online</span>
-              </button>
-              <button id="btn-home-custom-setup" type="button" class="home-action-tile">
-                <span class="action-tile-icon" aria-hidden="true">🎛</span>
-                <span class="action-tile-title">Custom Rules</span>
-                <span class="action-tile-sub">Board size, wrap &amp; timers</span>
-              </button>
-            </div>
+            <!-- Single Multiplayer & Bots Entry Card (Custom Rules lives in the Game Rules section) -->
+            <button id="btn-home-play-friends" type="button" class="mode-launcher-card accent-primary">
+              <span class="launcher-icon" aria-hidden="true">👥</span>
+              <span class="launcher-copy">
+                <span class="launcher-title">Multiplayer &amp; Bots</span>
+                <span class="launcher-sub">Friends, bots, P2P, or online</span>
+              </span>
+              <span class="launcher-chevron" aria-hidden="true">›</span>
+            </button>
 
             <!-- Android 4 Featured Mode Launcher Cards (exact Android order & copy) -->
             <div class="mode-launcher-stack">
@@ -245,16 +238,9 @@
               </div>
             </div>
 
-            <!-- Curated 1-Tap Featured Presets Strip (matches Android LazyRow) -->
-            <div class="home-section">
-              <div class="section-header-row">
-                <h2 class="section-title">Featured Game Presets</h2>
-              </div>
-              <div id="home-preset-strip" class="preset-strip" role="list" aria-label="Featured game presets"></div>
-            </div>
           </div>
 
-          <!-- Right Pane on Wide / Bottom on Compact: Rulesets & Language Section -->
+          <!-- Right Pane on Wide / Bottom on Compact: Single Unified Game Rules Section -->
           <div class="home-pane home-pane-secondary">
             <div class="home-section">
               <div class="section-header-row">
@@ -263,19 +249,6 @@
               </div>
               <div id="home-rulesets-list" class="ruleset-card-list"></div>
               <button id="btn-home-rulesets-toggle" type="button" class="btn btn-ghost btn-full hidden">Show all</button>
-            </div>
-
-            <div class="home-section">
-              <div class="section-header-row">
-                <h2 class="section-title">Language &amp; Dictionary</h2>
-              </div>
-              <div class="m3-card m3-card-outlined home-lang-card">
-                <label class="field">
-                  <span>Active Quick-Play Dictionary (16 Languages)</span>
-                  <select id="home-language-select"></select>
-                </label>
-                <div id="home-lang-status" class="muted-label">Loading bundled lexicon manifest…</div>
-              </div>
             </div>
           </div>
         </section>
@@ -331,10 +304,7 @@
                 <div id="home-ladder-progress-fill" class="m3-progress-fill" style="width: 0%;"></div>
               </div>
               <div id="home-ladder-grid" class="ladder-grid" role="group" aria-label="AI Ladder levels 1 to 12"></div>
-              <div class="daily-btn-pair">
-                <button id="btn-ladder-challenge-next" type="button" class="btn btn-primary">Challenge Level 1</button>
-                <button id="btn-ladder-custom" type="button" class="btn btn-tonal">Match Setup</button>
-              </div>
+              <button id="btn-ladder-challenge-next" type="button" class="btn btn-primary btn-full">Challenge Level 1</button>
             </article>
           </div>
         </section>
@@ -410,16 +380,6 @@
               <span class="action-tile-title">Dictionaries</span>
               <span id="tools-dict-sub" class="action-tile-sub">16 ready offline</span>
             </button>
-            <button id="btn-tools-display" type="button" class="home-action-tile">
-              <span class="action-tile-icon" aria-hidden="true">Aa</span>
-              <span class="action-tile-title">Display &amp; Size</span>
-              <span class="action-tile-sub">Text size, contrast, themes &amp; fonts</span>
-            </button>
-            <button id="btn-tools-multiplayer" type="button" class="home-action-tile">
-              <span class="action-tile-icon" aria-hidden="true">🌐</span>
-              <span class="action-tile-title">Live Multiplayer</span>
-              <span class="action-tile-sub">Host or join an encrypted room</span>
-            </button>
           </div>
           <footer class="home-footer">
             <span>Shared Kotlin engine &amp; Material 3 design tokens · 100% in-browser WebAssembly.</span>
@@ -463,13 +423,13 @@
         <button id="btn-back-home" class="m3-icon-btn" type="button" aria-label="Back to Home" title="Back to Home">
           <span aria-hidden="true">←</span>
         </button>
-        <button id="btn-match-title-bag" class="match-title-trigger" type="button" title="View Bag &amp; Turn History">
+        <div class="match-title-block">
           <span id="active-ruleset-pill" class="match-title-primary">Competitive Words</span>
           <span class="match-title-subrow">
             <span id="topbar-bag-text" class="topbar-subtext"></span>
             <span id="mp-status-pill" class="pill pill-mp hidden"></span>
           </span>
-        </button>
+        </div>
       </div>
 
       <!-- Android MatchScreen TopAppBar 3-icon action bar (Hint, Bag/History, Overflow Menu) -->
@@ -486,20 +446,8 @@
             <span aria-hidden="true">⋮</span>
           </button>
           <div id="match-overflow-menu" class="m3-dropdown-menu hidden" role="menu">
-            <button id="btn-new-match" type="button" class="m3-menu-item" role="menuitem">
-              <span aria-hidden="true">🎮</span><span>Game Modes &amp; Setup</span>
-            </button>
-            <button id="btn-multiplayer" type="button" class="m3-menu-item" role="menuitem">
-              <span aria-hidden="true">👥</span><span>Live Multiplayer Room</span>
-            </button>
             <button id="btn-display" type="button" class="m3-menu-item" role="menuitem">
               <span aria-hidden="true">Aa</span><span>Display &amp; Accessibility</span>
-            </button>
-            <button id="btn-lookup" type="button" class="m3-menu-item" role="menuitem">
-              <span aria-hidden="true">🔍</span><span>Dictionary Lookup</span>
-            </button>
-            <button id="btn-theme" type="button" class="m3-menu-item" role="menuitem">
-              <span id="theme-menu-icon" aria-hidden="true">☀</span><span id="theme-menu-label">Switch to Light Theme</span>
             </button>
             <button id="btn-how-to-play" type="button" class="m3-menu-item" role="menuitem">
               <span aria-hidden="true">❓</span><span>How to Play &amp; Shortcuts</span>
@@ -1325,6 +1273,27 @@
           <button id="btn-re-save" type="submit" class="btn btn-primary">Save Ruleset</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Dictionaries & Language Modal (single home for active language / offline dictionaries) -->
+  <div id="modal-dictionaries" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dictionaries-modal-title">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-head">
+        <h2 id="dictionaries-modal-title">Dictionaries &amp; Languages</h2>
+        <button class="icon-btn modal-close" data-close="modal-dictionaries" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-form">
+        <label class="field">
+          <span>Active Dictionary (16 Offline Languages)</span>
+          <select id="home-language-select"></select>
+        </label>
+        <div id="home-lang-status" class="muted-label">Loading bundled lexicon manifest…</div>
+        <p class="muted">Changing the active dictionary updates Quick Play, Word Lookup, Practice Tools, and Multiplayer defaults.</p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-primary modal-close" data-close="modal-dictionaries">Done</button>
+        </div>
+      </div>
     </div>
   </div>
 
