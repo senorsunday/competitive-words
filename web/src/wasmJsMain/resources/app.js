@@ -829,10 +829,17 @@
           } else if (matchState.modeFamily === 'STANDARD' || matchState.modeFamily === 'DAILY_MATCH') {
             if (standardTurnOrStatusChanged) {
               draftPlacements = [];
+              peelSelectedCoords = [];
+              selectedRackTileId = null;
+              cursor = null;
+              swapMode = false;
+              giftMode = false;
+              swapSelectedIds.clear();
               renderAll();
               if (matchState.status === 'FINISHED') {
                 stopTicker();
               } else {
+                maybePromptHandoff(prevState?.activeSeatIndex);
                 maybeRunAiTurn();
               }
             } else if (hadBoardChange) {
@@ -1698,16 +1705,31 @@
       setActiveScreen('match');
       const {
         customRuleset: _ephemeralCustomRuleset,
-        shiftyOverrideActive: _ephemeralShiftyFlag,
-        shiftyBoardSize: _ephemeralShiftyBoardSize,
-        shiftyIntervalTurns: _ephemeralShiftyInterval,
-        shiftyLineShiftsEnabled: _ephemeralShiftyLines,
-        shiftyRingRotationEnabled: _ephemeralShiftyRings,
-        shiftyRingCenterOnly: _ephemeralShiftyCenter,
+        shiftyOverrideActive,
+        shiftyBoardSize,
+        shiftyIntervalTurns,
+        shiftyLineShiftsEnabled,
+        shiftyRingRotationEnabled,
+        shiftyRingCenterOnly,
         ...persistedConfig
       } = normalizedConfig;
-      lastMatchConfig = { ...lastMatchConfig, ...persistedConfig };
-      activeMatchConfig = { ...lastMatchConfig };
+      const persistedWithoutShiftyBoardSize = { ...persistedConfig };
+      if (shiftyOverrideActive && !catalogMode(normalizedConfig.gameMode)?.usesBoardSize) {
+        delete persistedWithoutShiftyBoardSize.boardSize;
+      }
+      lastMatchConfig = { ...lastMatchConfig, ...persistedWithoutShiftyBoardSize };
+      activeMatchConfig = shiftyOverrideActive
+        ? {
+            ...lastMatchConfig,
+            ...(normalizedConfig.boardSize !== undefined ? { boardSize: normalizedConfig.boardSize } : {}),
+            shiftyOverrideActive: true,
+            shiftyBoardSize,
+            shiftyIntervalTurns,
+            shiftyLineShiftsEnabled,
+            shiftyRingRotationEnabled,
+            shiftyRingCenterOnly
+          }
+        : { ...lastMatchConfig };
       lastRecordedFinishKey = null;
       matchState = res.state;
       clearTransientTurnUi();
@@ -2541,7 +2563,7 @@
           if (isLiveMultiplayerHost()) {
             mp.startMatch().catch((err) => setCommentary('Multiplayer', err.message));
           } else {
-            startModeSession(lastMatchConfig);
+            startModeSession(activeMatchConfig || lastMatchConfig);
           }
         });
         btnBox.appendChild(rematchBtn);

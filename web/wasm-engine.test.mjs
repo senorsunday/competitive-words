@@ -1975,6 +1975,12 @@ test('PR #3 CodeRabbit Wasm fixes: board pattern export/import, zero-blank dist,
   assert.equal(challRes.state.pendingChallenge, undefined);
   assert.equal(challRes.state.board.tiles.length, 0, 'Upheld challenge must retract tiles from board');
   assert.equal(challRes.state.remainingBagCount, bagBefore, 'Upheld challenge must restore drawn tiles to bag');
+
+  // 7. Strict JSON board row validation rejects non-string tokens (e.g. numbers)
+  const badNumRows = j(api.parseBoardPattern('{"rows":[4444,4444,4444,4444]}'));
+  assert.equal(badNumRows.ok, false, 'JSON board rows with numeric elements must be rejected');
+  const badMixedRows = j(api.parseBoardPattern('{"rows":["....",null,"....","...."]}'));
+  assert.equal(badMixedRows.ok, false, 'JSON board rows with null elements must be rejected');
 });
 
 

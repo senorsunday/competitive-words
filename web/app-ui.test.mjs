@@ -1730,6 +1730,61 @@ test('Gridlock renders high-contrast 5x5 perimeter arrows, 10x10 nudge controls,
   assert.notEqual(byId.get('topbar-bag-text').textContent, prevShifts, 'Clicking Row/Col nudge button should shift the Gridlock grid');
 });
 
+test('PR #3 CodeRabbit UI fixes: Shifty overrides survive Play Again without leaking to Standard, and clock expiry triggers Pass & Play handoff', async () => {
+  const { byId, document } = await bootApp('');
+
+  // 1. Launch Shifty Mode with non-default 9x9 ring-only interval 5
+  document.querySelector('[data-launch-preset="SHIFTY_BOARD"]').click();
+  byId.get('cfg-shifty-lines').checked = false;
+  byId.get('cfg-shifty-lines').dispatchEvent({ type: 'change', target: byId.get('cfg-shifty-lines') });
+  byId.get('cfg-shifty-size').value = '9';
+  document.querySelector('[data-cfg-shifty-interval="5"]').click();
+  byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+
+  const shiftyStarted = await waitForCondition(() =>
+    !byId.get('screen-match').classList.contains('hidden') &&
+    byId.get('board-grid').children.length === 81
+  );
+  assert.equal(shiftyStarted, true, 'Shifty match should start with 9x9 (81 cells)');
+  assert.match(byId.get('shifty-banner').textContent, /Ring.*in 5 turns/i, 'Shifty match should use ring-only interval 5');
+
+  // Resign and click Play Again -> must retain 9x9 and ring-only interval 5!
+  byId.get('btn-resign').click();
+  const finished = await waitForCondition(() => !byId.get('gameover-banner').classList.contains('hidden'));
+  assert.equal(finished, true);
+  const rematchBtn = byId.get('gameover-banner').querySelector('button');
+  assert.ok(rematchBtn, 'Expected Play Again button in gameover banner');
+  rematchBtn.click();
+
+  const replayed = await waitForCondition(() =>
+    byId.get('gameover-banner').classList.contains('hidden') &&
+    byId.get('board-grid').children.length === 81
+  );
+  assert.equal(replayed, true, 'Play Again on Shifty match must retain 9x9 board size');
+  assert.match(byId.get('shifty-banner').textContent, /Ring.*in 5 turns/i, 'Play Again on Shifty match must retain ring-only interval 5');
+
+  // Return Home and launch ordinary Standard Quick Play -> must NOT inherit 9x9 or Shifty!
+  byId.get('btn-back-home').click();
+  const standardCard = byId.get('home-rulesets-list').children.find((c) => /^Standard\b/.test((c.querySelector('.ruleset-card-name')?.textContent || '').trim()));
+  assert.ok(standardCard, 'Expected Standard ruleset card on Home');
+  standardCard.querySelector('.ruleset-card-main').click();
+  byId.get('btn-quick-play').click();
+  const standardLoaded = await waitForCondition(() =>
+    !byId.get('screen-match').classList.contains('hidden') &&
+    byId.get('board-grid').children.length === 225
+  );
+  assert.equal(standardLoaded, true, 'Standard Quick Play after Shifty must launch 15x15 without Shifty overrides');
+  assert.equal(byId.get('shifty-banner').classList.contains('hidden'), true, 'Standard Quick Play must not inherit Shifty');
+
+  // 2. Verify clock-expiry branch invokes Pass & Play handoff curtain when play continues
+  assert.match(
+    appJsSource,
+    /if \(standardTurnOrStatusChanged\)[\s\S]{0,600}maybePromptHandoff\(prevState\?\.activeSeatIndex\)/,
+    'Timed expiry in Standard/Daily Match must invoke maybePromptHandoff when play continues'
+  );
+});
+
+
 
 
 

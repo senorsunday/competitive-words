@@ -247,6 +247,33 @@ internal object WasmJson {
         return result
     }
 
+    fun parseStringArrayOrNull(json: String): List<String>? {
+        val result = ArrayList<String>()
+        var i = skipWs(json, 0)
+        if (i >= json.length || json[i] != '[') return null
+        i = skipWs(json, i + 1)
+        if (i < json.length && json[i] == ']') {
+            return if (skipWs(json, i + 1) == json.length) result else null
+        }
+        while (true) {
+            i = skipWs(json, i)
+            if (i >= json.length || json[i] != '"') return null
+            val (s, next) = readStringOrNull(json, i) ?: return null
+            result.add(s)
+            i = skipWs(json, next)
+            if (i >= json.length) return null
+            when (json[i]) {
+                ',' -> i++
+                ']' -> {
+                    i++
+                    break
+                }
+                else -> return null
+            }
+        }
+        return if (skipWs(json, i) == json.length) result else null
+    }
+
     fun parseObjectArray(json: String): List<Map<String, String>> = parseObjectArrayOrNull(json) ?: emptyList()
 
     fun parseObjectArrayOrNull(json: String): List<Map<String, String>>? {

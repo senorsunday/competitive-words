@@ -354,10 +354,9 @@ internal object WasmRulesetStudio {
 
             if (obj.containsKey("rows")) {
                 val rawRows = obj["rows"]?.trim()
-                if (rawRows.isNullOrEmpty() || !rawRows.startsWith("[")) {
-                    return errorJson("JSON board pattern 'rows' must be an array of row strings.")
-                }
-                val rows = WasmJson.parseStringArray(rawRows).map { it.trim() }
+                val strictRows = rawRows?.let { WasmJson.parseStringArrayOrNull(it) }
+                    ?: return errorJson("JSON board pattern 'rows' must be an array of row strings.")
+                val rows = strictRows.map { it.trim() }
                 if (rows.isEmpty() || rows.any { it.isEmpty() || it.startsWith("//") || it.startsWith("#!") }) {
                     return errorJson("JSON board pattern 'rows' must contain non-empty board rows.")
                 }
