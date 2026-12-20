@@ -1381,15 +1381,36 @@
         ...normalizedConfig,
         seed: normalizedConfig.seed || Date.now()
       };
+      let resolvedCustomRuleObj = null;
       if (normalizedConfig.gameMode === 'STANDARD') {
         if (normalizedConfig.customRuleset) {
-          payload.customRuleset = typeof normalizedConfig.customRuleset === 'string'
-            ? normalizedConfig.customRuleset
-            : JSON.stringify(normalizedConfig.customRuleset);
+          if (typeof normalizedConfig.customRuleset === 'string') {
+            payload.customRuleset = normalizedConfig.customRuleset;
+            try { resolvedCustomRuleObj = JSON.parse(normalizedConfig.customRuleset); } catch { /* ignore */ }
+          } else {
+            resolvedCustomRuleObj = normalizedConfig.customRuleset;
+            payload.customRuleset = JSON.stringify(normalizedConfig.customRuleset);
+          }
         } else {
           const selectedRule = findRulesetById(normalizedConfig.preset);
           if (selectedRule?.isCustom) {
+            resolvedCustomRuleObj = selectedRule;
             payload.customRuleset = JSON.stringify(selectedRule);
+          }
+        }
+      }
+      if (normalizedConfig.gameMode !== 'THEME_MODE' && !customDictFile && resolvedCustomRuleObj) {
+        const extraLangs = Array.isArray(resolvedCustomRuleObj.languageCodes)
+          ? resolvedCustomRuleObj.languageCodes
+          : (resolvedCustomRuleObj.language ? [resolvedCustomRuleObj.language] : []);
+        for (const extraLang of extraLangs) {
+          if (extraLang && extraLang !== lang) {
+            try {
+              await ensureLanguageLoaded(extraLang);
+            } catch (err) {
+              if (!resolvedCustomRuleObj.freePlayHonorRules) throw err;
+            }
+            if (reqGen !== setupRequestGeneration) return { ok: false, cancelled: true };
           }
         }
       }
@@ -3925,8 +3946,19 @@
   }
 
   // -------------------------------------------------------------------------
-  // Ruleset & Custom Board Studio (matches Android RulesetEditorScreen + BonusLayoutStudio)
+  // Ruleset & Custom Board Studio (matches Android RulesetEditorScreen + BonusLayoutStudio + TileRatioEditor)
   // -------------------------------------------------------------------------
+  const RE_MIN_DIM = 4;
+  const RE_MAX_DIM = 100;
+  const RE_MIN_MANUAL_BAG = 12;
+  const RE_MAX_MANUAL_BAG = 10000;
+  const RE_DEFAULT_DENSITY = Object.freeze({
+    dlRatio: 0.107,
+    tlRatio: 0.053,
+    dwRatio: 0.076,
+    twRatio: 0.036
+  });
+
   const RE_BONUS_LABELS = {
     DOUBLE_LETTER: '2L',
     TRIPLE_LETTER: '3L',
@@ -3937,8 +3969,21 @@
     NONE: ''
   };
 
+  const RE_CLOCK_MODE_LABELS = {
+    NONE: 'No Clock',
+    PER_TURN: 'Per-Turn Timer',
+    CHESS_CLOCK: 'Chess Clock'
+  };
+
+  const RE_CHALLENGE_LABELS = {
+    NONE: 'Strict Automatic',
+    DOUBLE_CHALLENGE: 'Double Challenge (Lose Turn)',
+    FIVE_POINT_PENALTY: '5-Point Penalty'
+  };
+
   let reState = {
     editingId: null,
+    nameManuallyEdited: false,
     width: 15,
     height: 15,
     wrapH: false,
@@ -3946,22 +3991,86 @@
     bonusKind: 'SCALED_CLASSIC',
     geometricPattern: 'RINGS',
     seed: 42,
+    density: { ...RE_DEFAULT_DENSITY },
     customOverrides: new Map(), // "x,y" -> BonusSquareType
     previewBonuses: new Map(),  // "x,y" -> BonusSquareType
+    previewCounts: { tw: 0, dw: 0, tl: 0, dl: 0, ql: 0, blocked: 0 },
     startZoneSet: new Set(),    // "x,y"
     activeBrush: 'DOUBLE_WORD',
     symmetry: 'FOUR_WAY',
+    selectedCoord: { x: 7, y: 7 },
     isPainting: false,
     lastPointerPaintTs: 0,
     undoStack: [],
     redoStack: [],
     ioMode: null,
-    autoName: 'Standard 15×15',
-    autoBagSize: 100
+    autoName: '15×15 Flat Standard (EN)',
+    autoBagSize: 100,
+    languageCodes: ['en'],
+    splitDigraphsInMixedLanguage: true,
+    clockMode: 'NONE',
+    perTurnSeconds: 60,
+    chessTotalMinutes: 25,
+    exactChessSeconds: 1500,
+    overtimePolicy: 'POINT_PENALTY_PER_MINUTE',
+    handicapBlankEnabled: false,
+    handicapBlankDeficit: 0,
+    shiftyIntervalTurns: 0,
+    shiftyLastInterval: 3,
+    shiftyLineShiftsEnabled: true,
+    shiftyRingRotationEnabled: false,
+    shiftyRingCenterOnly: false,
+    rackSize: 7,
+    fullRackBonus: 50,
+    minBagSizeForSwap: 7,
+    autoScaleTileBag: true,
+    manualBagSize: 100,
+    customTileDistribution: null, // null = language default; else Array<{symbol, count, points, isBlank}>
+    tileRatioInfo: null,
+    activeRatioPreset: 'LANGUAGE_DEFAULT',
+    tileStudioOpen: false,
+    tileEditPoints: false,
+    freePlayHonorRules: false,
+    challengePolicy: 'NONE',
+    overrideLock: false
   };
 
   function reCoordKey(x, y) {
     return `${x},${y}`;
+  }
+
+  function reColumnLabel(x) {
+    let n = x;
+    let label = '';
+    do {
+      label = String.fromCharCode(65 + (n % 26)) + label;
+      n = Math.floor(n / 26) - 1;
+    } while (n >= 0);
+    return label;
+  }
+
+  function clampReDim(val, fallback = 15) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(RE_MIN_DIM, Math.min(RE_MAX_DIM, Math.round(n)));
+  }
+
+  function clampReDensity(next) {
+    const cDl = Math.max(0, Math.min(0.40, Number(next.dlRatio) || 0));
+    const cTl = Math.max(0, Math.min(0.30, Number(next.tlRatio) || 0));
+    const cDw = Math.max(0, Math.min(0.30, Number(next.dwRatio) || 0));
+    const cTw = Math.max(0, Math.min(0.25, Number(next.twRatio) || 0));
+    const sum = cDl + cTl + cDw + cTw;
+    if (sum <= 0.90) {
+      return { dlRatio: cDl, tlRatio: cTl, dwRatio: cDw, twRatio: cTw };
+    }
+    const scale = 0.90 / sum;
+    return {
+      dlRatio: cDl * scale,
+      tlRatio: cTl * scale,
+      dwRatio: cDw * scale,
+      twRatio: cTw * scale
+    };
   }
 
   function serializeOverridesArray(map) {
@@ -4000,6 +4109,15 @@
       for (const y of ys) set.add(reCoordKey(x, y));
     }
     return set;
+  }
+
+  function computeAndroidAutoScaledBag(width, height) {
+    return Math.max(20, Math.min(2500, Math.round(width * height * 0.44)));
+  }
+
+  function getLanguageDisplayName(code) {
+    const entry = catalog?.languages?.find((l) => l.code === code);
+    return entry?.displayName || String(code || 'en').toUpperCase();
   }
 
   function syncReUndoButtons() {
@@ -4079,15 +4197,147 @@
     }
   }
 
+  function renderRePresetsStrip() {
+    const strip = el('re-presets-strip');
+    if (!strip) return;
+    strip.textContent = '';
+    const presets = catalog?.presets || [];
+    for (const preset of presets) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 're-chip';
+      btn.dataset.rePresetId = preset.id;
+      btn.textContent = preset.name;
+      btn.addEventListener('click', () => {
+        populateEditorFieldsFromRuleset({ ...preset, isCustom: false }, { copyAsNew: true, preservePresetName: true });
+      });
+      strip.appendChild(btn);
+    }
+  }
+
+  function renderReLanguagesGrid() {
+    const grid = el('re-languages-grid');
+    if (!grid) return;
+    grid.textContent = '';
+    const langs = catalog?.languages?.length
+      ? catalog.languages
+      : [{ code: 'en', displayName: 'English' }];
+    const selectedSet = new Set(reState.languageCodes);
+    for (const lang of langs) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const chosen = selectedSet.has(lang.code);
+      btn.className = `re-chip${chosen ? ' active' : ''}`;
+      btn.dataset.reLang = lang.code;
+      btn.setAttribute('aria-pressed', String(chosen));
+      btn.textContent = lang.displayName;
+      btn.addEventListener('click', () => {
+        const next = new Set(reState.languageCodes);
+        if (next.has(lang.code)) {
+          if (next.size > 1) next.delete(lang.code);
+        } else {
+          next.add(lang.code);
+        }
+        reState.languageCodes = Array.from(next);
+        renderReLanguagesGrid();
+        refreshRulesetBoardPreview();
+        refreshReTileRatios();
+      });
+      grid.appendChild(btn);
+    }
+    el('re-split-digraphs-row')?.classList.toggle('hidden', reState.languageCodes.length <= 1);
+  }
+
+  function updateReDensityLabels() {
+    const totalSquares = reState.width * reState.height;
+    const { dlRatio, tlRatio, dwRatio, twRatio } = reState.density;
+    const dlPct = Math.round(dlRatio * 100);
+    const tlPct = Math.round(tlRatio * 100);
+    const dwPct = Math.round(dwRatio * 100);
+    const twPct = Math.round(twRatio * 100);
+    const totalPct = Math.round((dlRatio + tlRatio + dwRatio + twRatio) * 100);
+    if (el('re-density-heading')) {
+      el('re-density-heading').textContent = `Bonus Square Density (${totalPct}% total)`;
+    }
+    const items = [
+      ['re-density-dl', 're-density-dl-label', 'bonus-DOUBLE_LETTER', '2L', dlPct, dlRatio],
+      ['re-density-tl', 're-density-tl-label', 'bonus-TRIPLE_LETTER', '3L', tlPct, tlRatio],
+      ['re-density-dw', 're-density-dw-label', 'bonus-DOUBLE_WORD', '2W', dwPct, dwRatio],
+      ['re-density-tw', 're-density-tw-label', 'bonus-TRIPLE_WORD', '3W', twPct, twRatio]
+    ];
+    for (const [sliderId, labelId, swatchCls, tag, pct, ratio] of items) {
+      if (el(sliderId)) el(sliderId).value = String(pct);
+      const lbl = el(labelId);
+      if (lbl) {
+        const est = Math.round(totalSquares * ratio);
+        lbl.textContent = '';
+        const sw = document.createElement('span');
+        sw.className = `re-swatch ${swatchCls}`;
+        lbl.appendChild(sw);
+        const txt = document.createElement('span');
+        txt.textContent = ` ${tag}: ${pct}% (${est})`;
+        lbl.appendChild(txt);
+      }
+    }
+  }
+
+  function syncReCoordInspector() {
+    const cx = Math.max(0, Math.min(reState.width - 1, reState.selectedCoord.x));
+    const cy = Math.max(0, Math.min(reState.height - 1, reState.selectedCoord.y));
+    reState.selectedCoord = { x: cx, y: cy };
+    const colStr = reColumnLabel(cx);
+    const bonus = reState.previewBonuses.get(reCoordKey(cx, cy)) || 'NONE';
+    const bLabel = RE_BONUS_LABELS[bonus] || 'Erase';
+    if (el('re-coord-label')) el('re-coord-label').textContent = `Selected square: ${colStr}${cy + 1} (${bLabel})`;
+    if (el('re-coord-col-text')) el('re-coord-col-text').textContent = `Col ${colStr}`;
+    if (el('re-coord-row-text')) el('re-coord-row-text').textContent = `Row ${cy + 1}`;
+    if (el('btn-re-coord-x-dec')) el('btn-re-coord-x-dec').disabled = cx <= 0;
+    if (el('btn-re-coord-x-inc')) el('btn-re-coord-x-inc').disabled = cx >= reState.width - 1;
+    if (el('btn-re-coord-y-dec')) el('btn-re-coord-y-dec').disabled = cy <= 0;
+    if (el('btn-re-coord-y-inc')) el('btn-re-coord-y-inc').disabled = cy >= reState.height - 1;
+  }
+
   function syncReConditionalControls() {
     const kind = reState.bonusKind;
+    const isRandomKind = kind === 'SYMMETRIC_RANDOM' || kind === 'FULLY_RANDOM';
     el('re-geo-pattern-field')?.classList.toggle('hidden', kind !== 'REPEATING_GEOMETRIC');
-    el('re-seed-field')?.classList.toggle('hidden', kind !== 'SYMMETRIC_RANDOM' && kind !== 'FULLY_RANDOM');
+    el('re-random-controls')?.classList.toggle('hidden', !isRandomKind);
+    el('btn-re-customize-manual')?.classList.toggle('hidden', kind === 'CUSTOM');
 
-    const badge = el('re-mode-badge');
-    if (badge) badge.textContent = kind === 'CUSTOM' ? 'Custom Painted' : formatBonusKindLabel(kind);
+    const kindLabel = kind === 'CUSTOM' ? 'Custom Painted' : formatBonusKindLabel(kind);
+    if (el('re-mode-badge')) el('re-mode-badge').textContent = kindLabel;
+    if (el('re-acc-bonus-summary')) el('re-acc-bonus-summary').textContent = kindLabel;
 
+    // Width / Height stepper buttons & sliders (4..100)
+    if (el('re-width')) el('re-width').value = String(reState.width);
+    if (el('re-width-slider')) el('re-width-slider').value = String(reState.width);
+    if (el('re-height')) el('re-height').value = String(reState.height);
+    if (el('re-height-slider')) el('re-height-slider').value = String(reState.height);
+    if (el('btn-re-width-dec')) el('btn-re-width-dec').disabled = reState.width <= RE_MIN_DIM;
+    if (el('btn-re-width-inc')) el('btn-re-width-inc').disabled = reState.width >= RE_MAX_DIM;
+    if (el('btn-re-height-dec')) el('btn-re-height-dec').disabled = reState.height <= RE_MIN_DIM;
+    if (el('btn-re-height-inc')) el('btn-re-height-inc').disabled = reState.height >= RE_MAX_DIM;
+
+    const topoText = formatTopologyLabel(reState.wrapH, reState.wrapV);
+    if (el('re-size-heading')) {
+      el('re-size-heading').textContent = `Board Size: ${reState.width}×${reState.height} (${topoText})`;
+    }
+
+    // 8-Way symmetry only enabled on square boards (matches Android SymmetrySelectorRow)
+    const symSel = el('re-symmetry');
+    if (symSel) {
+      const isSquare = reState.width === reState.height;
+      const opt8 = symSel.querySelector?.('option[value="EIGHT_WAY"]');
+      if (opt8) opt8.disabled = !isSquare;
+      if (!isSquare && reState.symmetry === 'EIGHT_WAY') {
+        reState.symmetry = 'FOUR_WAY';
+        symSel.value = 'FOUR_WAY';
+      }
+    }
+
+    // Reverse reading directions -> opposite-direction bonuses
     const revEnabled = Boolean(el('re-rev-h')?.checked || el('re-rev-v')?.checked);
+    el('re-bidir-hint')?.classList.toggle('hidden', revEnabled);
     const bidir = el('re-bidir-double');
     const pal = el('re-palindrome-triple');
     if (bidir) {
@@ -4099,20 +4349,134 @@
       if (!revEnabled) pal.checked = false;
     }
 
-    const shiftyInterval = Number(el('re-shifty-interval')?.value || 0);
-    el('re-shifty-options')?.classList.toggle('hidden', shiftyInterval <= 0);
-
-    const autoBag = el('re-auto-bag')?.checked !== false;
-    const manualBag = el('re-manual-bag');
-    if (manualBag) {
-      manualBag.disabled = autoBag;
-      if (autoBag) manualBag.value = String(reState.autoBagSize || 100);
+    // Handicap Blank label (matches Android: shows preserved threshold or default 50)
+    const handicapThreshold = reState.handicapBlankDeficit > 0 ? reState.handicapBlankDeficit : 50;
+    if (el('re-handicap-blank-label')) {
+      el('re-handicap-blank-label').textContent = `Catch-Up Blank Handicap (${handicapThreshold}+ pts behind, No Elo)`;
     }
 
-    document.querySelectorAll('[data-re-size]').forEach((btn) => {
-      const sz = Number(btn.dataset.reSize);
-      btn.classList.toggle('active', reState.width === sz && reState.height === sz);
+    // Shifty Board toggle + interval chips + shift types + ring placement
+    const shiftyOn = reState.shiftyIntervalTurns > 0;
+    if (el('re-shifty-enabled')) el('re-shifty-enabled').checked = shiftyOn;
+    el('re-shifty-options')?.classList.toggle('hidden', !shiftyOn);
+    document.querySelectorAll('#re-shifty-intervals [data-shifty-interval]').forEach((btn) => {
+      const iv = Number(btn.dataset.shiftyInterval);
+      btn.classList.toggle('active', shiftyOn && reState.shiftyIntervalTurns === iv);
     });
+    const effLines = reState.shiftyLineShiftsEnabled || !reState.shiftyRingRotationEnabled;
+    if (el('re-shifty-lines')) el('re-shifty-lines').checked = effLines;
+    if (el('re-shifty-rings')) el('re-shifty-rings').checked = reState.shiftyRingRotationEnabled;
+    el('re-shifty-ring-placement')?.classList.toggle('hidden', !reState.shiftyRingRotationEnabled);
+    document.querySelectorAll('#re-shifty-ring-placement [data-ring-center]').forEach((btn) => {
+      const val = btn.dataset.ringCenter === 'true';
+      btn.classList.toggle('active', reState.shiftyRingCenterOnly === val);
+    });
+
+    // Match Clock
+    document.querySelectorAll('#re-clock-modes [data-clock-mode]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.clockMode === reState.clockMode);
+    });
+    el('re-clock-per-turn')?.classList.toggle('hidden', reState.clockMode !== 'PER_TURN');
+    el('re-clock-chess')?.classList.toggle('hidden', reState.clockMode !== 'CHESS_CLOCK');
+    if (el('re-per-turn-slider')) el('re-per-turn-slider').value = String(reState.perTurnSeconds);
+    if (el('re-turn-seconds-label')) el('re-turn-seconds-label').textContent = `Turn Time Limit: ${reState.perTurnSeconds}s`;
+    if (el('re-chess-minutes-slider')) el('re-chess-minutes-slider').value = String(reState.chessTotalMinutes);
+    if (el('re-chess-minutes-label')) {
+      const secs = reState.exactChessSeconds;
+      if (secs != null && secs % 60 !== 0) {
+        el('re-chess-minutes-label').textContent = `Total Time per Player: ${secs}s`;
+      } else {
+        const mins = secs != null ? Math.round(secs / 60) : reState.chessTotalMinutes;
+        el('re-chess-minutes-label').textContent = `Total Time per Player: ${mins} min`;
+      }
+    }
+    document.querySelectorAll('#re-overtime-policies [data-overtime-policy]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.overtimePolicy === reState.overtimePolicy);
+    });
+
+    // Tile Bag & Rack Size
+    const autoBag = reState.autoScaleTileBag;
+    if (el('re-auto-bag')) el('re-auto-bag').checked = autoBag;
+    const effectiveBag = autoBag
+      ? (reState.tileRatioInfo?.effectiveBagSize || reState.autoBagSize || 100)
+      : reState.manualBagSize;
+    if (el('re-auto-bag-label')) {
+      el('re-auto-bag-label').textContent = autoBag
+        ? `Auto-scale tile bag (${effectiveBag} tiles)`
+        : `Manual tile bag (${reState.manualBagSize} tiles)`;
+    }
+    el('re-manual-bag-controls')?.classList.toggle('hidden', autoBag);
+    if (el('re-manual-bag')) {
+      el('re-manual-bag').disabled = autoBag;
+      el('re-manual-bag').value = String(autoBag ? effectiveBag : reState.manualBagSize);
+    }
+    if (el('re-manual-bag-slider')) {
+      el('re-manual-bag-slider').value = String(Math.max(20, Math.min(RE_MAX_MANUAL_BAG, reState.manualBagSize)));
+    }
+    if (el('re-rack-size')) el('re-rack-size').value = String(reState.rackSize);
+    if (el('re-rack-slider')) el('re-rack-slider').value = String(reState.rackSize);
+    if (el('btn-re-rack-dec')) el('btn-re-rack-dec').disabled = reState.rackSize <= 3;
+    if (el('btn-re-rack-inc')) el('btn-re-rack-inc').disabled = reState.rackSize >= 12;
+    if (el('re-acc-bag-title')) {
+      el('re-acc-bag-title').textContent = `Rack: ${reState.rackSize} • Full-Rack Bonus: +${reState.fullRackBonus}`;
+    }
+    if (el('re-acc-bag-summary')) {
+      const baseSummary = autoBag ? `Auto-scale tile bag (${effectiveBag})` : `Manual tile bag (${effectiveBag})`;
+      el('re-acc-bag-summary').textContent = reState.customTileDistribution
+        ? `${baseSummary} • Custom ratios`
+        : baseSummary;
+    }
+
+    // Challenge, Honor & Override Lock
+    const freePlay = Boolean(el('re-free-play')?.checked);
+    reState.freePlayHonorRules = freePlay;
+    el('re-challenge-policy-group')?.classList.toggle('hidden', freePlay);
+    document.querySelectorAll('#re-challenge-policy-group [data-challenge-policy]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.challengePolicy === reState.challengePolicy);
+    });
+    if (el('re-acc-rules-summary')) {
+      el('re-acc-rules-summary').textContent = freePlay
+        ? 'Free-Play Honor Rules'
+        : (RE_CHALLENGE_LABELS[reState.challengePolicy] || 'Strict Automatic');
+    }
+
+    // Word Overrides summary
+    const countWords = (raw) => String(raw || '').split(/[,\s;\n\r]+/).filter((t) => t.trim().length >= 2).length;
+    const addedCount = countWords(el('re-added-words')?.value);
+    const bannedCount = countWords(el('re-banned-words')?.value);
+    if (el('re-acc-overrides-summary')) {
+      el('re-acc-overrides-summary').textContent = `+${addedCount} / −${bannedCount}`;
+    }
+
+    // Top Summary Header Card
+    const rawName = (el('re-name')?.value || '').trim();
+    const effectiveName = rawName || reState.autoName;
+    if (el('re-summary-name')) el('re-summary-name').textContent = effectiveName;
+    if (el('re-name-hint')) {
+      el('re-name-hint').textContent = rawName
+        ? 'Custom name (clear to auto-generate)'
+        : 'Auto-generated from settings (edit to customize)';
+    }
+    const suffixParts = [];
+    if (el('re-rev-h')?.checked) suffixParts.push('←');
+    if (el('re-rev-v')?.checked) suffixParts.push('↑');
+    if (revEnabled && el('re-bidir-double')?.checked) suffixParts.push('↔×2');
+    if (revEnabled && el('re-palindrome-triple')?.checked) suffixParts.push('×3');
+    if (el('re-steal-blank')?.checked) suffixParts.push('⇄');
+    if (el('re-mystery-bonuses')?.checked) suffixParts.push('?');
+    if (reState.previewCounts.blocked > 0) suffixParts.push(`${reState.previewCounts.blocked} blocked`);
+    if (el('re-board-meta')) {
+      const suffix = suffixParts.length ? ` • ${suffixParts.join(' ')}` : '';
+      el('re-board-meta').textContent = `${reState.width}×${reState.height} • ${topoText} • ${effectiveBag} tiles${suffix}`;
+    }
+    if (el('re-summary-sub')) {
+      const langsText = reState.languageCodes.map(getLanguageDisplayName).join(', ');
+      const clockText = RE_CLOCK_MODE_LABELS[reState.clockMode] || 'No Clock';
+      el('re-summary-sub').textContent = `${langsText} • ${clockText}`;
+    }
+
+    updateReDensityLabels();
+    syncReCoordInspector();
   }
 
   function buildReLayoutPayload(nameOverride = null) {
@@ -4123,18 +4487,30 @@
       height: reState.height,
       wrapH: Boolean(el('re-wrap-h')?.checked),
       wrapV: Boolean(el('re-wrap-v')?.checked),
-      language: lastMatchConfig.language || 'en',
+      language: reState.languageCodes[0] || 'en',
+      languageCodes: reState.languageCodes,
+      splitDigraphsInMixedLanguage: reState.splitDigraphsInMixedLanguage,
       bonusKind: reState.bonusKind,
       geometricPattern: el('re-geo-pattern')?.value || reState.geometricPattern || 'RINGS',
       seed: Number(el('re-seed')?.value) || reState.seed || 42,
+      dlRatio: reState.density.dlRatio,
+      tlRatio: reState.density.tlRatio,
+      dwRatio: reState.density.dwRatio,
+      twRatio: reState.density.twRatio,
       customOverrides: reState.bonusKind === 'CUSTOM' ? serializeOverridesArray(reState.customOverrides) : []
     };
   }
 
-  function paintReSquare(x, y, recordUndo = true) {
+  function paintReSquare(x, y, recordUndo = true, toggleIfMatching = false) {
+    if (x < 0 || x >= reState.width || y < 0 || y >= reState.height) return;
     if (recordUndo) pushReUndo();
     promoteToCustomBoardIfNeeded();
-    const brush = reState.activeBrush || 'DOUBLE_WORD';
+    reState.selectedCoord = { x, y };
+    const selectedBrush = reState.activeBrush || 'DOUBLE_WORD';
+    const currentAtTap = reState.previewBonuses.get(reCoordKey(x, y)) || 'NONE';
+    const brush = (toggleIfMatching && currentAtTap === selectedBrush && selectedBrush !== 'NONE')
+      ? 'NONE'
+      : selectedBrush;
     const targets = reSymmetryCoords(x, y, reState.width, reState.height, reState.symmetry);
     for (const [tx, ty] of targets) {
       const k = reCoordKey(tx, ty);
@@ -4150,20 +4526,66 @@
     refreshRulesetBoardPreview();
   }
 
+  function renderReLargeCanvas(bonuses, startSet) {
+    const canvas = el('re-board-canvas');
+    if (!canvas || typeof canvas.getContext !== 'function') return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const cw = canvas.width || 420;
+    const ch = canvas.height || 420;
+    const cellW = cw / reState.width;
+    const cellH = ch / reState.height;
+    const colors = {
+      NONE: '#f3efe6',
+      DOUBLE_LETTER: '#93c5fd',
+      TRIPLE_LETTER: '#2563eb',
+      QUADRUPLE_LETTER: '#1d4ed8',
+      DOUBLE_WORD: '#fca5a5',
+      TRIPLE_WORD: '#dc2626',
+      BLOCKED: '#2d3340'
+    };
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.fillStyle = '#d6cfc2';
+    ctx.fillRect(0, 0, cw, ch);
+    for (let y = 0; y < reState.height; y++) {
+      for (let x = 0; x < reState.width; x++) {
+        const k = reCoordKey(x, y);
+        const bonus = bonuses.get(k) || 'NONE';
+        ctx.fillStyle = colors[bonus] || colors.NONE;
+        const pad = Math.min(0.6, cellW * 0.08);
+        ctx.fillRect(x * cellW + pad, y * cellH + pad, Math.max(1, cellW - pad * 2), Math.max(1, cellH - pad * 2));
+        if (startSet.has(k)) {
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = Math.max(1, Math.min(2, cellW * 0.25));
+          ctx.strokeRect(x * cellW + 0.5, y * cellH + 0.5, Math.max(1, cellW - 1), Math.max(1, cellH - 1));
+        }
+      }
+    }
+    // Highlight selected coordinate
+    const sx = reState.selectedCoord.x;
+    const sy = reState.selectedCoord.y;
+    ctx.strokeStyle = '#0f766e';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(sx * cellW, sy * cellH, Math.max(2, cellW), Math.max(2, cellH));
+  }
+
   function refreshRulesetBoardPreview() {
-    reState.width = Math.max(5, Math.min(25, Number(el('re-width')?.value) || reState.width || 15));
-    reState.height = Math.max(5, Math.min(25, Number(el('re-height')?.value) || reState.height || 15));
+    reState.width = clampReDim(el('re-width')?.value ?? reState.width, 15);
+    reState.height = clampReDim(el('re-height')?.value ?? reState.height, 15);
     reState.wrapH = Boolean(el('re-wrap-h')?.checked);
     reState.wrapV = Boolean(el('re-wrap-v')?.checked);
     const rawKind = el('re-bonus-kind')?.value || reState.bonusKind || 'SCALED_CLASSIC';
     reState.bonusKind = rawKind === 'SCALED_STANDARD' ? 'SCALED_CLASSIC' : rawKind;
     reState.geometricPattern = el('re-geo-pattern')?.value || reState.geometricPattern || 'RINGS';
-    reState.seed = Number(el('re-seed')?.value) || reState.seed || 42;
+    const parsedSeed = Number(el('re-seed')?.value);
+    reState.seed = Number.isFinite(parsedSeed) ? Math.trunc(parsedSeed) : (reState.seed || 42);
 
     const bonuses = new Map();
     let startSet = computeFallbackStartZone(reState.width, reState.height);
-    let autoName = `${reState.width}×${reState.height} ${formatTopologyLabel(reState.wrapH, reState.wrapV)}`;
-    let autoBag = Math.max(24, Math.round((reState.width * reState.height / 225) * 100));
+    const langsTag = reState.languageCodes.map((c) => c.toUpperCase()).join('+') || 'EN';
+    let autoName = `${reState.width}×${reState.height} ${formatTopologyLabel(reState.wrapH, reState.wrapV)} ${formatBonusKindLabel(reState.bonusKind)} (${langsTag})`;
+    let autoBag = (reState.width === 15 && reState.height === 15) ? 100 : computeAndroidAutoScaledBag(reState.width, reState.height);
+    let counts = { tw: 0, dw: 0, tl: 0, dl: 0, ql: 0, blocked: 0 };
 
     if (wasm && typeof wasm.previewBonusLayout === 'function') {
       const res = callJson(wasm.previewBonusLayout, JSON.stringify(buildReLayoutPayload()));
@@ -4180,6 +4602,7 @@
         }
         if (res.autoName) autoName = res.autoName;
         if (res.autoBagSize) autoBag = Number(res.autoBagSize) || autoBag;
+        if (res.counts) counts = res.counts;
       }
     } else if (reState.bonusKind === 'CUSTOM') {
       for (const [k, b] of reState.customOverrides.entries()) {
@@ -4192,7 +4615,20 @@
       for (const sk of startSet) bonuses.set(sk, 'DOUBLE_WORD');
     }
 
+    if (!counts.tw && !counts.dw && !counts.tl && !counts.dl && !counts.blocked && bonuses.size > 0) {
+      counts = { tw: 0, dw: 0, tl: 0, dl: 0, ql: 0, blocked: 0 };
+      for (const b of bonuses.values()) {
+        if (b === 'TRIPLE_WORD') counts.tw++;
+        else if (b === 'DOUBLE_WORD') counts.dw++;
+        else if (b === 'TRIPLE_LETTER') counts.tl++;
+        else if (b === 'DOUBLE_LETTER') counts.dl++;
+        else if (b === 'QUADRUPLE_LETTER') counts.ql++;
+        else if (b === 'BLOCKED') counts.blocked++;
+      }
+    }
+
     reState.previewBonuses = bonuses;
+    reState.previewCounts = counts;
     reState.startZoneSet = startSet;
     reState.autoName = autoName;
     reState.autoBagSize = autoBag;
@@ -4200,20 +4636,25 @@
     const nameInp = el('re-name');
     if (nameInp) nameInp.placeholder = autoName;
 
-    let blockedCount = 0;
-    for (const b of bonuses.values()) {
-      if (b === 'BLOCKED') blockedCount++;
-    }
-    const metaEl = el('re-board-meta');
-    if (metaEl) {
-      const wallTxt = blockedCount > 0 ? ` • ${blockedCount} walls` : '';
-      metaEl.textContent = `${reState.width}×${reState.height} • ${formatTopologyLabel(reState.wrapH, reState.wrapV)} • Auto bag: ${autoBag} tiles${wallTxt}`;
+    if (el('re-bonus-counts')) {
+      el('re-bonus-counts').textContent = `3W: ${counts.tw} • 2W: ${counts.dw} • 3L: ${counts.tl} • 2L: ${counts.dl} • ■: ${counts.blocked}`;
     }
 
     syncReConditionalControls();
     syncReUndoButtons();
 
     const grid = el('re-board-grid');
+    const canvas = el('re-board-canvas');
+    const useLargeCanvas = reState.width * reState.height > 625;
+    if (grid) grid.classList.toggle('hidden', useLargeCanvas);
+    if (canvas) canvas.classList.toggle('hidden', !useLargeCanvas);
+
+    if (useLargeCanvas) {
+      if (grid) grid.textContent = '';
+      renderReLargeCanvas(bonuses, startSet);
+      return;
+    }
+
     if (!grid) return;
     grid.textContent = '';
     grid.style?.setProperty?.('--re-cols', String(reState.width));
@@ -4236,21 +4677,182 @@
           ev.preventDefault?.();
           reState.isPainting = true;
           reState.lastPointerPaintTs = Date.now();
-          paintReSquare(x, y, true);
+          paintReSquare(x, y, true, false);
         });
         cell.addEventListener('pointerenter', () => {
           if (reState.isPainting) {
-            paintReSquare(x, y, false);
+            paintReSquare(x, y, false, false);
           }
         });
         cell.addEventListener('click', () => {
           if (Date.now() - reState.lastPointerPaintTs > 250) {
-            paintReSquare(x, y, true);
+            paintReSquare(x, y, true, false);
           }
         });
         grid.appendChild(cell);
       }
     }
+  }
+
+  function refreshReTileRatios({ applyPreset = null, nudgeCategory = null, nudgeDelta = 0 } = {}) {
+    if (!wasm || typeof wasm.getTileDistribution !== 'function') return;
+    const payload = {
+      languageCodes: reState.languageCodes,
+      splitDigraphsInMixedLanguage: reState.splitDigraphsInMixedLanguage,
+      width: reState.width,
+      height: reState.height,
+      autoScaleTileBag: reState.autoScaleTileBag,
+      targetTileBagSize: reState.manualBagSize
+    };
+    if (applyPreset) {
+      payload.applyPreset = applyPreset;
+    } else if (reState.customTileDistribution) {
+      payload.customTileDistribution = reState.customTileDistribution;
+    }
+    if (nudgeCategory && nudgeDelta) {
+      payload.nudgeCategory = nudgeCategory;
+      payload.nudgeDelta = nudgeDelta;
+    }
+    const res = callJson(wasm.getTileDistribution, JSON.stringify(payload));
+    if (!res || !res.ok) return;
+    reState.tileRatioInfo = res;
+    if (applyPreset === 'LANGUAGE_DEFAULT') {
+      reState.customTileDistribution = null;
+      reState.activeRatioPreset = 'LANGUAGE_DEFAULT';
+    } else if (applyPreset || nudgeCategory) {
+      reState.customTileDistribution = res.specs.map((s) => ({
+        symbol: s.symbol,
+        count: s.count,
+        points: s.points,
+        isBlank: s.isBlank
+      }));
+      if (applyPreset) reState.activeRatioPreset = applyPreset;
+    }
+    renderReTileRatiosUi();
+    syncReConditionalControls();
+  }
+
+  function renderReTileRatiosUi() {
+    const info = reState.tileRatioInfo;
+    const isCustom = reState.customTileDistribution != null;
+    if (el('re-custom-ratios-toggle')) el('re-custom-ratios-toggle').checked = isCustom;
+    el('re-ratio-nudges')?.classList.toggle('hidden', !isCustom);
+    document.querySelectorAll('#re-ratio-presets [data-ratio-preset]').forEach((btn) => {
+      const pid = btn.dataset.ratioPreset;
+      btn.classList.toggle('active', (!isCustom && pid === 'LANGUAGE_DEFAULT') || (isCustom && pid === reState.activeRatioPreset));
+    });
+    if (!info) return;
+
+    if (el('re-ratio-seg-vowels')) el('re-ratio-seg-vowels').style.width = `${info.hasVowelConsonantSplit ? info.vowelPercent : 0}%`;
+    if (el('re-ratio-seg-cons')) el('re-ratio-seg-cons').style.width = `${info.hasVowelConsonantSplit ? info.consonantPercent : info.otherPercent}%`;
+    if (el('re-ratio-seg-blanks')) el('re-ratio-seg-blanks').style.width = `${info.blankPercent}%`;
+
+    if (el('re-ratio-summary')) {
+      el('re-ratio-summary').textContent = info.hasVowelConsonantSplit
+        ? `Vowels ${info.vowelPercent}% · Consonants ${info.consonantPercent}% · Blanks ${info.blankPercent}%`
+        : `Symbols ${info.otherPercent}% · Blanks ${info.blankPercent}%`;
+    }
+    if (el('re-ratio-avg-pts')) {
+      const avgText = `Avg ${Number(info.averagePoints || 0).toFixed(1)} pts/tile`;
+      const exclText = info.excludedCount > 0 ? ` • ${info.excludedCount} off` : '';
+      const scaleText = (isCustom && info.isScaled) ? ` • ${info.totalTiles} → ${info.effectiveBagSize} scaled` : '';
+      el('re-ratio-avg-pts').textContent = `${avgText}${exclText}${scaleText}`;
+    }
+    const useExactBtn = el('btn-re-ratio-use-exact');
+    if (useExactBtn) {
+      const showExact = isCustom && info.isScaled && info.totalTiles >= RE_MIN_MANUAL_BAG && info.totalTiles <= RE_MAX_MANUAL_BAG;
+      useExactBtn.classList.toggle('hidden', !showExact);
+      if (showExact) useExactBtn.textContent = `Use exact count (${info.totalTiles})`;
+    }
+    if (el('btn-re-toggle-tile-studio')) {
+      el('btn-re-toggle-tile-studio').textContent = `Edit Individual Tiles (${info.specs.length})`;
+    }
+
+    const drawer = el('re-tile-studio-drawer');
+    if (drawer) drawer.classList.toggle('hidden', !reState.tileStudioOpen);
+    if (!reState.tileStudioOpen) return;
+
+    const list = el('re-tile-studio-list');
+    if (!list) return;
+    list.textContent = '';
+    const activeNonBlanks = info.specs.filter((s) => !s.isBlank && s.count > 0).length;
+
+    info.specs.forEach((spec, idx) => {
+      const row = document.createElement('div');
+      row.className = `re-tile-row${spec.count === 0 ? ' excluded' : ''}`;
+
+      const badge = document.createElement('span');
+      badge.className = 're-tile-badge';
+      badge.textContent = spec.isBlank ? '?' : spec.symbol;
+
+      const meta = document.createElement('div');
+      meta.className = 're-tile-meta';
+      const title = document.createElement('strong');
+      title.textContent = `${spec.isBlank ? 'Blank' : spec.symbol} (${spec.points} pts)`;
+      const share = info.totalTiles > 0 ? ((spec.count * 100) / info.totalTiles).toFixed(1) : '0.0';
+      const sub = document.createElement('span');
+      sub.className = 'muted-label';
+      sub.textContent = info.isScaled ? `${share}% → ${spec.scaledCount} in bag` : `${share}%`;
+      meta.append(title, sub);
+
+      const controls = document.createElement('div');
+      controls.className = 're-mini-stepper';
+      const decBtn = document.createElement('button');
+      decBtn.type = 'button';
+      decBtn.className = 'btn btn-tonal btn-sm';
+      decBtn.textContent = '−';
+      decBtn.disabled = spec.count <= 0 || (!spec.isBlank && spec.count === 1 && activeNonBlanks <= 1);
+      decBtn.addEventListener('click', () => updateReSingleTileSpec(idx, { count: Math.max(0, spec.count - 1) }));
+
+      const countSpan = document.createElement('span');
+      countSpan.textContent = String(spec.count);
+
+      const incBtn = document.createElement('button');
+      incBtn.type = 'button';
+      incBtn.className = 'btn btn-tonal btn-sm';
+      incBtn.textContent = '+';
+      incBtn.disabled = spec.count >= 999;
+      incBtn.addEventListener('click', () => updateReSingleTileSpec(idx, { count: Math.min(999, spec.count + 1) }));
+
+      controls.append(decBtn, countSpan, incBtn);
+
+      if (reState.tileEditPoints && !spec.isBlank) {
+        const ptsDec = document.createElement('button');
+        ptsDec.type = 'button';
+        ptsDec.className = 'btn btn-ghost btn-sm';
+        ptsDec.textContent = '−pt';
+        ptsDec.disabled = spec.points <= 0;
+        ptsDec.addEventListener('click', () => updateReSingleTileSpec(idx, { points: Math.max(0, spec.points - 1) }));
+
+        const ptsInc = document.createElement('button');
+        ptsInc.type = 'button';
+        ptsInc.className = 'btn btn-ghost btn-sm';
+        ptsInc.textContent = '+pt';
+        ptsInc.disabled = spec.points >= 100;
+        ptsInc.addEventListener('click', () => updateReSingleTileSpec(idx, { points: Math.min(100, spec.points + 1) }));
+        controls.append(ptsDec, ptsInc);
+      }
+
+      row.append(badge, meta, controls);
+      list.appendChild(row);
+    });
+  }
+
+  function updateReSingleTileSpec(targetIdx, patch) {
+    const base = reState.customTileDistribution
+      ? reState.customTileDistribution.map((s) => ({ ...s }))
+      : (reState.tileRatioInfo?.specs || []).map((s) => ({
+          symbol: s.symbol,
+          count: s.count,
+          points: s.points,
+          isBlank: s.isBlank
+        }));
+    if (!base[targetIdx]) return;
+    base[targetIdx] = { ...base[targetIdx], ...patch };
+    if (!base.some((s) => !s.isBlank && s.count > 0)) return;
+    reState.customTileDistribution = base;
+    reState.activeRatioPreset = 'CUSTOM';
+    refreshReTileRatios();
   }
 
   function applyReTransform(kind) {
@@ -4260,7 +4862,42 @@
     const oldH = reState.height;
     const next = new Map();
     if (kind === 'CLEAR') {
-      for (const sk of reState.startZoneSet) next.set(sk, 'NONE');
+      for (const sk of reState.startZoneSet) next.set(sk, 'DOUBLE_WORD');
+      reState.customOverrides = next;
+      refreshRulesetBoardPreview();
+      return;
+    }
+    if (kind === 'BORDER' || kind === 'CORNERS' || kind === 'DIAGONALS') {
+      for (const [k, v] of reState.customOverrides.entries()) next.set(k, v);
+      const brush = reState.activeBrush || 'DOUBLE_WORD';
+      const paintCoord = (cx, cy) => {
+        const k = reCoordKey(cx, cy);
+        const isStart = reState.startZoneSet.has(k);
+        if (brush === 'BLOCKED' && isStart) return;
+        if (brush === 'NONE') {
+          if (isStart) next.set(k, 'NONE');
+          else next.delete(k);
+        } else {
+          next.set(k, brush);
+        }
+      };
+      if (kind === 'BORDER') {
+        for (let x = 0; x < oldW; x++) { paintCoord(x, 0); paintCoord(x, oldH - 1); }
+        for (let y = 1; y < oldH - 1; y++) { paintCoord(0, y); paintCoord(oldW - 1, y); }
+      } else if (kind === 'CORNERS') {
+        paintCoord(0, 0);
+        paintCoord(oldW - 1, 0);
+        paintCoord(0, oldH - 1);
+        paintCoord(oldW - 1, oldH - 1);
+      } else if (kind === 'DIAGONALS') {
+        const steps = Math.max(oldW, oldH);
+        for (let i = 0; i < steps; i++) {
+          const x1 = oldW <= 1 ? 0 : Math.round((i * (oldW - 1)) / Math.max(1, steps - 1));
+          const y1 = oldH <= 1 ? 0 : Math.round((i * (oldH - 1)) / Math.max(1, steps - 1));
+          paintCoord(x1, y1);
+          paintCoord(oldW - 1 - x1, y1);
+        }
+      }
       reState.customOverrides = next;
       refreshRulesetBoardPreview();
       return;
@@ -4303,64 +4940,55 @@
     const w = reState.width;
     const h = reState.height;
     const startSet = computeFallbackStartZone(w, h);
-    if (templateId === 'STANDARD') {
-      reState.bonusKind = 'SCALED_CLASSIC';
-      reState.customOverrides = new Map();
-      if (el('re-bonus-kind')) el('re-bonus-kind').value = 'SCALED_STANDARD';
+    if (templateId === 'EMPTY') {
+      const next = new Map();
+      for (const sk of startSet) next.set(sk, 'DOUBLE_WORD');
+      reState.bonusKind = 'CUSTOM';
+      reState.customOverrides = next;
+      if (el('re-bonus-kind')) el('re-bonus-kind').value = 'CUSTOM';
       refreshRulesetBoardPreview();
       return;
     }
-    const next = new Map();
-    if (templateId === 'EMPTY') {
-      for (const sk of startSet) next.set(sk, 'NONE');
-    } else if (templateId === 'ISLAND') {
-      for (const sk of startSet) next.set(sk, 'DOUBLE_WORD');
-      const cx = Math.floor(w / 2);
-      const cy = Math.floor(h / 2);
-      const put = (x, y, b) => {
-        if (x < 0 || x >= w || y < 0 || y >= h) return;
-        const k = reCoordKey(x, y);
-        if (b === 'BLOCKED' && startSet.has(k)) return;
-        next.set(k, b);
-      };
-      // Corner water walls + high-value coastal bonuses
-      for (const [x, y] of [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]]) put(x, y, 'BLOCKED');
-      if (w >= 9 && h >= 9) {
-        for (const [x, y] of [[1, 0], [0, 1], [w - 2, 0], [w - 1, 1], [0, h - 2], [1, h - 1], [w - 1, h - 2], [w - 2, h - 1]]) {
-          put(x, y, 'BLOCKED');
+    let tplKind = 'SCALED_CLASSIC';
+    let tplGeo = reState.geometricPattern || 'RINGS';
+    let tplSeed = reState.seed || 42;
+    if (templateId === 'RINGS' || templateId === 'GRID' || templateId === 'DIAGONALS' || templateId === 'CHECKERBOARD') {
+      tplKind = 'REPEATING_GEOMETRIC';
+      tplGeo = templateId;
+    } else if (templateId === 'SYMMETRIC_RANDOM') {
+      tplKind = 'SYMMETRIC_RANDOM';
+      tplSeed = Math.floor(Math.random() * 999999) + 1;
+    } else if (templateId === 'STANDARD') {
+      tplKind = 'SCALED_CLASSIC';
+    }
+    if (wasm && typeof wasm.previewBonusLayout === 'function') {
+      const res = callJson(wasm.previewBonusLayout, JSON.stringify({
+        ...buildReLayoutPayload(),
+        bonusKind: tplKind,
+        geometricPattern: tplGeo,
+        seed: tplSeed,
+        customOverrides: []
+      }));
+      if (res?.ok && Array.isArray(res.bonuses)) {
+        const next = new Map();
+        for (const b of res.bonuses) {
+          if (b.bonus && b.bonus !== 'NONE') next.set(reCoordKey(b.x, b.y), b.bonus);
         }
-      }
-      put(cx, 0, 'TRIPLE_WORD');
-      put(cx, h - 1, 'TRIPLE_WORD');
-      put(0, cy, 'TRIPLE_WORD');
-      put(w - 1, cy, 'TRIPLE_WORD');
-      for (const [dx, dy] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) put(cx + dx, cy + dy, 'TRIPLE_LETTER');
-      for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) put(cx + dx, cy + dy, 'DOUBLE_LETTER');
-    } else if (templateId === 'CROSS') {
-      for (const sk of startSet) next.set(sk, 'DOUBLE_WORD');
-      const cutX = Math.max(1, Math.min(3, Math.floor(w / 4)));
-      const cutY = Math.max(1, Math.min(3, Math.floor(h / 4)));
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          const inCorner = (x < cutX || x >= w - cutX) && (y < cutY || y >= h - cutY);
-          const k = reCoordKey(x, y);
-          if (inCorner && !startSet.has(k)) next.set(k, 'BLOCKED');
+        for (const sk of startSet) {
+          if (!next.has(sk)) next.set(sk, 'NONE');
         }
-      }
-      const cx = Math.floor(w / 2);
-      const cy = Math.floor(h / 2);
-      next.set(reCoordKey(cx, 0), 'TRIPLE_WORD');
-      next.set(reCoordKey(cx, h - 1), 'TRIPLE_WORD');
-      next.set(reCoordKey(0, cy), 'TRIPLE_WORD');
-      next.set(reCoordKey(w - 1, cy), 'TRIPLE_WORD');
-      for (const [x, y] of [[cutX, cutY], [w - 1 - cutX, cutY], [cutX, h - 1 - cutY], [w - 1 - cutX, h - 1 - cutY]]) {
-        const k = reCoordKey(x, y);
-        if (!startSet.has(k)) next.set(k, 'QUADRUPLE_LETTER');
+        reState.bonusKind = 'CUSTOM';
+        reState.customOverrides = next;
+        if (el('re-bonus-kind')) el('re-bonus-kind').value = 'CUSTOM';
+        refreshRulesetBoardPreview();
+        return;
       }
     }
-    reState.bonusKind = 'CUSTOM';
-    reState.customOverrides = next;
-    if (el('re-bonus-kind')) el('re-bonus-kind').value = 'CUSTOM';
+    reState.bonusKind = tplKind;
+    reState.geometricPattern = tplGeo;
+    reState.seed = tplSeed;
+    reState.customOverrides = new Map();
+    if (el('re-bonus-kind')) el('re-bonus-kind').value = tplKind === 'SCALED_CLASSIC' ? 'SCALED_STANDARD' : tplKind;
     refreshRulesetBoardPreview();
   }
 
@@ -4378,36 +5006,106 @@
     if (drawer) drawer.classList.remove('hidden');
   }
 
-  function populateEditorFieldsFromRuleset(src, { copyAsNew = false } = {}) {
+  function populateEditorFieldsFromRuleset(src, { copyAsNew = false, preservePresetName = false } = {}) {
     const r = src || {};
-    const w = Math.max(5, Math.min(25, Number(r.width || r.boardWidth) || 15));
-    const h = Math.max(5, Math.min(25, Number(r.height || r.boardHeight) || 15));
+    const w = clampReDim(r.width ?? r.boardWidth ?? 15, 15);
+    const h = clampReDim(r.height ?? r.boardHeight ?? 15, 15);
     reState.editingId = (!copyAsNew && r.isCustom && r.id) ? r.id : null;
     reState.width = w;
     reState.height = h;
     reState.wrapH = Boolean(r.wrapH);
     reState.wrapV = Boolean(r.wrapV);
     reState.bonusKind = String(r.bonusKind || 'SCALED_CLASSIC').toUpperCase();
+    if (reState.bonusKind === 'SCALED_STANDARD') reState.bonusKind = 'SCALED_CLASSIC';
     reState.geometricPattern = String(r.geometricPattern || 'RINGS').toUpperCase();
-    reState.seed = Number(r.seed) || 42;
+    reState.seed = Number.isFinite(Number(r.seed)) ? Math.trunc(Number(r.seed)) : 42;
+    reState.density = clampReDensity({
+      dlRatio: r.dlRatio != null ? r.dlRatio : RE_DEFAULT_DENSITY.dlRatio,
+      tlRatio: r.tlRatio != null ? r.tlRatio : RE_DEFAULT_DENSITY.tlRatio,
+      dwRatio: r.dwRatio != null ? r.dwRatio : RE_DEFAULT_DENSITY.dwRatio,
+      twRatio: r.twRatio != null ? r.twRatio : RE_DEFAULT_DENSITY.twRatio
+    });
     reState.customOverrides = overridesArrayToMap(r.customOverrides);
+    reState.selectedCoord = { x: Math.floor(w / 2), y: Math.floor(h / 2) };
     reState.undoStack = [];
     reState.redoStack = [];
     reState.isPainting = false;
 
+    const rawLangs = Array.isArray(r.languageCodes) && r.languageCodes.length
+      ? r.languageCodes
+      : [r.language || lastMatchConfig.language || 'en'];
+    reState.languageCodes = Array.from(new Set(rawLangs.map((c) => String(c || 'en').toLowerCase())));
+    reState.splitDigraphsInMixedLanguage = r.splitDigraphsInMixedLanguage !== false;
+
+    reState.clockMode = ['NONE', 'PER_TURN', 'CHESS_CLOCK'].includes(String(r.clockMode || '').toUpperCase())
+      ? String(r.clockMode).toUpperCase()
+      : 'NONE';
+    reState.perTurnSeconds = Math.max(15, Math.min(300, Math.round((Number(r.perTurnSeconds) || 60) / 15) * 15));
+    const chessSecs = Number(r.chessTotalSeconds) || 1500;
+    reState.exactChessSeconds = chessSecs;
+    reState.chessTotalMinutes = Math.max(3, Math.min(60, Math.round(chessSecs / 60)));
+    reState.overtimePolicy = String(r.overtimePolicy || 'POINT_PENALTY_PER_MINUTE').toUpperCase() === 'FORFEIT_ON_EXPIRY'
+      ? 'FORFEIT_ON_EXPIRY'
+      : 'POINT_PENALTY_PER_MINUTE';
+
+    const deficit = Math.max(0, Number(r.handicapBlankDeficit) || 0);
+    reState.handicapBlankEnabled = deficit > 0;
+    reState.handicapBlankDeficit = deficit;
+
+    const shiftyIv = Number(r.shiftyIntervalTurns) || 0;
+    reState.shiftyIntervalTurns = shiftyIv > 0 ? Math.max(2, Math.min(12, shiftyIv)) : 0;
+    if (reState.shiftyIntervalTurns > 0) reState.shiftyLastInterval = reState.shiftyIntervalTurns;
+    reState.shiftyRingRotationEnabled = Boolean(r.shiftyRingRotationEnabled);
+    reState.shiftyLineShiftsEnabled = (r.shiftyLineShiftsEnabled !== false) || !reState.shiftyRingRotationEnabled;
+    reState.shiftyRingCenterOnly = Boolean(r.shiftyRingCenterOnly);
+
+    reState.rackSize = Math.max(3, Math.min(12, Number(r.rackSize) || 7));
+    reState.fullRackBonus = r.fullRackBonus != null ? Math.max(0, Number(r.fullRackBonus) || 0) : 50;
+    reState.minBagSizeForSwap = Math.max(1, Number(r.minBagSizeForSwap) || 7);
+    reState.autoScaleTileBag = r.autoScaleTileBag !== false;
+    reState.manualBagSize = Math.max(
+      RE_MIN_MANUAL_BAG,
+      Math.min(RE_MAX_MANUAL_BAG, Number(r.targetTileBagSize) || computeAndroidAutoScaledBag(w, h))
+    );
+    reState.customTileDistribution = Array.isArray(r.customTileDistribution) && r.customTileDistribution.length
+      ? r.customTileDistribution.map((s) => ({
+          symbol: String(s.symbol || ''),
+          count: Math.max(0, Math.min(999, Number(s.count) || 0)),
+          points: s.isBlank ? 0 : Math.max(0, Math.min(100, Number(s.points) || 0)),
+          isBlank: Boolean(s.isBlank)
+        }))
+      : null;
+    reState.activeRatioPreset = reState.customTileDistribution ? 'CUSTOM' : 'LANGUAGE_DEFAULT';
+    reState.tileStudioOpen = false;
+
+    reState.freePlayHonorRules = Boolean(r.freePlayHonorRules);
+    reState.challengePolicy = ['NONE', 'DOUBLE_CHALLENGE', 'FIVE_POINT_PENALTY'].includes(String(r.challengePolicy || '').toUpperCase())
+      ? String(r.challengePolicy).toUpperCase()
+      : 'NONE';
+    reState.overrideLock = Boolean(r.overrideLock);
+
     const titleEl = el('ruleset-editor-title');
     if (titleEl) {
-      titleEl.textContent = reState.editingId ? 'Edit Ruleset & Custom Board' : 'New Ruleset & Custom Board';
+      titleEl.textContent = reState.editingId ? 'Edit Ruleset' : 'New Ruleset';
     }
     const nameEl = el('re-name');
     if (nameEl) {
-      if (reState.editingId) nameEl.value = r.name || '';
-      else if (copyAsNew && r.name && r.id !== 'STANDARD') nameEl.value = `${r.name} (Custom)`;
-      else nameEl.value = '';
+      if (reState.editingId || preservePresetName) {
+        nameEl.value = r.name || '';
+        reState.nameManuallyEdited = Boolean(nameEl.value.trim());
+      } else if (copyAsNew && r.name && r.id !== 'STANDARD') {
+        nameEl.value = `${r.name} (Custom)`;
+        reState.nameManuallyEdited = true;
+      } else {
+        nameEl.value = '';
+        reState.nameManuallyEdited = false;
+      }
     }
 
     if (el('re-width')) el('re-width').value = String(w);
+    if (el('re-width-slider')) el('re-width-slider').value = String(w);
     if (el('re-height')) el('re-height').value = String(h);
+    if (el('re-height-slider')) el('re-height-slider').value = String(h);
     if (el('re-wrap-h')) el('re-wrap-h').checked = reState.wrapH;
     if (el('re-wrap-v')) el('re-wrap-v').checked = reState.wrapV;
     if (el('re-bonus-kind')) {
@@ -4422,26 +5120,19 @@
     if (el('re-palindrome-triple')) el('re-palindrome-triple').checked = Boolean(r.triplePalindromeWords);
     if (el('re-steal-blank')) el('re-steal-blank').checked = Boolean(r.allowStealBlank);
     if (el('re-mystery-bonuses')) el('re-mystery-bonuses').checked = Boolean(r.mysteryBonusSquares);
-    if (el('re-free-play')) el('re-free-play').checked = Boolean(r.freePlayHonorRules);
-    if (el('re-handicap-blank')) el('re-handicap-blank').value = String(Number(r.handicapBlankDeficit) || 0);
-
-    if (el('re-shifty-interval')) el('re-shifty-interval').value = String(Number(r.shiftyIntervalTurns) || 0);
-    if (el('re-shifty-lines')) el('re-shifty-lines').checked = r.shiftyLineShiftsEnabled !== false;
-    if (el('re-shifty-rings')) el('re-shifty-rings').checked = Boolean(r.shiftyRingRotationEnabled);
-    if (el('re-shifty-center-only')) el('re-shifty-center-only').checked = Boolean(r.shiftyRingCenterOnly);
-
-    if (el('re-rack-size')) el('re-rack-size').value = String(Number(r.rackSize) || 7);
-    if (el('re-full-rack-bonus')) el('re-full-rack-bonus').value = String(r.fullRackBonus != null ? Number(r.fullRackBonus) : 50);
-    if (el('re-min-swap')) el('re-min-swap').value = String(Number(r.minBagSizeForSwap) || 7);
-    const autoBag = r.autoScaleTileBag !== false;
-    if (el('re-auto-bag')) el('re-auto-bag').checked = autoBag;
-    if (el('re-manual-bag')) el('re-manual-bag').value = String(Number(r.targetTileBagSize) || 100);
+    if (el('re-handicap-blank-enabled')) el('re-handicap-blank-enabled').checked = reState.handicapBlankEnabled;
+    if (el('re-split-digraphs')) el('re-split-digraphs').checked = reState.splitDigraphsInMixedLanguage;
+    if (el('re-free-play')) el('re-free-play').checked = reState.freePlayHonorRules;
+    if (el('re-override-lock')) el('re-override-lock').checked = reState.overrideLock;
     if (el('re-added-words')) el('re-added-words').value = String(r.addedWords || '');
     if (el('re-banned-words')) el('re-banned-words').value = String(r.bannedWords || '');
 
     el('re-io-drawer')?.classList.add('hidden');
     setReError('');
+    renderRePresetsStrip();
+    renderReLanguagesGrid();
     refreshRulesetBoardPreview();
+    refreshReTileRatios();
   }
 
   function openRulesetEditor(sourceRuleset, { copyAsNew = false } = {}) {
@@ -4450,16 +5141,28 @@
   }
 
   function collectRulesetObjectFromEditor() {
-    const width = Math.max(5, Math.min(25, Number(el('re-width')?.value) || 15));
-    const height = Math.max(5, Math.min(25, Number(el('re-height')?.value) || 15));
+    const width = clampReDim(el('re-width')?.value ?? reState.width, 15);
+    const height = clampReDim(el('re-height')?.value ?? reState.height, 15);
     const allowReverseH = Boolean(el('re-rev-h')?.checked);
     const allowReverseV = Boolean(el('re-rev-v')?.checked);
     const hasRev = allowReverseH || allowReverseV;
-    const autoScaleTileBag = el('re-auto-bag')?.checked !== false;
-    const shiftyIntervalTurns = Math.max(0, Math.min(12, Number(el('re-shifty-interval')?.value) || 0));
-    const rawName = (el('re-name')?.value || '').trim();
+    const autoScaleTileBag = reState.autoScaleTileBag;
+    const shiftyIntervalTurns = reState.shiftyIntervalTurns > 0
+      ? Math.max(2, Math.min(12, reState.shiftyIntervalTurns))
+      : 0;
+    const rawName = (el('re-name')?.value || '').replace(/[\r\n]/g, ' ').trim();
     const name = rawName || reState.autoName || `${width}×${height} Custom`;
     const id = reState.editingId || `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const freePlayHonorRules = Boolean(el('re-free-play')?.checked);
+    const handicapBlankDeficit = reState.handicapBlankEnabled
+      ? (reState.handicapBlankDeficit > 0 ? reState.handicapBlankDeficit : 50)
+      : 0;
+    const chessTotalSeconds = reState.exactChessSeconds != null
+      ? reState.exactChessSeconds
+      : (Math.max(3, Math.min(60, reState.chessTotalMinutes)) * 60);
+    const activeTileDist = reState.customTileDistribution
+      ? reState.customTileDistribution.filter((s) => s.count > 0)
+      : null;
 
     return {
       id,
@@ -4471,25 +5174,41 @@
       wrapV: Boolean(el('re-wrap-v')?.checked),
       bonusKind: reState.bonusKind,
       geometricPattern: el('re-geo-pattern')?.value || 'RINGS',
-      seed: Number(el('re-seed')?.value) || 42,
+      seed: Number.isFinite(Number(el('re-seed')?.value)) ? Math.trunc(Number(el('re-seed')?.value)) : 42,
+      dlRatio: reState.density.dlRatio,
+      tlRatio: reState.density.tlRatio,
+      dwRatio: reState.density.dwRatio,
+      twRatio: reState.density.twRatio,
       customOverrides: reState.bonusKind === 'CUSTOM' ? serializeOverridesArray(reState.customOverrides) : [],
-      rackSize: Math.max(3, Math.min(12, Number(el('re-rack-size')?.value) || 7)),
-      fullRackBonus: Math.max(0, Math.min(1000, Number(el('re-full-rack-bonus')?.value) || 0)),
-      minBagSizeForSwap: Math.max(1, Math.min(50, Number(el('re-min-swap')?.value) || 7)),
+      language: reState.languageCodes[0] || 'en',
+      languageCodes: [...reState.languageCodes],
+      splitDigraphsInMixedLanguage: reState.splitDigraphsInMixedLanguage,
+      rackSize: Math.max(3, Math.min(12, Number(el('re-rack-size')?.value) || reState.rackSize || 7)),
+      fullRackBonus: Math.max(0, Number(reState.fullRackBonus) || 50),
+      minBagSizeForSwap: Math.max(1, Number(reState.minBagSizeForSwap) || 7),
       autoScaleTileBag,
-      targetTileBagSize: autoScaleTileBag ? null : Math.max(12, Math.min(2000, Number(el('re-manual-bag')?.value) || 100)),
+      targetTileBagSize: autoScaleTileBag
+        ? null
+        : Math.max(RE_MIN_MANUAL_BAG, Math.min(RE_MAX_MANUAL_BAG, Number(el('re-manual-bag')?.value) || reState.manualBagSize || 100)),
+      customTileDistribution: activeTileDist && activeTileDist.some((s) => !s.isBlank) ? activeTileDist : null,
+      clockMode: reState.clockMode,
+      perTurnSeconds: Math.max(15, Math.min(300, reState.perTurnSeconds)),
+      chessTotalSeconds,
+      overtimePolicy: reState.overtimePolicy,
       allowReverseH,
       allowReverseV,
       doubleBidirectionalWords: hasRev && Boolean(el('re-bidir-double')?.checked),
       triplePalindromeWords: hasRev && Boolean(el('re-palindrome-triple')?.checked),
       allowStealBlank: Boolean(el('re-steal-blank')?.checked),
       mysteryBonusSquares: Boolean(el('re-mystery-bonuses')?.checked),
-      freePlayHonorRules: Boolean(el('re-free-play')?.checked),
-      handicapBlankDeficit: Math.max(0, Math.min(500, Number(el('re-handicap-blank')?.value) || 0)),
+      freePlayHonorRules,
+      challengePolicy: freePlayHonorRules ? 'NONE' : reState.challengePolicy,
+      overrideLock: Boolean(el('re-override-lock')?.checked),
+      handicapBlankDeficit,
       shiftyIntervalTurns,
-      shiftyLineShiftsEnabled: shiftyIntervalTurns > 0 ? Boolean(el('re-shifty-lines')?.checked) : true,
-      shiftyRingRotationEnabled: shiftyIntervalTurns > 0 ? Boolean(el('re-shifty-rings')?.checked) : false,
-      shiftyRingCenterOnly: shiftyIntervalTurns > 0 ? Boolean(el('re-shifty-center-only')?.checked) : false,
+      shiftyLineShiftsEnabled: shiftyIntervalTurns > 0 ? (reState.shiftyLineShiftsEnabled || !reState.shiftyRingRotationEnabled) : true,
+      shiftyRingRotationEnabled: shiftyIntervalTurns > 0 ? reState.shiftyRingRotationEnabled : false,
+      shiftyRingCenterOnly: shiftyIntervalTurns > 0 ? (reState.shiftyRingRotationEnabled && reState.shiftyRingCenterOnly) : false,
       addedWords: (el('re-added-words')?.value || '').trim(),
       bannedWords: (el('re-banned-words')?.value || '').trim()
     };
@@ -4499,8 +5218,8 @@
     setReError('');
     const w = Number(el('re-width')?.value);
     const h = Number(el('re-height')?.value);
-    if (!Number.isFinite(w) || w < 5 || w > 25 || !Number.isFinite(h) || h < 5 || h > 25) {
-      setReError('Board width and height must be between 5 and 25.');
+    if (!Number.isFinite(w) || w < RE_MIN_DIM || w > RE_MAX_DIM || !Number.isFinite(h) || h < RE_MIN_DIM || h > RE_MAX_DIM) {
+      setReError(`Board width and height must be between ${RE_MIN_DIM} and ${RE_MAX_DIM}.`);
       return null;
     }
     const saved = collectRulesetObjectFromEditor();
@@ -4512,6 +5231,7 @@
     }
     saveCustomRulesets();
     lastMatchConfig.preset = saved.id;
+    if (saved.language) lastMatchConfig.language = saved.language;
     syncPresetSelectors();
     if (el('cfg-preset')) el('cfg-preset').value = saved.id;
     if (el('mp-host-preset')) el('mp-host-preset').value = saved.id;
@@ -4521,6 +5241,7 @@
     if (playImmediately) {
       startModeSession({
         ...lastMatchConfig,
+        language: saved.language || lastMatchConfig.language || 'en',
         gameMode: 'STANDARD',
         mode: 'SOLO_AI',
         playerCount: 2,
@@ -4536,6 +5257,65 @@
       reState.isPainting = false;
     });
 
+    // Large-board Canvas painting (>25x25 up to 100x100)
+    const canvas = el('re-board-canvas');
+    if (canvas) {
+      const coordFromEvent = (ev) => {
+        const rect = canvas.getBoundingClientRect?.();
+        if (!rect || !rect.width || !rect.height) return null;
+        const x = Math.floor(((ev.clientX - rect.left) / rect.width) * reState.width);
+        const y = Math.floor(((ev.clientY - rect.top) / rect.height) * reState.height);
+        return {
+          x: Math.max(0, Math.min(reState.width - 1, x)),
+          y: Math.max(0, Math.min(reState.height - 1, y))
+        };
+      };
+      canvas.addEventListener('pointerdown', (ev) => {
+        const c = coordFromEvent(ev);
+        if (!c) return;
+        reState.isPainting = true;
+        paintReSquare(c.x, c.y, true, false);
+      });
+      canvas.addEventListener('pointermove', (ev) => {
+        if (!reState.isPainting) return;
+        const c = coordFromEvent(ev);
+        if (c && (c.x !== reState.selectedCoord.x || c.y !== reState.selectedCoord.y)) {
+          paintReSquare(c.x, c.y, false, false);
+        }
+      });
+    }
+
+    // Width / Height steppers & sliders (4..100)
+    const setReWidth = (nextW) => {
+      reState.width = clampReDim(nextW, reState.width);
+      if (el('re-width')) el('re-width').value = String(reState.width);
+      if (el('re-width-slider')) el('re-width-slider').value = String(reState.width);
+      refreshRulesetBoardPreview();
+      refreshReTileRatios();
+    };
+    const setReHeight = (nextH) => {
+      reState.height = clampReDim(nextH, reState.height);
+      if (el('re-height')) el('re-height').value = String(reState.height);
+      if (el('re-height-slider')) el('re-height-slider').value = String(reState.height);
+      refreshRulesetBoardPreview();
+      refreshReTileRatios();
+    };
+    el('btn-re-width-dec')?.addEventListener('click', () => setReWidth(reState.width - 1));
+    el('btn-re-width-inc')?.addEventListener('click', () => setReWidth(reState.width + 1));
+    el('re-width')?.addEventListener('change', (ev) => setReWidth(ev.target.value));
+    el('re-width-slider')?.addEventListener('input', (ev) => setReWidth(ev.target.value));
+    el('btn-re-height-dec')?.addEventListener('click', () => setReHeight(reState.height - 1));
+    el('btn-re-height-inc')?.addEventListener('click', () => setReHeight(reState.height + 1));
+    el('re-height')?.addEventListener('change', (ev) => setReHeight(ev.target.value));
+    el('re-height-slider')?.addEventListener('input', (ev) => setReHeight(ev.target.value));
+
+    // Name input live update
+    el('re-name')?.addEventListener('input', () => {
+      reState.nameManuallyEdited = Boolean((el('re-name')?.value || '').trim());
+      syncReConditionalControls();
+    });
+
+    // Brushes & Symmetry
     document.querySelectorAll('#re-paint-toolbar [data-brush]').forEach((btn) => {
       btn.addEventListener('click', () => {
         reState.activeBrush = btn.dataset.brush || 'DOUBLE_WORD';
@@ -4567,12 +5347,27 @@
       refreshRulesetBoardPreview();
     });
 
-    ['re-geo-pattern', 're-seed', 're-width', 're-height', 're-wrap-h', 're-wrap-v'].forEach((id) => {
+    ['re-geo-pattern', 're-seed', 're-wrap-h', 're-wrap-v'].forEach((id) => {
       el(id)?.addEventListener('change', () => refreshRulesetBoardPreview());
     });
 
-    ['re-rev-h', 're-rev-v', 're-shifty-interval', 're-auto-bag'].forEach((id) => {
-      el(id)?.addEventListener('change', () => syncReConditionalControls());
+    // Random Density Sliders & Reset (exact Android BonusDensityConfig caps)
+    const bindDensitySlider = (sliderId, key) => {
+      const onSlide = (ev) => {
+        const pct = Number(ev.target.value) || 0;
+        reState.density = clampReDensity({ ...reState.density, [key]: pct / 100 });
+        refreshRulesetBoardPreview();
+      };
+      el(sliderId)?.addEventListener('input', onSlide);
+      el(sliderId)?.addEventListener('change', onSlide);
+    };
+    bindDensitySlider('re-density-dl', 'dlRatio');
+    bindDensitySlider('re-density-tl', 'tlRatio');
+    bindDensitySlider('re-density-dw', 'dwRatio');
+    bindDensitySlider('re-density-tw', 'twRatio');
+    el('btn-re-density-reset')?.addEventListener('click', () => {
+      reState.density = { ...RE_DEFAULT_DENSITY };
+      refreshRulesetBoardPreview();
     });
 
     el('btn-re-reroll-seed')?.addEventListener('click', () => {
@@ -4582,17 +5377,184 @@
       refreshRulesetBoardPreview();
     });
 
-    document.querySelectorAll('[data-re-size]').forEach((btn) => {
+    // Word directions & House rules
+    ['re-rev-h', 're-rev-v', 're-bidir-double', 're-palindrome-triple', 're-steal-blank', 're-mystery-bonuses'].forEach((id) => {
+      el(id)?.addEventListener('change', () => syncReConditionalControls());
+    });
+
+    el('re-handicap-blank-enabled')?.addEventListener('change', (ev) => {
+      reState.handicapBlankEnabled = Boolean(ev.target.checked);
+      if (reState.handicapBlankEnabled && reState.handicapBlankDeficit <= 0) {
+        reState.handicapBlankDeficit = 50;
+      }
+      syncReConditionalControls();
+    });
+
+    // Shifty Board toggle + interval chips + Shift Types (matches Android ShiftySettingsControls)
+    el('re-shifty-enabled')?.addEventListener('change', (ev) => {
+      reState.shiftyIntervalTurns = ev.target.checked ? (reState.shiftyLastInterval || 3) : 0;
+      syncReConditionalControls();
+    });
+    document.querySelectorAll('#re-shifty-intervals [data-shifty-interval]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const sz = Number(btn.dataset.reSize) || 15;
-        reState.width = sz;
-        reState.height = sz;
-        if (el('re-width')) el('re-width').value = String(sz);
-        if (el('re-height')) el('re-height').value = String(sz);
-        refreshRulesetBoardPreview();
+        const iv = Number(btn.dataset.shiftyInterval) || 3;
+        reState.shiftyIntervalTurns = iv;
+        reState.shiftyLastInterval = iv;
+        syncReConditionalControls();
+      });
+    });
+    el('re-shifty-lines')?.addEventListener('change', (ev) => {
+      const nextLines = Boolean(ev.target.checked);
+      reState.shiftyLineShiftsEnabled = nextLines;
+      if (!nextLines && !reState.shiftyRingRotationEnabled) {
+        reState.shiftyRingRotationEnabled = true;
+      }
+      syncReConditionalControls();
+    });
+    el('re-shifty-rings')?.addEventListener('change', (ev) => {
+      const nextRings = Boolean(ev.target.checked);
+      reState.shiftyRingRotationEnabled = nextRings;
+      if (!nextRings && !reState.shiftyLineShiftsEnabled) {
+        reState.shiftyLineShiftsEnabled = true;
+      }
+      syncReConditionalControls();
+    });
+    document.querySelectorAll('#re-shifty-ring-placement [data-ring-center]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        reState.shiftyRingCenterOnly = btn.dataset.ringCenter === 'true';
+        syncReConditionalControls();
       });
     });
 
+    // Split digraphs toggle
+    el('re-split-digraphs')?.addEventListener('change', (ev) => {
+      reState.splitDigraphsInMixedLanguage = Boolean(ev.target.checked);
+      refreshReTileRatios();
+    });
+
+    // Match Clock controls (exact Android ranges: 15..300 step 15, 3..60 min)
+    document.querySelectorAll('#re-clock-modes [data-clock-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        reState.clockMode = btn.dataset.clockMode || 'NONE';
+        syncReConditionalControls();
+      });
+    });
+    const onPerTurnChange = (ev) => {
+      const raw = Number(ev.target.value) || 60;
+      reState.perTurnSeconds = Math.max(15, Math.min(300, Math.round(raw / 15) * 15));
+      syncReConditionalControls();
+    };
+    el('re-per-turn-slider')?.addEventListener('input', onPerTurnChange);
+    el('re-per-turn-slider')?.addEventListener('change', onPerTurnChange);
+
+    const onChessMinChange = (ev) => {
+      const mins = Math.max(3, Math.min(60, Math.round(Number(ev.target.value) || 25)));
+      reState.chessTotalMinutes = mins;
+      reState.exactChessSeconds = null;
+      syncReConditionalControls();
+    };
+    el('re-chess-minutes-slider')?.addEventListener('input', onChessMinChange);
+    el('re-chess-minutes-slider')?.addEventListener('change', onChessMinChange);
+
+    document.querySelectorAll('#re-overtime-policies [data-overtime-policy]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        reState.overtimePolicy = btn.dataset.overtimePolicy || 'POINT_PENALTY_PER_MINUTE';
+        syncReConditionalControls();
+      });
+    });
+
+    // Tile Bag (auto-scale + manual 12..10,000) & Rack Size (3..12)
+    el('re-auto-bag')?.addEventListener('change', (ev) => {
+      reState.autoScaleTileBag = Boolean(ev.target.checked);
+      refreshReTileRatios();
+      syncReConditionalControls();
+    });
+    const setManualBag = (raw) => {
+      const v = Math.max(RE_MIN_MANUAL_BAG, Math.min(RE_MAX_MANUAL_BAG, Math.round(Number(raw) || 100)));
+      reState.manualBagSize = v;
+      reState.autoScaleTileBag = false;
+      refreshReTileRatios();
+      syncReConditionalControls();
+    };
+    el('re-manual-bag')?.addEventListener('change', (ev) => setManualBag(ev.target.value));
+    el('re-manual-bag-slider')?.addEventListener('input', (ev) => setManualBag(ev.target.value));
+
+    const setRackSize = (raw) => {
+      reState.rackSize = Math.max(3, Math.min(12, Math.round(Number(raw) || 7)));
+      syncReConditionalControls();
+    };
+    el('btn-re-rack-dec')?.addEventListener('click', () => setRackSize(reState.rackSize - 1));
+    el('btn-re-rack-inc')?.addEventListener('click', () => setRackSize(reState.rackSize + 1));
+    el('re-rack-size')?.addEventListener('change', (ev) => setRackSize(ev.target.value));
+    el('re-rack-slider')?.addEventListener('input', (ev) => setRackSize(ev.target.value));
+
+    // Tile Ratios Controls
+    el('re-custom-ratios-toggle')?.addEventListener('change', (ev) => {
+      if (ev.target.checked) {
+        if (!reState.customTileDistribution && reState.tileRatioInfo?.specs) {
+          reState.customTileDistribution = reState.tileRatioInfo.specs.map((s) => ({
+            symbol: s.symbol, count: s.count, points: s.points, isBlank: s.isBlank
+          }));
+          reState.activeRatioPreset = 'CUSTOM';
+        }
+      } else {
+        reState.customTileDistribution = null;
+        reState.activeRatioPreset = 'LANGUAGE_DEFAULT';
+      }
+      refreshReTileRatios();
+    });
+    document.querySelectorAll('#re-ratio-presets [data-ratio-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        refreshReTileRatios({ applyPreset: btn.dataset.ratioPreset });
+      });
+    });
+    document.querySelectorAll('#re-ratio-nudges [data-ratio-nudge]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [cat, deltaStr] = String(btn.dataset.ratioNudge || '').split(':');
+        refreshReTileRatios({ nudgeCategory: cat, nudgeDelta: Number(deltaStr) || 0 });
+      });
+    });
+    el('btn-re-ratio-use-exact')?.addEventListener('click', () => {
+      const total = reState.tileRatioInfo?.totalTiles;
+      if (total && total >= RE_MIN_MANUAL_BAG && total <= RE_MAX_MANUAL_BAG) {
+        setManualBag(total);
+      }
+    });
+    el('btn-re-toggle-tile-studio')?.addEventListener('click', () => {
+      if (!reState.customTileDistribution && reState.tileRatioInfo?.specs) {
+        reState.customTileDistribution = reState.tileRatioInfo.specs.map((s) => ({
+          symbol: s.symbol, count: s.count, points: s.points, isBlank: s.isBlank
+        }));
+        reState.activeRatioPreset = 'CUSTOM';
+      }
+      reState.tileStudioOpen = !reState.tileStudioOpen;
+      renderReTileRatiosUi();
+    });
+    el('re-tile-edit-points')?.addEventListener('change', (ev) => {
+      reState.tileEditPoints = Boolean(ev.target.checked);
+      renderReTileRatiosUi();
+    });
+    el('btn-re-tile-studio-reset')?.addEventListener('click', () => {
+      refreshReTileRatios({ applyPreset: 'LANGUAGE_DEFAULT' });
+    });
+
+    // Challenge Policy, Free-Play Honor Rules, Override Lock & Word Overrides
+    el('re-free-play')?.addEventListener('change', () => syncReConditionalControls());
+    el('re-override-lock')?.addEventListener('change', (ev) => {
+      reState.overrideLock = Boolean(ev.target.checked);
+      syncReConditionalControls();
+    });
+    document.querySelectorAll('#re-challenge-policy-group [data-challenge-policy]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        reState.challengePolicy = btn.dataset.challengePolicy || 'NONE';
+        syncReConditionalControls();
+      });
+    });
+    ['re-added-words', 're-banned-words'].forEach((id) => {
+      el(id)?.addEventListener('input', () => syncReConditionalControls());
+    });
+
+    // Undo / Redo / Pattern Transforms & Templates
     el('btn-re-undo')?.addEventListener('click', () => {
       if (!reState.undoStack.length) return;
       reState.redoStack.push({
@@ -4634,12 +5596,41 @@
     el('btn-re-rotate')?.addEventListener('click', () => applyReTransform('ROTATE_90'));
     el('btn-re-flip-h')?.addEventListener('click', () => applyReTransform('FLIP_H'));
     el('btn-re-flip-v')?.addEventListener('click', () => applyReTransform('FLIP_V'));
+    el('btn-re-border')?.addEventListener('click', () => applyReTransform('BORDER'));
+    el('btn-re-corners')?.addEventListener('click', () => applyReTransform('CORNERS'));
+    el('btn-re-diagonals')?.addEventListener('click', () => applyReTransform('DIAGONALS'));
     el('btn-re-clear-board')?.addEventListener('click', () => applyReTransform('CLEAR'));
 
     document.querySelectorAll('[data-board-template]').forEach((btn) => {
       btn.addEventListener('click', () => applyReBoardTemplate(btn.dataset.boardTemplate));
     });
 
+    // Direct Coordinate Inspector & Precision Setter
+    el('btn-re-coord-x-dec')?.addEventListener('click', () => {
+      reState.selectedCoord.x = Math.max(0, reState.selectedCoord.x - 1);
+      syncReCoordInspector();
+      if (reState.width * reState.height > 625) renderReLargeCanvas(reState.previewBonuses, reState.startZoneSet);
+    });
+    el('btn-re-coord-x-inc')?.addEventListener('click', () => {
+      reState.selectedCoord.x = Math.min(reState.width - 1, reState.selectedCoord.x + 1);
+      syncReCoordInspector();
+      if (reState.width * reState.height > 625) renderReLargeCanvas(reState.previewBonuses, reState.startZoneSet);
+    });
+    el('btn-re-coord-y-dec')?.addEventListener('click', () => {
+      reState.selectedCoord.y = Math.max(0, reState.selectedCoord.y - 1);
+      syncReCoordInspector();
+      if (reState.width * reState.height > 625) renderReLargeCanvas(reState.previewBonuses, reState.startZoneSet);
+    });
+    el('btn-re-coord-y-inc')?.addEventListener('click', () => {
+      reState.selectedCoord.y = Math.min(reState.height - 1, reState.selectedCoord.y + 1);
+      syncReCoordInspector();
+      if (reState.width * reState.height > 625) renderReLargeCanvas(reState.previewBonuses, reState.startZoneSet);
+    });
+    el('btn-re-coord-apply')?.addEventListener('click', () => {
+      paintReSquare(reState.selectedCoord.x, reState.selectedCoord.y, true, false);
+    });
+
+    // Pattern & Ruleset Import / Export
     el('btn-re-export-ascii')?.addEventListener('click', () => {
       if (wasm && typeof wasm.exportBoardPatternAscii === 'function') {
         const res = callJson(wasm.exportBoardPatternAscii, JSON.stringify(buildReLayoutPayload()));
@@ -4695,8 +5686,7 @@
         try {
           const parsed = JSON.parse(raw);
           if (!parsed || typeof parsed !== 'object') throw new Error('Expected a JSON object');
-          populateEditorFieldsFromRuleset({ ...parsed, isCustom: false }, { copyAsNew: true });
-          if (parsed.name && el('re-name')) el('re-name').value = String(parsed.name);
+          populateEditorFieldsFromRuleset({ ...parsed, isCustom: false }, { copyAsNew: true, preservePresetName: Boolean(parsed.name) });
           if (status) status.textContent = '✓ Imported ruleset JSON.';
         } catch (err) {
           if (status) status.textContent = `Import failed: ${err?.message || 'Invalid JSON'}`;

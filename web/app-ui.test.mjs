@@ -142,6 +142,20 @@ class FakeElement {
     return out;
   }
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  getContext(type) {
+    if (this.tagName !== 'CANVAS' || type !== '2d') return null;
+    if (!this._ctx2d) {
+      this._ctx2d = {
+        fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 1,
+        clearRect() {},
+        fillRect() {},
+        strokeRect() {}
+      };
+    }
+    return this._ctx2d;
+  }
 }
 
 function matchesSimpleSelector(node, sel) {
@@ -199,9 +213,15 @@ function buildDomFromIndexHtml(searchQuery = '') {
       attrs['data-ai-band'] ||
       attrs['data-launch-mode'] ||
       attrs['data-quick-launch'] ||
-      attrs['data-re-size'] ||
       attrs['data-brush'] ||
       attrs['data-board-template'] ||
+      attrs['data-shifty-interval'] ||
+      attrs['data-ring-center'] ||
+      attrs['data-clock-mode'] ||
+      attrs['data-overtime-policy'] ||
+      attrs['data-challenge-policy'] ||
+      attrs['data-ratio-preset'] ||
+      attrs['data-ratio-nudge'] ||
       attrs['data-close'] ||
       (attrs.class && (
         attrs.class.includes('modal-close') ||
@@ -225,7 +245,6 @@ function buildDomFromIndexHtml(searchQuery = '') {
   if (byId.has('re-bonus-kind')) byId.get('re-bonus-kind').value = 'SCALED_STANDARD';
   if (byId.has('re-geo-pattern')) byId.get('re-geo-pattern').value = 'RINGS';
   if (byId.has('re-symmetry')) byId.get('re-symmetry').value = 'FOUR_WAY';
-  if (byId.has('re-shifty-interval')) byId.get('re-shifty-interval').value = '0';
 
   const storage = new Map();
   const localStorage = {
@@ -1152,10 +1171,11 @@ test('Game Rules uses + New Rules, displays accurate board specs, and Ruleset & 
   assert.equal(byId.get('modal-ruleset-editor').classList.contains('hidden'), false);
   assert.equal(byId.get('re-board-grid').children.length, 225);
 
-  // Switch size to 9x9 via quick chip
-  const chip9 = document.querySelector('[data-re-size="9"]');
-  assert.ok(chip9);
-  chip9.click();
+  // Switch size to 9x9 via Android-matched width/height inputs
+  byId.get('re-width').value = '9';
+  byId.get('re-width').dispatchEvent({ type: 'change', target: byId.get('re-width') });
+  byId.get('re-height').value = '9';
+  byId.get('re-height').dispatchEvent({ type: 'change', target: byId.get('re-height') });
   assert.equal(byId.get('re-width').value, '9');
   assert.equal(byId.get('re-height').value, '9');
   assert.equal(byId.get('re-board-grid').children.length, 81);
@@ -1212,6 +1232,7 @@ test('Game Rules uses + New Rules, displays accurate board specs, and Ruleset & 
   byId.get('re-name').value = 'My Arena 7x7';
   byId.get('re-wrap-h').checked = true;
   byId.get('re-rack-size').value = '8';
+  byId.get('re-rack-size').dispatchEvent({ type: 'change', target: byId.get('re-rack-size') });
   byId.get('ruleset-editor-form').dispatchEvent({ type: 'submit', preventDefault() {} });
 
   assert.equal(byId.get('modal-ruleset-editor').classList.contains('hidden'), true);
@@ -1254,5 +1275,171 @@ test('Game Rules uses + New Rules, displays accurate board specs, and Ruleset & 
   sandbox.dispatchEvent({ type: 'keydown', key: 'Escape', target: document.body, preventDefault() {} });
   assert.equal(byId.get('modal-ruleset-editor').classList.contains('hidden'), true);
 });
+
+test('Ruleset Editor matches Android ranges, controls, presets, languages, clock, density, shifty, challenge, and tile ratios', async () => {
+  const { byId, document, localStorage } = await bootApp('');
+
+  // Open Ruleset Editor
+  byId.get('btn-home-new-rules').click();
+  assert.equal(byId.get('modal-ruleset-editor').classList.contains('hidden'), false);
+
+  // 1. Exact Android numeric range attributes (4..100 board, 12..10000 bag, 20..10000 bag slider, 3..12 rack, 15..300s clock, 3..60 min chess)
+  assert.equal(byId.get('re-width').getAttribute('min'), '4');
+  assert.equal(byId.get('re-width').getAttribute('max'), '100');
+  assert.equal(byId.get('re-width-slider').getAttribute('min'), '4');
+  assert.equal(byId.get('re-width-slider').getAttribute('max'), '100');
+  assert.equal(byId.get('re-height').getAttribute('min'), '4');
+  assert.equal(byId.get('re-height').getAttribute('max'), '100');
+  assert.equal(byId.get('re-manual-bag').getAttribute('min'), '12');
+  assert.equal(byId.get('re-manual-bag').getAttribute('max'), '10000');
+  assert.equal(byId.get('re-manual-bag-slider').getAttribute('min'), '20');
+  assert.equal(byId.get('re-manual-bag-slider').getAttribute('max'), '10000');
+  assert.equal(byId.get('re-rack-size').getAttribute('min'), '3');
+  assert.equal(byId.get('re-rack-size').getAttribute('max'), '12');
+  assert.equal(byId.get('re-per-turn-slider').getAttribute('min'), '15');
+  assert.equal(byId.get('re-per-turn-slider').getAttribute('max'), '300');
+  assert.equal(byId.get('re-per-turn-slider').getAttribute('step'), '15');
+  assert.equal(byId.get('re-chess-minutes-slider').getAttribute('min'), '3');
+  assert.equal(byId.get('re-chess-minutes-slider').getAttribute('max'), '60');
+
+  // Non-Android diverged controls must NOT exist
+  assert.equal(byId.has('re-full-rack-bonus'), false);
+  assert.equal(byId.has('re-min-swap'), false);
+  assert.equal(byId.has('re-handicap-blank'), false);
+  assert.equal(byId.has('re-shifty-interval'), false);
+  assert.equal(indexHtml.includes('data-re-size='), false);
+
+  // 2. 1-Tap Featured Presets strip loads presets (including 9x9 Quick Blitz and multi-language Bilingual)
+  assert.ok(byId.get('re-presets-strip').children.length >= 6);
+  const blitzChip = byId.get('re-presets-strip').children.find((b) => /Quick Blitz/i.test(b.textContent));
+  assert.ok(blitzChip, 'Featured presets strip must include Quick Blitz');
+  blitzChip.click();
+  assert.equal(byId.get('re-width').value, '9');
+  assert.equal(byId.get('re-height').value, '9');
+  assert.equal(byId.get('re-board-grid').children.length, 81);
+
+  // 3. Board dimensions support 4x4 min and >25x25 large canvas up to 100x100 + precision coordinate setter
+  byId.get('re-width').value = '4';
+  byId.get('re-width').dispatchEvent({ type: 'change', target: byId.get('re-width') });
+  byId.get('re-height').value = '4';
+  byId.get('re-height').dispatchEvent({ type: 'change', target: byId.get('re-height') });
+  assert.equal(byId.get('re-board-grid').children.length, 16);
+  assert.equal(byId.get('btn-re-width-dec').disabled, true);
+
+  byId.get('re-width').value = '40';
+  byId.get('re-width').dispatchEvent({ type: 'change', target: byId.get('re-width') });
+  byId.get('re-height').value = '40';
+  byId.get('re-height').dispatchEvent({ type: 'change', target: byId.get('re-height') });
+  assert.equal(byId.get('re-board-grid').classList.contains('hidden'), true);
+  assert.equal(byId.get('re-board-canvas').classList.contains('hidden'), false);
+  byId.get('btn-re-coord-x-inc').click();
+  byId.get('btn-re-coord-apply').click();
+  assert.equal(byId.get('re-bonus-kind').value, 'CUSTOM');
+
+  // Return to 15x15 for remaining feature tests
+  const stdChip = byId.get('re-presets-strip').children.find((b) => b.dataset.rePresetId === 'STANDARD');
+  assert.ok(stdChip);
+  stdChip.click();
+  assert.equal(byId.get('re-width').value, '15');
+
+  // 4. Multi-language chip selection reveals split-digraphs toggle when >1 language selected
+  assert.equal(byId.get('re-split-digraphs-row').classList.contains('hidden'), true);
+  const esChip = byId.get('re-languages-grid').children.find((b) => b.dataset.reLang === 'es');
+  assert.ok(esChip, 'Spanish chip should exist in Languages grid');
+  esChip.click();
+  assert.equal(byId.get('re-split-digraphs-row').classList.contains('hidden'), false);
+  byId.get('re-split-digraphs').checked = true;
+  byId.get('re-split-digraphs').dispatchEvent({ type: 'change', target: byId.get('re-split-digraphs') });
+
+  // 5. Match Clock modes & Android sliders (PER_TURN 15..300s, CHESS_CLOCK 3..60 min + overtime policy)
+  const perTurnBtn = document.querySelector('[data-clock-mode="PER_TURN"]');
+  perTurnBtn.click();
+  assert.equal(byId.get('re-clock-per-turn').classList.contains('hidden'), false);
+  assert.equal(byId.get('re-clock-chess').classList.contains('hidden'), true);
+  byId.get('re-per-turn-slider').value = '135';
+  byId.get('re-per-turn-slider').dispatchEvent({ type: 'input', target: byId.get('re-per-turn-slider') });
+  assert.match(byId.get('re-turn-seconds-label').textContent, /135s/);
+
+  const chessBtn = document.querySelector('[data-clock-mode="CHESS_CLOCK"]');
+  chessBtn.click();
+  assert.equal(byId.get('re-clock-chess').classList.contains('hidden'), false);
+  byId.get('re-chess-minutes-slider').value = '45';
+  byId.get('re-chess-minutes-slider').dispatchEvent({ type: 'input', target: byId.get('re-chess-minutes-slider') });
+  assert.match(byId.get('re-chess-minutes-label').textContent, /45 min/);
+  document.querySelector('[data-overtime-policy="FORFEIT_ON_EXPIRY"]').click();
+
+  // 6. Handicap Blank toggle (50 pts) + Shifty Board toggle, interval chips 2/3/4/5/6, lines/rings invariant & ring placement
+  byId.get('re-handicap-blank-enabled').checked = true;
+  byId.get('re-handicap-blank-enabled').dispatchEvent({ type: 'change', target: byId.get('re-handicap-blank-enabled') });
+  assert.match(byId.get('re-handicap-blank-label').textContent, /50\+ pts/);
+
+  assert.equal(byId.get('re-shifty-options').classList.contains('hidden'), true);
+  byId.get('re-shifty-enabled').checked = true;
+  byId.get('re-shifty-enabled').dispatchEvent({ type: 'change', target: byId.get('re-shifty-enabled') });
+  assert.equal(byId.get('re-shifty-options').classList.contains('hidden'), false);
+  document.querySelector('[data-shifty-interval="5"]').click();
+  // Turning off Line Shifts automatically turns ON Ring Rotations (Android invariant)
+  byId.get('re-shifty-lines').checked = false;
+  byId.get('re-shifty-lines').dispatchEvent({ type: 'change', target: byId.get('re-shifty-lines') });
+  assert.equal(byId.get('re-shifty-rings').checked, true);
+  assert.equal(byId.get('re-shifty-ring-placement').classList.contains('hidden'), false);
+  document.querySelector('[data-ring-center="true"]').click();
+
+  // 7. Random Bonus Density sliders & Reset Density
+  byId.get('re-bonus-kind').value = 'SYMMETRIC_RANDOM';
+  byId.get('re-bonus-kind').dispatchEvent({ type: 'change', target: byId.get('re-bonus-kind') });
+  assert.equal(byId.get('re-random-controls').classList.contains('hidden'), false);
+  byId.get('re-density-dl').value = '25';
+  byId.get('re-density-dl').dispatchEvent({ type: 'input', target: byId.get('re-density-dl') });
+  assert.match(byId.get('re-density-dl-label').textContent, /2L: 25%/);
+  byId.get('btn-re-density-reset').click();
+  assert.match(byId.get('re-density-dl-label').textContent, /2L: 11%/);
+
+  // 8. Tile Bag (up to 10,000), Rack Size (up to 12), and Tile Ratios preset + Individual Tile Studio
+  byId.get('re-auto-bag').checked = false;
+  byId.get('re-auto-bag').dispatchEvent({ type: 'change', target: byId.get('re-auto-bag') });
+  byId.get('re-manual-bag').value = '2500';
+  byId.get('re-manual-bag').dispatchEvent({ type: 'change', target: byId.get('re-manual-bag') });
+  byId.get('re-rack-size').value = '12';
+  byId.get('re-rack-size').dispatchEvent({ type: 'change', target: byId.get('re-rack-size') });
+  document.querySelector('[data-ratio-preset="VOWEL_BOOST"]').click();
+  assert.equal(byId.get('re-custom-ratios-toggle').checked, true);
+  byId.get('btn-re-toggle-tile-studio').click();
+  assert.equal(byId.get('re-tile-studio-drawer').classList.contains('hidden'), false);
+  assert.ok(byId.get('re-tile-studio-list').children.length > 20);
+
+  // 9. Challenge Policy (hidden when Free-Play Honor Rules ON) & Override Lock
+  document.querySelector('[data-challenge-policy="FIVE_POINT_PENALTY"]').click();
+  byId.get('re-override-lock').checked = true;
+  byId.get('re-override-lock').dispatchEvent({ type: 'change', target: byId.get('re-override-lock') });
+  byId.get('re-free-play').checked = true;
+  byId.get('re-free-play').dispatchEvent({ type: 'change', target: byId.get('re-free-play') });
+  assert.equal(byId.get('re-challenge-policy-group').classList.contains('hidden'), true);
+  byId.get('re-free-play').checked = false;
+  byId.get('re-free-play').dispatchEvent({ type: 'change', target: byId.get('re-free-play') });
+  assert.equal(byId.get('re-challenge-policy-group').classList.contains('hidden'), false);
+
+  // 10. Save & inspect serialized Android-parity custom ruleset
+  byId.get('re-name').value = 'Android Parity Pro';
+  byId.get('ruleset-editor-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  const saved = JSON.parse(localStorage.getItem('cw-custom-rulesets'))[0];
+  assert.equal(saved.name, 'Android Parity Pro');
+  assert.deepEqual(saved.languageCodes, ['en', 'es']);
+  assert.equal(saved.splitDigraphsInMixedLanguage, true);
+  assert.equal(saved.clockMode, 'CHESS_CLOCK');
+  assert.equal(saved.chessTotalSeconds, 45 * 60);
+  assert.equal(saved.overtimePolicy, 'FORFEIT_ON_EXPIRY');
+  assert.equal(saved.handicapBlankDeficit, 50);
+  assert.equal(saved.shiftyIntervalTurns, 5);
+  assert.equal(saved.shiftyLineShiftsEnabled, false);
+  assert.equal(saved.shiftyRingRotationEnabled, true);
+  assert.equal(saved.shiftyRingCenterOnly, true);
+  assert.equal(saved.targetTileBagSize, 2500);
+  assert.equal(saved.rackSize, 12);
+  assert.equal(saved.challengePolicy, 'FIVE_POINT_PENALTY');
+  assert.equal(saved.overrideLock, true);
+  assert.ok(Array.isArray(saved.customTileDistribution) && saved.customTileDistribution.length > 20);
+});
+
 
 

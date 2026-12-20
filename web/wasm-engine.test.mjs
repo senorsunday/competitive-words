@@ -1683,3 +1683,158 @@ test('Ruleset & Custom Board Studio: previewBonusLayout, ASCII import/export rou
   assert.equal(bannedLookup.valid, false, 'Custom bannedWords must be rejected by active match lexicon');
 });
 
+test('Wasm Ruleset Studio Android parity: 4..100 boards, 12..10000 bags, density caps, tile ratios, multi-language, clocks & policies', () => {
+  // 1. Built-in presets expose full Android fields (languageCodes, clock, challengePolicy, density ratios)
+  const initRes = j(api.init(2026));
+  assert.equal(initRes.ok, true);
+  j(api.loadLexicon('en', 'English (Open)', englishLexText));
+  const bilingual = initRes.presets.find((p) => Array.isArray(p.languageCodes) && p.languageCodes.length > 1);
+  assert.ok(bilingual, 'Expected a multi-language preset in init catalog');
+  assert.ok(bilingual.languageCodes.includes('en') && bilingual.languageCodes.includes('es'));
+  const stdPreset = initRes.presets.find((p) => p.id === 'STANDARD');
+  assert.ok(stdPreset);
+  assert.equal(typeof stdPreset.dlRatio, 'number');
+  assert.equal(typeof stdPreset.clockMode, 'string');
+  assert.equal(typeof stdPreset.challengePolicy, 'string');
+
+  // 2. 4x4 minimum and 100x100 maximum board previews + density cap enforcement (sum <= 0.90)
+  const prev4 = j(api.previewBonusLayout(JSON.stringify({ width: 4, height: 4, bonusKind: 'SCALED_CLASSIC' })));
+  assert.equal(prev4.ok, true);
+  assert.equal(prev4.width, 4);
+  assert.equal(prev4.height, 4);
+  assert.equal(prev4.startZone.length, 4, 'Even 4x4 board should have 2x2 start zone');
+  assert.ok(prev4.counts && typeof prev4.counts.dw === 'number');
+
+  const prev100 = j(
+    api.previewBonusLayout(
+      JSON.stringify({
+        width: 100,
+        height: 100,
+        bonusKind: 'SYMMETRIC_RANDOM',
+        seed: 99,
+        dlRatio: 0.40,
+        tlRatio: 0.30,
+        dwRatio: 0.30,
+        twRatio: 0.25
+      })
+    )
+  );
+  assert.equal(prev100.ok, true);
+  assert.equal(prev100.width, 100);
+  assert.equal(prev100.height, 100);
+  const dSum = prev100.density.dlRatio + prev100.density.tlRatio + prev100.density.dwRatio + prev100.density.twRatio;
+  assert.ok(dSum <= 0.901, `Density sum must be capped at 0.90, got ${dSum}`);
+
+  // parseBoardPattern accepts 4x4 and rejects 3x3
+  const ok4 = j(api.parseBoardPattern('. . . .\n. ◎ ◎ .\n. ◎ ◎ .\n. . . .'));
+  assert.equal(ok4.ok, true);
+  assert.equal(ok4.width, 4);
+  assert.equal(ok4.height, 4);
+  const bad3 = j(api.parseBoardPattern('. . .\n. ◎ .\n. . .'));
+  assert.equal(bad3.ok, false);
+
+  // 3. getTileDistribution: presets, category nudges, and scaling up to 10,000 tiles
+  const defDist = j(api.getTileDistribution(JSON.stringify({ languageCodes: ['en'], width: 15, height: 15, autoScaleTileBag: true })));
+  assert.equal(defDist.ok, true);
+  assert.equal(defDist.totalTiles, 102);
+  assert.equal(defDist.effectiveBagSize, 102);
+
+  const vowelBoost = j(
+    api.getTileDistribution(
+      JSON.stringify({
+        languageCodes: ['en'],
+        width: 15,
+        height: 15,
+        autoScaleTileBag: false,
+        targetTileBagSize: 5000,
+        applyPreset: 'VOWEL_BOOST'
+      })
+    )
+  );
+  assert.equal(vowelBoost.ok, true);
+  assert.ok(vowelBoost.vowelPercent > defDist.vowelPercent, 'VOWEL_BOOST should increase vowel share');
+  assert.equal(vowelBoost.effectiveBagSize, 5000);
+  const scaledTotal = vowelBoost.specs.reduce((acc, s) => acc + s.scaledCount, 0);
+  assert.equal(scaledTotal, 5000);
+
+  const extraBlanks = j(
+    api.getTileDistribution(
+      JSON.stringify({
+        languageCodes: ['en'],
+        applyPreset: 'EXTRA_BLANKS',
+        nudgeCategory: 'BLANKS',
+        nudgeDelta: 2
+      })
+    )
+  );
+  assert.equal(extraBlanks.ok, true);
+  assert.ok(extraBlanks.blankPercent > defDist.blankPercent, 'EXTRA_BLANKS + nudge should raise blank share');
+
+  // 4. Launch live 4x4 match & 30x30 large match with Android parity ruleset fields
+  const mini4Match = j(
+    api.startMode(
+      JSON.stringify({
+        gameMode: 'STANDARD',
+        mode: 'SOLO_AI',
+        playerCount: 2,
+        language: 'en',
+        seed: 44,
+        customRuleset: JSON.stringify({
+          id: 'custom-mini-4x4',
+          name: 'Tiny 4x4',
+          width: 4,
+          height: 4,
+          rackSize: 3,
+          autoScaleTileBag: false,
+          targetTileBagSize: 24,
+          clockMode: 'PER_TURN',
+          perTurnSeconds: 45,
+          challengePolicy: 'FIVE_POINT_PENALTY',
+          overrideLock: true,
+          handicapBlankDeficit: 50,
+          shiftyIntervalTurns: 4,
+          shiftyLineShiftsEnabled: false,
+          shiftyRingRotationEnabled: false // engine must force lines=true when both are false
+        })
+      })
+    )
+  );
+  assert.equal(mini4Match.ok, true, `4x4 match failed: ${mini4Match.error}`);
+  assert.equal(mini4Match.state.board.width, 4);
+  assert.equal(mini4Match.state.board.height, 4);
+  assert.equal(mini4Match.state.rack.length, 3);
+
+  const giant30Match = j(
+    api.startMode(
+      JSON.stringify({
+        gameMode: 'STANDARD',
+        mode: 'SOLO_AI',
+        playerCount: 2,
+        language: 'en',
+        seed: 303,
+        customRuleset: JSON.stringify({
+          id: 'custom-giant-30x30',
+          name: 'Giant 30x30',
+          width: 30,
+          height: 30,
+          rackSize: 12,
+          autoScaleTileBag: false,
+          targetTileBagSize: 1500,
+          customTileDistribution: vowelBoost.specs.map((s) => ({
+            symbol: s.symbol,
+            count: s.count,
+            points: s.points,
+            isBlank: s.isBlank
+          }))
+        })
+      })
+    )
+  );
+  assert.equal(giant30Match.ok, true, `30x30 match failed: ${giant30Match.error}`);
+  assert.equal(giant30Match.state.board.width, 30);
+  assert.equal(giant30Match.state.board.height, 30);
+  assert.equal(giant30Match.state.rack.length, 12);
+  assert.equal(giant30Match.state.remainingBagCount, 1500 - 24);
+});
+
+

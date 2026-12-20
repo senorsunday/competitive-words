@@ -25,6 +25,7 @@ private fun registerGlobalBridge(
     lookupWord: (String) -> String,
     lookupWordInLanguage: (String, String) -> String,
     previewBonusLayout: (String) -> String,
+    getTileDistribution: (String) -> String,
     parseBoardPattern: (String) -> String,
     exportBoardPatternAscii: (String) -> String
 ): Unit = js(
@@ -52,6 +53,7 @@ private fun registerGlobalBridge(
             lookupWord,
             lookupWordInLanguage,
             previewBonusLayout,
+            getTileDistribution,
             parseBoardPattern,
             exportBoardPatternAscii
         };
@@ -86,6 +88,7 @@ fun main() {
         lookupWord = WasmGameController::lookupWord,
         lookupWordInLanguage = WasmGameController::lookupWordInLanguage,
         previewBonusLayout = WasmGameController::previewBonusLayout,
+        getTileDistribution = WasmGameController::getTileDistribution,
         parseBoardPattern = WasmGameController::parseBoardPattern,
         exportBoardPatternAscii = WasmGameController::exportBoardPatternAscii
     )

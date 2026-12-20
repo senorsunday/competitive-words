@@ -1049,228 +1049,447 @@
     <div class="modal-card modal-card-xl">
       <div class="modal-head">
         <div class="modal-head-title-row">
-          <h2 id="ruleset-editor-title">New Ruleset &amp; Custom Board</h2>
-          <span id="re-mode-badge" class="pill pill-ruleset">Custom</span>
+          <h2 id="ruleset-editor-title">New Ruleset</h2>
+          <span id="re-mode-badge" class="pill pill-ruleset">Standard</span>
         </div>
         <button class="btn btn-icon modal-close" data-close="modal-ruleset-editor" type="button" aria-label="Close">✕</button>
       </div>
       <form id="ruleset-editor-form" class="modal-body ruleset-editor-body">
         <div class="re-layout">
-          <!-- Left Column: Interactive Board Studio & Live Preview -->
-          <div class="re-studio-pane">
-            <div class="re-studio-head">
-              <div>
-                <h3 class="re-section-title">Board Layout &amp; Custom Studio</h3>
-                <div id="re-board-meta" class="muted-label">15×15 • Flat • Auto bag: 100 tiles</div>
-              </div>
-              <button id="btn-re-customize-manual" type="button" class="btn btn-tonal btn-sm">Customize Manually</button>
-            </div>
-
-            <div class="form-grid re-compact-grid">
-              <label class="field">
-                <span>Bonus Layout</span>
-                <select id="re-bonus-kind">
-                  <option value="SCALED_STANDARD">Standard (Scaled)</option>
-                  <option value="REPEATING_GEOMETRIC">Repeating Geometric</option>
-                  <option value="SYMMETRIC_RANDOM">Symmetric Random</option>
-                  <option value="FULLY_RANDOM">Fully Random</option>
-                  <option value="CUSTOM">Custom Painted</option>
-                </select>
-              </label>
-              <label id="re-geo-pattern-field" class="field hidden">
-                <span>Geometric Pattern</span>
-                <select id="re-geo-pattern">
-                  <option value="RINGS">Concentric Rings</option>
-                  <option value="GRID">Regular Grid</option>
-                  <option value="DIAGONALS">Diagonal X</option>
-                  <option value="CHECKERBOARD">Checkerboard</option>
-                </select>
-              </label>
-              <label id="re-seed-field" class="field hidden">
-                <span>Random Seed</span>
-                <div class="re-inline-input">
-                  <input id="re-seed" type="number" value="42" min="1" max="999999999">
-                  <button id="btn-re-reroll-seed" type="button" class="btn btn-tonal btn-sm" title="Randomize Seed">🎲</button>
-                </div>
-              </label>
-            </div>
-
-            <!-- Interactive Brush Palette & Symmetry Controls -->
-            <div id="re-paint-toolbar" class="re-paint-toolbar">
-              <div class="re-brush-row" role="group" aria-label="Board paint brush">
-                <button type="button" class="re-brush-btn bonus-DOUBLE_LETTER" data-brush="DOUBLE_LETTER">2L</button>
-                <button type="button" class="re-brush-btn bonus-TRIPLE_LETTER" data-brush="TRIPLE_LETTER">3L</button>
-                <button type="button" class="re-brush-btn bonus-QUADRUPLE_LETTER" data-brush="QUADRUPLE_LETTER">4L</button>
-                <button type="button" class="re-brush-btn bonus-DOUBLE_WORD active" data-brush="DOUBLE_WORD">2W</button>
-                <button type="button" class="re-brush-btn bonus-TRIPLE_WORD" data-brush="TRIPLE_WORD">3W</button>
-                <button type="button" class="re-brush-btn bonus-BLOCKED" data-brush="BLOCKED">■ Wall</button>
-                <button type="button" class="re-brush-btn" data-brush="NONE">Erase</button>
-              </div>
-              <div class="re-tool-row">
-                <label class="re-symmetry-label">
-                  <span>Symmetry</span>
-                  <select id="re-symmetry">
-                    <option value="FOUR_WAY" selected>4-Way Mirror</option>
-                    <option value="EIGHT_WAY">8-Way Kaleidoscope</option>
-                    <option value="HORIZONTAL">Horizontal Mirror</option>
-                    <option value="VERTICAL">Vertical Mirror</option>
-                    <option value="ROTATIONAL_180">180° Rotational</option>
-                    <option value="NONE">Single Square</option>
-                  </select>
-                </label>
-                <div class="re-transform-btns">
-                  <button id="btn-re-undo" type="button" class="btn btn-ghost btn-sm" title="Undo" disabled>↶ Undo</button>
-                  <button id="btn-re-redo" type="button" class="btn btn-ghost btn-sm" title="Redo" disabled>↷ Redo</button>
-                  <button id="btn-re-rotate" type="button" class="btn btn-ghost btn-sm" title="Rotate 90°">↻ 90°</button>
-                  <button id="btn-re-flip-h" type="button" class="btn btn-ghost btn-sm" title="Flip Horizontal">⇄</button>
-                  <button id="btn-re-flip-v" type="button" class="btn btn-ghost btn-sm" title="Flip Vertical">⇅</button>
-                  <button id="btn-re-clear-board" type="button" class="btn btn-ghost btn-sm" title="Clear All Bonuses">Clear</button>
-                </div>
-              </div>
-              <div class="re-template-row">
-                <span class="muted-label">Templates:</span>
-                <button type="button" class="btn btn-ghost btn-sm" data-board-template="STANDARD">Standard</button>
-                <button type="button" class="btn btn-ghost btn-sm" data-board-template="ISLAND">Island Walls</button>
-                <button type="button" class="btn btn-ghost btn-sm" data-board-template="CROSS">Cross Arena</button>
-                <button type="button" class="btn btn-ghost btn-sm" data-board-template="EMPTY">Empty</button>
-              </div>
-            </div>
-
-            <!-- Interactive Live Board Grid -->
-            <div class="re-board-frame">
-              <div id="re-board-grid" class="re-board-grid" role="grid" aria-label="Custom board layout editor"></div>
-            </div>
-            <div class="muted-label re-paint-hint">Click or drag any square to paint bonuses or walls (Start Zone ◎ stays playable).</div>
-
-            <!-- Portable Board Pattern Import / Export (ASCII & JSON) -->
-            <div class="re-io-bar">
-              <button id="btn-re-export-ascii" type="button" class="btn btn-tonal btn-sm">Export Board ASCII</button>
-              <button id="btn-re-toggle-import" type="button" class="btn btn-tonal btn-sm">Import Board Pattern</button>
-              <button id="btn-re-export-json" type="button" class="btn btn-ghost btn-sm">Export Ruleset JSON</button>
-              <button id="btn-re-import-json" type="button" class="btn btn-ghost btn-sm">Import Ruleset JSON</button>
-            </div>
-            <div id="re-io-drawer" class="re-io-drawer hidden">
-              <div class="re-io-drawer-head">
-                <span id="re-io-label" class="muted-label">Board ASCII / Ruleset JSON</span>
-                <div class="re-io-drawer-actions">
-                  <button id="btn-re-io-apply" type="button" class="btn btn-primary btn-sm hidden">Apply Import</button>
-                  <button id="btn-re-io-copy" type="button" class="btn btn-tonal btn-sm">Copy</button>
-                  <button id="btn-re-io-close" type="button" class="btn btn-ghost btn-sm">Hide</button>
-                </div>
-              </div>
-              <textarea id="re-io-text" class="re-io-textarea" rows="6" spellcheck="false" placeholder="Paste an Android ASCII board grid (., 2L, 3L, 4L, 2W, 3W, X, ◎) or Ruleset JSON…"></textarea>
-              <div id="re-io-status" class="muted-label"></div>
-            </div>
-          </div>
-
-          <!-- Right Column: Ruleset Properties -->
+          <!-- Left Column: Quick Setup (matches Android QuickSetupSection) -->
           <div class="re-settings-pane">
+            <!-- Live Preview Summary Header -->
+            <div id="re-summary-card" class="re-summary-card">
+              <div class="re-summary-copy">
+                <div id="re-summary-name" class="re-summary-name">15×15 Flat Standard (EN)</div>
+                <div id="re-board-meta" class="muted-label">15×15 • Flat • Auto bag: 100 tiles</div>
+                <div id="re-summary-sub" class="re-summary-sub">English • No Clock</div>
+              </div>
+            </div>
+
+            <!-- 1-Tap Featured Presets Strip (matches Android RulesetPresets.allPresets) -->
+            <div class="re-group">
+              <h3 class="re-section-title">Featured Presets</h3>
+              <div id="re-presets-strip" class="re-presets-strip" role="group" aria-label="Featured presets"></div>
+            </div>
+
+            <!-- Ruleset Name -->
             <label class="field">
               <span>Ruleset Name</span>
-              <input id="re-name" type="text" maxlength="48" placeholder="Auto-generated from board settings">
+              <input id="re-name" type="text" maxlength="96" placeholder="Auto-generated from settings">
+              <span id="re-name-hint" class="muted-label re-field-hint">Auto-generated from settings (edit to customize)</span>
             </label>
 
+            <!-- Board Size (4–100) & Wrap -->
             <div class="re-group">
-              <h3 class="re-section-title">Board Dimensions &amp; Wrap</h3>
-              <div class="re-size-chips" role="group" aria-label="Quick board sizes">
-                <button type="button" class="btn btn-ghost btn-sm" data-re-size="7">7×7</button>
-                <button type="button" class="btn btn-ghost btn-sm" data-re-size="9">9×9</button>
-                <button type="button" class="btn btn-ghost btn-sm" data-re-size="11">11×11</button>
-                <button type="button" class="btn btn-ghost btn-sm" data-re-size="15">15×15</button>
-                <button type="button" class="btn btn-ghost btn-sm" data-re-size="19">19×19</button>
-                <button type="button" class="btn btn-ghost btn-sm" data-re-size="25">25×25</button>
+              <h3 id="re-size-heading" class="re-section-title">Board Size: 15×15 (Flat)</h3>
+              <div class="re-slider-control">
+                <div class="re-stepper-row">
+                  <button id="btn-re-width-dec" type="button" class="btn btn-tonal btn-sm re-step-btn" aria-label="Decrease width">−</button>
+                  <label class="re-stepper-label">
+                    <span>Width (4–100)</span>
+                    <input id="re-width" type="number" min="4" max="100" value="15" class="re-num-input">
+                  </label>
+                  <button id="btn-re-width-inc" type="button" class="btn btn-tonal btn-sm re-step-btn" aria-label="Increase width">+</button>
+                </div>
+                <input id="re-width-slider" type="range" min="4" max="100" value="15" class="re-range-slider" aria-label="Board width slider">
               </div>
-              <div class="form-grid re-compact-grid">
-                <label class="field">
-                  <span>Width (5–25)</span>
-                  <input id="re-width" type="number" min="5" max="25" value="15">
-                </label>
-                <label class="field">
-                  <span>Height (5–25)</span>
-                  <input id="re-height" type="number" min="5" max="25" value="15">
-                </label>
+
+              <div class="re-slider-control">
+                <div class="re-stepper-row">
+                  <button id="btn-re-height-dec" type="button" class="btn btn-tonal btn-sm re-step-btn" aria-label="Decrease height">−</button>
+                  <label class="re-stepper-label">
+                    <span>Height (4–100)</span>
+                    <input id="re-height" type="number" min="4" max="100" value="15" class="re-num-input">
+                  </label>
+                  <button id="btn-re-height-inc" type="button" class="btn btn-tonal btn-sm re-step-btn" aria-label="Increase height">+</button>
+                </div>
+                <input id="re-height-slider" type="range" min="4" max="100" value="15" class="re-range-slider" aria-label="Board height slider">
               </div>
+
               <div class="re-check-grid">
                 <label class="checkbox-row"><input id="re-wrap-h" type="checkbox"><span>Horizontal Wrap (Side Wrap)</span></label>
                 <label class="checkbox-row"><input id="re-wrap-v" type="checkbox"><span>Vertical Wrap (Full Torus with H)</span></label>
               </div>
             </div>
 
+            <!-- Word Reading Directions & House Rules -->
             <div class="re-group">
-              <h3 class="re-section-title">Word Directions &amp; Special Rules</h3>
+              <h3 class="re-section-title">Word Reading Directions</h3>
+              <div class="muted-label re-field-hint">Words always read Left-to-Right (→) and Top-to-Bottom (↓). Enable opposite directions below.</div>
               <div class="re-check-grid">
-                <label class="checkbox-row"><input id="re-rev-h" type="checkbox"><span>Reverse Horizontal (←)</span></label>
-                <label class="checkbox-row"><input id="re-rev-v" type="checkbox"><span>Reverse Vertical (↑)</span></label>
-                <label class="checkbox-row"><input id="re-bidir-double" type="checkbox"><span>Double Bidirectional Words (↔×2)</span></label>
-                <label class="checkbox-row"><input id="re-palindrome-triple" type="checkbox"><span>Triple Palindromes (×3)</span></label>
-                <label class="checkbox-row"><input id="re-steal-blank" type="checkbox"><span>Steal Blank Tile on Board</span></label>
-                <label class="checkbox-row"><input id="re-mystery-bonuses" type="checkbox"><span>Mystery Bonus Squares</span></label>
-                <label class="checkbox-row"><input id="re-free-play" type="checkbox"><span>Free-Play Honor Rules (Allow any word)</span></label>
+                <label class="checkbox-row"><input id="re-rev-h" type="checkbox"><span>Read Right-to-Left (←)</span></label>
+                <label class="checkbox-row"><input id="re-rev-v" type="checkbox"><span>Read Bottom-to-Top (↑)</span></label>
               </div>
-              <label class="field">
-                <span>Handicap Blank Deficit (0 = off)</span>
-                <input id="re-handicap-blank" type="number" min="0" max="500" step="10" value="0">
+
+              <div class="re-subcard">
+                <div class="re-subcard-title">House Rules</div>
+                <div id="re-bidir-hint" class="muted-label re-field-hint">Enable Read Right-to-Left or Read Bottom-to-Top to unlock opposite-direction bonuses.</div>
+                <div class="re-check-grid">
+                  <label class="checkbox-row"><input id="re-bidir-double" type="checkbox" disabled><span>Double Bidirectional Words (↔×2)</span></label>
+                  <label class="checkbox-row"><input id="re-palindrome-triple" type="checkbox" disabled><span>Triple Palindromes (×3)</span></label>
+                  <label class="checkbox-row"><input id="re-steal-blank" type="checkbox"><span>Steal Blank Tile on Board</span></label>
+                  <label class="checkbox-row"><input id="re-mystery-bonuses" type="checkbox"><span>Mystery Bonus Squares</span></label>
+                  <label class="checkbox-row"><input id="re-handicap-blank-enabled" type="checkbox"><span id="re-handicap-blank-label">Catch-Up Blank Handicap (50+ pts behind, No Elo)</span></label>
+                </div>
+
+                <!-- Shifty Board Toggle + Interval Chips + Shift Types (matches Android ShiftySettingsControls) -->
+                <div class="re-shifty-block">
+                  <label class="checkbox-row"><input id="re-shifty-enabled" type="checkbox"><span>Shifty Board (Periodic Row/Column or Ring Shifts)</span></label>
+                  <div id="re-shifty-options" class="re-shifty-options hidden">
+                    <div class="re-chip-row" id="re-shifty-intervals" role="group" aria-label="Shifty interval">
+                      <button type="button" class="re-chip" data-shifty-interval="2">Every 2 turns</button>
+                      <button type="button" class="re-chip active" data-shifty-interval="3">Every 3 turns</button>
+                      <button type="button" class="re-chip" data-shifty-interval="4">Every 4 turns</button>
+                      <button type="button" class="re-chip" data-shifty-interval="5">Every 5 turns</button>
+                      <button type="button" class="re-chip" data-shifty-interval="6">Every 6 turns</button>
+                    </div>
+                    <div class="re-subcard-label">Shift Types</div>
+                    <div class="re-check-grid">
+                      <label class="checkbox-row"><input id="re-shifty-lines" type="checkbox" checked><span>Row &amp; Column Shifts</span></label>
+                      <label class="checkbox-row"><input id="re-shifty-rings" type="checkbox"><span>90° Ring Rotations</span></label>
+                    </div>
+                    <div id="re-shifty-ring-placement" class="re-ring-placement hidden">
+                      <div class="re-subcard-label">Ring Placement</div>
+                      <div class="re-chip-row" role="group" aria-label="Ring placement">
+                        <button type="button" class="re-chip active" data-ring-center="false">Random Anywhere</button>
+                        <button type="button" class="re-chip" data-ring-center="true">Center Only</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Languages (All 16 Bundled Languages, Multi-select) -->
+            <div class="re-group">
+              <h3 class="re-section-title">Languages</h3>
+              <div id="re-languages-grid" class="re-chip-row" role="group" aria-label="Ruleset languages"></div>
+              <label id="re-split-digraphs-row" class="checkbox-row hidden">
+                <input id="re-split-digraphs" type="checkbox" checked>
+                <span>Split Digraphs in Mixed-Language Matches</span>
               </label>
             </div>
 
+            <!-- Match Clock (Exact Android Ranges: 15-300s step 15, 3-60 min) -->
             <div class="re-group">
-              <h3 class="re-section-title">Shifty Board Shifts</h3>
-              <label class="field">
-                <span>Shift Interval</span>
-                <select id="re-shifty-interval">
-                  <option value="0" selected>Off</option>
-                  <option value="2">Every 2 turns</option>
-                  <option value="3">Every 3 turns</option>
-                  <option value="4">Every 4 turns</option>
-                  <option value="5">Every 5 turns</option>
-                  <option value="6">Every 6 turns</option>
-                </select>
-              </label>
-              <div id="re-shifty-options" class="re-check-grid hidden">
-                <label class="checkbox-row"><input id="re-shifty-lines" type="checkbox" checked><span>Row &amp; Column Line Shifts</span></label>
-                <label class="checkbox-row"><input id="re-shifty-rings" type="checkbox"><span>Concentric Ring Rotation</span></label>
-                <label class="checkbox-row"><input id="re-shifty-center-only" type="checkbox"><span>Center Ring Only</span></label>
+              <h3 class="re-section-title">Match Clock</h3>
+              <div class="re-chip-row" id="re-clock-modes" role="group" aria-label="Match clock mode">
+                <button type="button" class="re-chip active" data-clock-mode="NONE">No Clock</button>
+                <button type="button" class="re-chip" data-clock-mode="PER_TURN">Per-Turn Timer</button>
+                <button type="button" class="re-chip" data-clock-mode="CHESS_CLOCK">Chess Clock</button>
+              </div>
+              <div id="re-clock-per-turn" class="re-slider-control hidden">
+                <div id="re-turn-seconds-label" class="re-subcard-label">Turn Time Limit: 60s</div>
+                <input id="re-per-turn-slider" type="range" min="15" max="300" step="15" value="60" class="re-range-slider" aria-label="Turn time limit in seconds">
+              </div>
+              <div id="re-clock-chess" class="re-slider-control hidden">
+                <div id="re-chess-minutes-label" class="re-subcard-label">Total Time per Player: 25 min</div>
+                <input id="re-chess-minutes-slider" type="range" min="3" max="60" step="1" value="25" class="re-range-slider" aria-label="Chess clock total minutes">
+                <div class="re-subcard-label">Overtime Policy</div>
+                <div class="re-chip-row" id="re-overtime-policies" role="group" aria-label="Overtime policy">
+                  <button type="button" class="re-chip active" data-overtime-policy="POINT_PENALTY_PER_MINUTE">Point Penalty (-10/min)</button>
+                  <button type="button" class="re-chip" data-overtime-policy="FORFEIT_ON_EXPIRY">Forfeit on Expiry</button>
+                </div>
               </div>
             </div>
+          </div>
 
-            <div class="re-group">
-              <h3 class="re-section-title">Rack, Tile Bag &amp; Word Overrides</h3>
-              <div class="form-grid re-compact-grid">
-                <label class="field">
-                  <span>Rack Size (3–12)</span>
-                  <input id="re-rack-size" type="number" min="3" max="12" value="7">
+          <!-- Right Column: Advanced Accordions (matches Android AdvancedAccordionsSection) -->
+          <div class="re-studio-pane">
+            <!-- 1. Bonus Layout & Interactive Pattern Studio -->
+            <details id="re-acc-bonus" class="re-accordion" open>
+              <summary class="re-accordion-head">
+                <span class="re-section-title">Bonus Layout &amp; Pattern Studio</span>
+                <span id="re-acc-bonus-summary" class="muted-label">Standard (Scaled)</span>
+              </summary>
+              <div class="re-accordion-body">
+                <div class="re-studio-head">
+                  <label class="field re-flex-field">
+                    <span>Bonus Layout</span>
+                    <select id="re-bonus-kind">
+                      <option value="SCALED_STANDARD">Standard (Scaled)</option>
+                      <option value="REPEATING_GEOMETRIC">Repeating Geometric</option>
+                      <option value="SYMMETRIC_RANDOM">Symmetric Random</option>
+                      <option value="FULLY_RANDOM">Fully Random</option>
+                      <option value="CUSTOM">Custom Painted</option>
+                    </select>
+                  </label>
+                  <button id="btn-re-customize-manual" type="button" class="btn btn-tonal btn-sm">Customize Manually</button>
+                </div>
+
+                <!-- Live Bonus Count Summary Pill -->
+                <div id="re-bonus-counts" class="re-stats-pill">3W: 8 • 2W: 17 • 3L: 12 • 2L: 24 • ■: 0</div>
+
+                <!-- Repeating Geometric Selector -->
+                <label id="re-geo-pattern-field" class="field hidden">
+                  <span>Geometric Pattern</span>
+                  <select id="re-geo-pattern">
+                    <option value="RINGS">Concentric Rings</option>
+                    <option value="GRID">Regular Grid</option>
+                    <option value="DIAGONALS">Diagonal X</option>
+                    <option value="CHECKERBOARD">Checkerboard</option>
+                  </select>
                 </label>
-                <label class="field">
-                  <span>Full-Rack Bonus</span>
-                  <input id="re-full-rack-bonus" type="number" min="0" max="500" step="5" value="50">
+
+                <!-- Random Layout Seed & Per-Type Density Sliders (matches Android RandomLayoutControls) -->
+                <div id="re-random-controls" class="re-subcard hidden">
+                  <label class="field">
+                    <span>Layout Seed</span>
+                    <div class="re-inline-input">
+                      <input id="re-seed" type="number" value="42">
+                      <button id="btn-re-reroll-seed" type="button" class="btn btn-tonal btn-sm" title="Reroll Seed">🎲 Reroll</button>
+                    </div>
+                  </label>
+                  <div class="re-studio-head">
+                    <span id="re-density-heading" class="re-subcard-label">Bonus Square Density (27% total)</span>
+                    <button id="btn-re-density-reset" type="button" class="btn btn-ghost btn-sm">Reset Density</button>
+                  </div>
+                  <div class="re-density-grid">
+                    <label class="re-density-row">
+                      <span id="re-density-dl-label" class="re-density-label"><span class="re-swatch bonus-DOUBLE_LETTER"></span> 2L: 11% (24)</span>
+                      <input id="re-density-dl" type="range" min="0" max="35" step="1" value="11" class="re-range-slider">
+                    </label>
+                    <label class="re-density-row">
+                      <span id="re-density-tl-label" class="re-density-label"><span class="re-swatch bonus-TRIPLE_LETTER"></span> 3L: 5% (12)</span>
+                      <input id="re-density-tl" type="range" min="0" max="25" step="1" value="5" class="re-range-slider">
+                    </label>
+                    <label class="re-density-row">
+                      <span id="re-density-dw-label" class="re-density-label"><span class="re-swatch bonus-DOUBLE_WORD"></span> 2W: 8% (17)</span>
+                      <input id="re-density-dw" type="range" min="0" max="25" step="1" value="8" class="re-range-slider">
+                    </label>
+                    <label class="re-density-row">
+                      <span id="re-density-tw-label" class="re-density-label"><span class="re-swatch bonus-TRIPLE_WORD"></span> 3W: 4% (8)</span>
+                      <input id="re-density-tw" type="range" min="0" max="20" step="1" value="4" class="re-range-slider">
+                    </label>
+                  </div>
+                </div>
+
+                <!-- Interactive Brush Palette, Symmetry & Pattern Tools -->
+                <div id="re-paint-toolbar" class="re-paint-toolbar">
+                  <div class="re-brush-row" role="group" aria-label="Board paint brush">
+                    <button type="button" class="re-brush-btn bonus-DOUBLE_LETTER" data-brush="DOUBLE_LETTER">2L</button>
+                    <button type="button" class="re-brush-btn bonus-TRIPLE_LETTER" data-brush="TRIPLE_LETTER">3L</button>
+                    <button type="button" class="re-brush-btn bonus-QUADRUPLE_LETTER" data-brush="QUADRUPLE_LETTER">4L</button>
+                    <button type="button" class="re-brush-btn bonus-DOUBLE_WORD active" data-brush="DOUBLE_WORD">2W</button>
+                    <button type="button" class="re-brush-btn bonus-TRIPLE_WORD" data-brush="TRIPLE_WORD">3W</button>
+                    <button type="button" class="re-brush-btn bonus-BLOCKED" data-brush="BLOCKED">■ Block</button>
+                    <button type="button" class="re-brush-btn" data-brush="NONE">Erase</button>
+                  </div>
+                  <div class="re-tool-row">
+                    <label class="re-symmetry-label">
+                      <span>Symmetry</span>
+                      <select id="re-symmetry">
+                        <option value="NONE">Single</option>
+                        <option value="HORIZONTAL">Mirror H</option>
+                        <option value="VERTICAL">Mirror V</option>
+                        <option value="FOUR_WAY" selected>4-Way</option>
+                        <option value="EIGHT_WAY">8-Way</option>
+                        <option value="ROTATIONAL_180">180° Rot</option>
+                      </select>
+                    </label>
+                    <div class="re-transform-btns">
+                      <button id="btn-re-undo" type="button" class="btn btn-ghost btn-sm" title="Undo" disabled>↶ Undo</button>
+                      <button id="btn-re-redo" type="button" class="btn btn-ghost btn-sm" title="Redo" disabled>↷ Redo</button>
+                      <button id="btn-re-rotate" type="button" class="btn btn-ghost btn-sm" title="Rotate 90°">↻ 90°</button>
+                      <button id="btn-re-flip-h" type="button" class="btn btn-ghost btn-sm" title="Flip Horizontal">⇄ Flip H</button>
+                      <button id="btn-re-flip-v" type="button" class="btn btn-ghost btn-sm" title="Flip Vertical">⇅ Flip V</button>
+                      <button id="btn-re-border" type="button" class="btn btn-ghost btn-sm" title="Paint Border with Brush">Border</button>
+                      <button id="btn-re-corners" type="button" class="btn btn-ghost btn-sm" title="Paint Corners with Brush">Corners</button>
+                      <button id="btn-re-diagonals" type="button" class="btn btn-ghost btn-sm" title="Paint Diagonals with Brush">Diagonals</button>
+                      <button id="btn-re-clear-board" type="button" class="btn btn-ghost btn-sm" title="Clear All Bonuses">Clear</button>
+                    </div>
+                  </div>
+                  <div class="re-template-row">
+                    <span class="muted-label">Seed From Template:</span>
+                    <button type="button" class="btn btn-ghost btn-sm" data-board-template="STANDARD">Standard</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-board-template="RINGS">Rings</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-board-template="GRID">Grid</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-board-template="DIAGONALS">Diagonals</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-board-template="CHECKERBOARD">Checkerboard</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-board-template="SYMMETRIC_RANDOM">Symmetric</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-board-template="EMPTY">Blank</button>
+                  </div>
+                </div>
+
+                <!-- Interactive Live Board Grid (<=25x25) & Canvas (>25x25 up to 100x100) -->
+                <div class="re-board-frame">
+                  <div id="re-board-grid" class="re-board-grid" role="grid" aria-label="Custom board layout editor"></div>
+                  <canvas id="re-board-canvas" class="re-board-canvas hidden" width="420" height="420" aria-label="Large custom board layout canvas"></canvas>
+                </div>
+                <div class="muted-label re-paint-hint">Tap or drag on the board to paint squares. Start Zone ◎ cannot be blocked.</div>
+
+                <!-- Direct Coordinate Inspector & Precision Setter (matches Android BonusLayoutStudio) -->
+                <div class="re-coord-setter">
+                  <span id="re-coord-label" class="re-subcard-label">Selected square: H8 (2W)</span>
+                  <div class="re-coord-controls">
+                    <div class="re-mini-stepper">
+                      <button id="btn-re-coord-x-dec" type="button" class="btn btn-tonal btn-sm" aria-label="Previous column">−</button>
+                      <span id="re-coord-col-text">Col H</span>
+                      <button id="btn-re-coord-x-inc" type="button" class="btn btn-tonal btn-sm" aria-label="Next column">+</button>
+                    </div>
+                    <div class="re-mini-stepper">
+                      <button id="btn-re-coord-y-dec" type="button" class="btn btn-tonal btn-sm" aria-label="Previous row">−</button>
+                      <span id="re-coord-row-text">Row 8</span>
+                      <button id="btn-re-coord-y-inc" type="button" class="btn btn-tonal btn-sm" aria-label="Next row">+</button>
+                    </div>
+                    <button id="btn-re-coord-apply" type="button" class="btn btn-primary btn-sm">Set</button>
+                  </div>
+                </div>
+
+                <!-- Portable Board Pattern & Ruleset Import / Export -->
+                <div class="re-io-bar">
+                  <button id="btn-re-export-ascii" type="button" class="btn btn-tonal btn-sm">Export Pattern</button>
+                  <button id="btn-re-toggle-import" type="button" class="btn btn-tonal btn-sm">Import Pattern</button>
+                  <button id="btn-re-export-json" type="button" class="btn btn-ghost btn-sm">Export Ruleset JSON</button>
+                  <button id="btn-re-import-json" type="button" class="btn btn-ghost btn-sm">Import Ruleset JSON</button>
+                </div>
+                <div id="re-io-drawer" class="re-io-drawer hidden">
+                  <div class="re-io-drawer-head">
+                    <span id="re-io-label" class="muted-label">Board ASCII / Ruleset JSON</span>
+                    <div class="re-io-drawer-actions">
+                      <button id="btn-re-io-apply" type="button" class="btn btn-primary btn-sm hidden">Apply Import</button>
+                      <button id="btn-re-io-copy" type="button" class="btn btn-tonal btn-sm">Copy</button>
+                      <button id="btn-re-io-close" type="button" class="btn btn-ghost btn-sm">Hide</button>
+                    </div>
+                  </div>
+                  <textarea id="re-io-text" class="re-io-textarea" rows="6" spellcheck="false" placeholder="Paste an Android ASCII board grid (., 2L, 3L, 4L, 2W, 3W, X, ◎) or Ruleset JSON…"></textarea>
+                  <div id="re-io-status" class="muted-label"></div>
+                </div>
+              </div>
+            </details>
+
+            <!-- 2. Tile Bag, Ratios & Rack Size (matches Android RulesetEditorScreen + TileRatioEditor) -->
+            <details id="re-acc-bag" class="re-accordion" open>
+              <summary class="re-accordion-head">
+                <span id="re-acc-bag-title" class="re-section-title">Rack: 7 • Full-Rack Bonus: +50</span>
+                <span id="re-acc-bag-summary" class="muted-label">Auto-scale tile bag (100)</span>
+              </summary>
+              <div class="re-accordion-body">
+                <label class="checkbox-row">
+                  <input id="re-auto-bag" type="checkbox" checked>
+                  <span id="re-auto-bag-label">Auto-scale tile bag (100 tiles)</span>
                 </label>
-                <label class="field">
-                  <span>Min Bag to Swap</span>
-                  <input id="re-min-swap" type="number" min="1" max="50" value="7">
+
+                <div id="re-manual-bag-controls" class="re-slider-control hidden">
+                  <div class="re-stepper-row">
+                    <label class="re-stepper-label">
+                      <span>Manual Tile Bag (12–10,000)</span>
+                      <input id="re-manual-bag" type="number" min="12" max="10000" value="100" class="re-num-input">
+                    </label>
+                  </div>
+                  <input id="re-manual-bag-slider" type="range" min="20" max="10000" step="1" value="100" class="re-range-slider" aria-label="Manual tile bag size slider">
+                </div>
+
+                <!-- Rack Size (3–12) -->
+                <div class="re-slider-control">
+                  <div class="re-stepper-row">
+                    <button id="btn-re-rack-dec" type="button" class="btn btn-tonal btn-sm re-step-btn" aria-label="Decrease rack size">−</button>
+                    <label class="re-stepper-label">
+                      <span>Rack Size (3–12)</span>
+                      <input id="re-rack-size" type="number" min="3" max="12" value="7" class="re-num-input">
+                    </label>
+                    <button id="btn-re-rack-inc" type="button" class="btn btn-tonal btn-sm re-step-btn" aria-label="Increase rack size">+</button>
+                  </div>
+                  <input id="re-rack-slider" type="range" min="3" max="12" step="1" value="7" class="re-range-slider" aria-label="Rack size slider">
+                </div>
+
+                <!-- Tile Ratios & Distribution (matches Android TileRatioControlsSection) -->
+                <div class="re-subcard">
+                  <label class="checkbox-row">
+                    <input id="re-custom-ratios-toggle" type="checkbox">
+                    <span>Customize tile ratios &amp; points</span>
+                  </label>
+                  <div class="re-ratio-bar" id="re-ratio-bar" aria-hidden="true">
+                    <div id="re-ratio-seg-vowels" class="re-ratio-seg vowels" style="width:42%"></div>
+                    <div id="re-ratio-seg-cons" class="re-ratio-seg consonants" style="width:56%"></div>
+                    <div id="re-ratio-seg-blanks" class="re-ratio-seg blanks" style="width:2%"></div>
+                  </div>
+                  <div id="re-ratio-summary" class="muted-label">Vowels 42% · Consonants 56% · Blanks 2%</div>
+                  <div class="re-studio-head">
+                    <span id="re-ratio-avg-pts" class="muted-label">Avg 1.9 pts/tile</span>
+                    <button id="btn-re-ratio-use-exact" type="button" class="btn btn-ghost btn-sm hidden">Use exact count</button>
+                  </div>
+                  <div class="re-chip-row" id="re-ratio-presets" role="group" aria-label="Tile ratio presets">
+                    <button type="button" class="re-chip active" data-ratio-preset="LANGUAGE_DEFAULT">Default</button>
+                    <button type="button" class="re-chip" data-ratio-preset="VOWEL_BOOST">Vowel Boost</button>
+                    <button type="button" class="re-chip" data-ratio-preset="HIGH_VALUE_CHAOS">High-Value Chaos</button>
+                    <button type="button" class="re-chip" data-ratio-preset="EXTRA_BLANKS">Extra Blanks</button>
+                    <button type="button" class="re-chip" data-ratio-preset="EQUAL_RATIOS">Equal Ratios</button>
+                    <button type="button" class="re-chip" data-ratio-preset="NO_RARE_TILES">No Rare Tiles</button>
+                  </div>
+                  <div id="re-ratio-nudges" class="re-chip-row hidden">
+                    <button type="button" class="btn btn-ghost btn-sm" data-ratio-nudge="VOWELS:1">+Vowels</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-ratio-nudge="VOWELS:-1">−Vowels</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-ratio-nudge="HIGH_VALUE:1">+High-Val</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-ratio-nudge="BLANKS:1">+Blanks</button>
+                  </div>
+                  <button id="btn-re-toggle-tile-studio" type="button" class="btn btn-tonal btn-sm">Edit Individual Tiles</button>
+                  <div id="re-tile-studio-drawer" class="re-tile-studio hidden">
+                    <div class="re-studio-head">
+                      <label class="checkbox-row">
+                        <input id="re-tile-edit-points" type="checkbox">
+                        <span>Edit Points</span>
+                      </label>
+                      <button id="btn-re-tile-studio-reset" type="button" class="btn btn-ghost btn-sm">Reset</button>
+                    </div>
+                    <div id="re-tile-studio-list" class="re-tile-studio-list"></div>
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <!-- 3. Challenge, Honor & Override Lock Rules -->
+            <details id="re-acc-rules" class="re-accordion">
+              <summary class="re-accordion-head">
+                <span class="re-section-title">Challenge, Honor &amp; Override Lock</span>
+                <span id="re-acc-rules-summary" class="muted-label">Strict Automatic</span>
+              </summary>
+              <div class="re-accordion-body">
+                <label class="checkbox-row">
+                  <input id="re-free-play" type="checkbox">
+                  <span>Free-Play Honor Rules (Allow any word without dictionary rejection)</span>
                 </label>
-                <label class="field">
-                  <span>Tile Bag Size</span>
-                  <input id="re-manual-bag" type="number" min="12" max="2000" value="100" disabled>
+                <div id="re-challenge-policy-group" class="re-subcard">
+                  <div class="re-subcard-label">Challenge Policy</div>
+                  <div class="re-chip-row" role="group" aria-label="Challenge policy">
+                    <button type="button" class="re-chip active" data-challenge-policy="NONE">Strict Automatic</button>
+                    <button type="button" class="re-chip" data-challenge-policy="DOUBLE_CHALLENGE">Double Challenge (Lose Turn)</button>
+                    <button type="button" class="re-chip" data-challenge-policy="FIVE_POINT_PENALTY">5-Point Penalty</button>
+                  </div>
+                </div>
+                <label class="checkbox-row">
+                  <input id="re-override-lock" type="checkbox">
+                  <span>Override Lock (Prevent in-match word overrides)</span>
                 </label>
               </div>
-              <label class="checkbox-row"><input id="re-auto-bag" type="checkbox" checked><span>Auto-scale tile bag to board size</span></label>
-              <label class="field">
-                <span>Added Words (comma-separated)</span>
-                <input id="re-added-words" type="text" placeholder="e.g. ZYX, QUZ">
-              </label>
-              <label class="field">
-                <span>Banned Words (comma-separated)</span>
-                <input id="re-banned-words" type="text" placeholder="e.g. QI, ZA">
-              </label>
-            </div>
+            </details>
+
+            <!-- 4. Word Overrides -->
+            <details id="re-acc-overrides" class="re-accordion">
+              <summary class="re-accordion-head">
+                <span class="re-section-title">Word Overrides</span>
+                <span id="re-acc-overrides-summary" class="muted-label">+0 / −0</span>
+              </summary>
+              <div class="re-accordion-body">
+                <label class="field">
+                  <span>Added Words (comma-separated)</span>
+                  <input id="re-added-words" type="text" placeholder="e.g. ZYX, QUZ">
+                </label>
+                <label class="field">
+                  <span>Banned Words (comma-separated)</span>
+                  <input id="re-banned-words" type="text" placeholder="e.g. QI, ZA">
+                </label>
+              </div>
+            </details>
           </div>
         </div>
 
         <div id="re-error" class="mp-error hidden" role="alert"></div>
         <div class="modal-actions">
           <button type="button" class="btn btn-ghost modal-close" data-close="modal-ruleset-editor">Cancel</button>
-          <button id="btn-re-save-play" type="button" class="btn btn-tonal">Save &amp; Play Now</button>
-          <button id="btn-re-save" type="submit" class="btn btn-primary">Save Ruleset</button>
+          <button id="btn-re-save" type="submit" class="btn btn-tonal">Save Preset</button>
+          <button id="btn-re-save-play" type="button" class="btn btn-primary">Save &amp; Play Now</button>
         </div>
       </form>
     </div>

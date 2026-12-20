@@ -2,19 +2,67 @@ package com.competitivewords.web
 
 import com.competitivewords.core.board.BonusLayoutGenerator
 import com.competitivewords.core.model.*
+import com.competitivewords.core.tiles.LanguageRegistry
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
  * Kotlin/Wasm bridge helper for the Android-matched Ruleset & Custom Board Studio:
- * - Previews any BonusLayoutSpec (Scaled Classic, Repeating Geometric, Symmetric Random,
- *   Fully Random, or Custom) using the shared `:core` BonusLayoutGenerator.
+ * - Previews any BonusLayoutSpec (Scaled Standard, Repeating Geometric, Symmetric Random,
+ *   Fully Random, or Custom) using the shared `:core` BonusLayoutGenerator across Android's
+ *   exact 4..100 board dimension range and BonusDensityConfig sliders.
+ * - Computes language-merged & custom tile distributions and ratio presets matching Android's
+ *   `TileRatioEditor` (`TileRatioPresets`).
  * - Parses and exports portable ASCII / JSON board patterns compatible with Android's BoardPatternCodec.
- * - Builds validated [Ruleset] instances from custom ruleset JSON so custom rulesets & boards
- *   run natively through [MatchEngine] in WebAssembly.
+ * - Builds validated [Ruleset] instances with full Android setting parity (multi-language,
+ *   MatchClockConfig, ChallengePolicy, overrideLock, customTileDistribution, 4..100 dimensions,
+ *   12..10,000 manual bag size, 3..12 rack size, Shifty Board, handicap blank, word overrides).
  */
 internal object WasmRulesetStudio {
 
-    private const val MIN_DIM = 5
-    private const val MAX_DIM = 25
+    const val MIN_DIM = 4
+    const val MAX_DIM = 100
+    const val MIN_MANUAL_BAG = 12
+    const val MAX_MANUAL_BAG = 10_000
+    const val MAX_TILE_COUNT = 999
+    const val MAX_TILE_POINTS = 100
+
+    private val VOWEL_CHARS = setOf(
+        'A', 'E', 'I', 'O', 'U',
+        'À', 'Á', 'Â', 'Ã', 'Ä', 'Å', 'Æ',
+        'È', 'É', 'Ê', 'Ë',
+        'Ì', 'Í', 'Î', 'Ï',
+        'Ò', 'Ó', 'Ô', 'Õ', 'Ö', 'Ø', 'Œ',
+        'Ù', 'Ú', 'Û', 'Ü',
+        'Ą', 'Ę',
+        // Greek vowels
+        'Α', 'Ε', 'Η', 'Ι', 'Ο', 'Υ', 'Ω',
+        // Cyrillic vowels (Russian & Ukrainian)
+        'А', 'Е', 'Ё', 'И', 'О', 'У', 'Ы', 'Э', 'Ю', 'Я', 'Є', 'І', 'Ї'
+    )
+
+    private fun isVowelSymbol(symbol: String): Boolean {
+        if (symbol.isEmpty()) return false
+        return symbol.uppercase().all { it in VOWEL_CHARS }
+    }
+
+    private fun isAlphabeticChar(ch: Char): Boolean {
+        val code = ch.code
+        return (code in 0x0041..0x005A) ||
+            (code in 0x0061..0x007A) ||
+            (code in 0x00C0..0x024F) ||
+            (code in 0x0370..0x03FF) ||
+            (code in 0x0400..0x04FF) ||
+            (code in 0x1E00..0x1EFF)
+    }
+
+    private fun isAlphabeticSymbol(symbol: String): Boolean {
+        if (symbol.isEmpty()) return false
+        return symbol.all { isAlphabeticChar(it) }
+    }
+
+    private fun isConsonantSymbol(symbol: String): Boolean =
+        isAlphabeticSymbol(symbol) && !isVowelSymbol(symbol)
 
     fun previewBonusLayout(configJson: String): String {
         val cfg = WasmJson.parseFlatObjectOrNull(configJson)
@@ -26,7 +74,8 @@ internal object WasmRulesetStudio {
         val seed = cfg["seed"]?.toLongOrNull() ?: 42L
         val wrapH = cfg["wrapH"]?.toBooleanStrictOrNull() ?: false
         val wrapV = cfg["wrapV"]?.toBooleanStrictOrNull() ?: false
-        val lang = cfg["language"]?.trim()?.lowercase()?.ifEmpty { "en" } ?: "en"
+        val langCodes = parseLanguageCodes(cfg["languageCodes"], cfg["language"] ?: "en")
+        val splitDigraphs = cfg["splitDigraphsInMixedLanguage"]?.toBooleanStrictOrNull() ?: true
         val density = parseDensity(cfg)
         val overrides = parseCustomOverrides(cfg["customOverrides"], width, height)
 
@@ -44,9 +93,35 @@ internal object WasmRulesetStudio {
             height = height,
             topology = BoardTopology(wrapHorizontal = wrapH, wrapVertical = wrapV),
             bonusKind = kind,
-            languageCodes = listOf(lang)
+            languageCodes = langCodes
         )
-        val autoBagSize = Ruleset.autoScaledBagSize(width, height)
+        val languageBase = LanguageRegistry.mergeLanguages(
+            languageCodes = langCodes,
+            splitDigraphs = splitDigraphs && langCodes.size > 1
+        )
+        val autoBagSize = if (width != 15 || height != 15) {
+            Ruleset.autoScaledBagSize(width, height)
+        } else {
+            languageBase.totalTiles
+        }
+
+        var tw = 0
+        var dw = 0
+        var tl = 0
+        var dl = 0
+        var ql = 0
+        var blocked = 0
+        for (b in bonuses.values) {
+            when (b) {
+                BonusSquareType.TRIPLE_WORD -> tw++
+                BonusSquareType.DOUBLE_WORD -> dw++
+                BonusSquareType.TRIPLE_LETTER -> tl++
+                BonusSquareType.DOUBLE_LETTER -> dl++
+                BonusSquareType.QUADRUPLE_LETTER -> ql++
+                BonusSquareType.BLOCKED -> blocked++
+                BonusSquareType.NONE -> Unit
+            }
+        }
 
         return WasmJson.obj {
             bool("ok", true)
@@ -55,6 +130,21 @@ internal object WasmRulesetStudio {
             str("bonusKind", kind.name)
             str("autoName", autoName)
             int("autoBagSize", autoBagSize)
+            int("languageBaseTotal", languageBase.totalTiles)
+            obj("counts") {
+                int("tw", tw)
+                int("dw", dw)
+                int("tl", tl)
+                int("dl", dl)
+                int("ql", ql)
+                int("blocked", blocked)
+            }
+            obj("density") {
+                double("dlRatio", density.doubleLetterRatio)
+                double("tlRatio", density.tripleLetterRatio)
+                double("dwRatio", density.doubleWordRatio)
+                double("twRatio", density.tripleWordRatio)
+            }
             arr("startZone") {
                 for (c in startZone.squares()) {
                     obj { int("x", c.x); int("y", c.y) }
@@ -68,6 +158,134 @@ internal object WasmRulesetStudio {
                         int("y", coord.y)
                         str("bonus", bonus.name)
                         str("code", bonus.code)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Computes language-merged base tile distribution, optional ratio preset application,
+     * category breakdown (vowels / consonants / blanks / other), and scaled bag counts
+     * matching Android's `TileRatioEditor.kt`.
+     */
+    fun getTileDistribution(configJson: String): String {
+        val cfg = WasmJson.parseFlatObjectOrNull(configJson)
+            ?: return errorJson("Invalid tile distribution config JSON")
+        val langCodes = parseLanguageCodes(cfg["languageCodes"], cfg["language"] ?: "en")
+        val splitDigraphs = cfg["splitDigraphsInMixedLanguage"]?.toBooleanStrictOrNull() ?: true
+        val width = (cfg["width"]?.toIntOrNull() ?: 15).coerceIn(MIN_DIM, MAX_DIM)
+        val height = (cfg["height"]?.toIntOrNull() ?: 15).coerceIn(MIN_DIM, MAX_DIM)
+        val autoScaleBag = cfg["autoScaleTileBag"]?.toBooleanStrictOrNull() ?: true
+        val manualBag = (cfg["targetTileBagSize"]?.toIntOrNull() ?: Ruleset.autoScaledBagSize(width, height))
+            .coerceIn(MIN_MANUAL_BAG, MAX_MANUAL_BAG)
+
+        val languageBase = LanguageRegistry.mergeLanguages(
+            languageCodes = langCodes,
+            splitDigraphs = splitDigraphs && langCodes.size > 1
+        )
+        val baseOrdered = orderBaseSpecs(languageBase)
+        val presetName = cfg["applyPreset"]?.trim()?.uppercase()
+        val parsedCustom = parseCustomTileSpecs(cfg["customTileDistribution"])
+
+        var specs: List<TileSpec> = when {
+            !presetName.isNullOrEmpty() -> applyTileRatioPreset(baseOrdered, presetName)
+            parsedCustom != null -> alignWithBase(parsedCustom, languageBase)
+            else -> baseOrdered
+        }
+
+        val nudgeCategory = cfg["nudgeCategory"]?.trim()?.uppercase()
+        val nudgeDelta = cfg["nudgeDelta"]?.toIntOrNull() ?: 0
+        if (!nudgeCategory.isNullOrEmpty() && nudgeDelta != 0) {
+            specs = adjustCategory(specs, nudgeCategory, nudgeDelta)
+        }
+
+        val totalTiles = specs.sumOf { it.count }
+        val effectiveBagSize = if (!autoScaleBag) {
+            manualBag
+        } else if (width != 15 || height != 15) {
+            Ruleset.autoScaledBagSize(width, height)
+        } else {
+            if (totalTiles > 0 && (parsedCustom != null || !presetName.isNullOrEmpty())) totalTiles else languageBase.totalTiles
+        }
+
+        val isScaled = totalTiles > 0 && totalTiles != effectiveBagSize
+        val scaledCounts = if (isScaled && effectiveBagSize >= MIN_MANUAL_BAG) {
+            val activeSpecs = specs.filter { it.count > 0 }
+            if (activeSpecs.any { !it.isBlank }) {
+                val scaled = LanguageRegistry.scaleRowCounts(TileDistribution(activeSpecs), effectiveBagSize)
+                val activeIndices = specs.indices.filter { specs[it].count > 0 }
+                activeIndices.zip(scaled).associate { (index, spec) -> index to spec.count }
+            } else {
+                emptyMap()
+            }
+        } else {
+            emptyMap()
+        }
+
+        var vowels = 0
+        var consonants = 0
+        var others = 0
+        var blanks = 0
+        var totalPoints = 0
+        var excluded = 0
+        for (spec in specs) {
+            if (spec.count <= 0) {
+                if (!spec.isBlank) excluded++
+                continue
+            }
+            totalPoints += spec.count * spec.points
+            when {
+                spec.isBlank -> blanks += spec.count
+                isVowelSymbol(spec.symbol) -> vowels += spec.count
+                isConsonantSymbol(spec.symbol) -> consonants += spec.count
+                else -> others += spec.count
+            }
+        }
+        val denom = vowels + consonants + others + blanks
+        val pcts = if (denom > 0) {
+            val counts = intArrayOf(vowels, consonants, blanks, others)
+            val arr = IntArray(4) { (counts[it] * 100) / denom }
+            var leftover = 100 - arr.sum()
+            for (i in counts.indices.sortedByDescending { (counts[it] * 100) % denom }) {
+                if (leftover <= 0) break
+                if (counts[i] > 0) {
+                    arr[i]++
+                    leftover--
+                }
+            }
+            arr
+        } else {
+            intArrayOf(0, 0, 0, 0)
+        }
+        val avgPts = if (denom > 0) totalPoints.toDouble() / denom.toDouble() else 0.0
+
+        return WasmJson.obj {
+            bool("ok", true)
+            int("totalTiles", totalTiles)
+            int("effectiveBagSize", effectiveBagSize)
+            bool("isScaled", isScaled)
+            bool("hasVowelConsonantSplit", vowels + consonants > 0)
+            int("vowelCount", vowels)
+            int("consonantCount", consonants)
+            int("blankCount", blanks)
+            int("otherCount", others)
+            int("vowelPercent", pcts[0])
+            int("consonantPercent", pcts[1])
+            int("blankPercent", pcts[2])
+            int("otherPercent", pcts[3])
+            double("averagePoints", avgPts)
+            int("excludedCount", excluded)
+            arr("specs") {
+                specs.forEachIndexed { idx, spec ->
+                    obj {
+                        str("symbol", spec.symbol)
+                        int("count", spec.count)
+                        int("points", spec.points)
+                        bool("isBlank", spec.isBlank)
+                        bool("isVowel", !spec.isBlank && isVowelSymbol(spec.symbol))
+                        bool("isConsonant", !spec.isBlank && isConsonantSymbol(spec.symbol))
+                        int("scaledCount", if (isScaled) (scaledCounts[idx] ?: 0) else spec.count)
                     }
                 }
             }
@@ -129,9 +347,9 @@ internal object WasmRulesetStudio {
             val obj = WasmJson.parseFlatObjectOrNull(trimmed)
                 ?: return errorJson("Invalid JSON board pattern.")
             val width = obj["width"]?.toIntOrNull()
-                ?: return errorJson("JSON board pattern must include width (5..25).")
+                ?: return errorJson("JSON board pattern must include width ($MIN_DIM..$MAX_DIM).")
             val height = obj["height"]?.toIntOrNull()
-                ?: return errorJson("JSON board pattern must include height (5..25).")
+                ?: return errorJson("JSON board pattern must include height ($MIN_DIM..$MAX_DIM).")
             if (width !in MIN_DIM..MAX_DIM || height !in MIN_DIM..MAX_DIM) {
                 return errorJson("Board dimensions must be between $MIN_DIM and $MAX_DIM (got ${width}x$height).")
             }
@@ -186,6 +404,11 @@ internal object WasmRulesetStudio {
         return serializeParsedPattern(parsedName, width, height, normalized)
     }
 
+    fun parseCustomLanguageCodes(rawJson: String, fallbackLang: String): List<String> {
+        val cfg = WasmJson.parseFlatObjectOrNull(rawJson) ?: return listOf(LanguageRegistry.get(fallbackLang).code)
+        return parseLanguageCodes(cfg["languageCodes"], cfg["language"] ?: fallbackLang)
+    }
+
     fun buildCustomRulesetFromJson(
         rawJson: String,
         installedRefs: List<LexiconRef>,
@@ -204,6 +427,9 @@ internal object WasmRulesetStudio {
         val density = parseDensity(cfg)
         val overrides = parseCustomOverrides(cfg["customOverrides"], width, height)
 
+        val langCodes = parseLanguageCodes(cfg["languageCodes"], cfg["language"] ?: fallbackLang)
+        val splitDigraphs = cfg["splitDigraphsInMixedLanguage"]?.toBooleanStrictOrNull() ?: true
+
         val allowReverseH = cfg["allowReverseH"]?.toBooleanStrictOrNull() ?: false
         val allowReverseV = cfg["allowReverseV"]?.toBooleanStrictOrNull() ?: false
         val hasOpp = allowReverseH || allowReverseV
@@ -211,17 +437,42 @@ internal object WasmRulesetStudio {
         val triplePal = hasOpp && (cfg["triplePalindromeWords"]?.toBooleanStrictOrNull() ?: false)
         val allowStealBlank = cfg["allowStealBlank"]?.toBooleanStrictOrNull() ?: false
         val mysteryBonuses = cfg["mysteryBonusSquares"]?.toBooleanStrictOrNull() ?: false
-        val handicapDeficit = (cfg["handicapBlankDeficit"]?.toIntOrNull() ?: 0).coerceIn(0, 500)
-        val shiftyInterval = (cfg["shiftyIntervalTurns"]?.toIntOrNull() ?: 0).coerceIn(0, 12)
-        val shiftyLines = cfg["shiftyLineShiftsEnabled"]?.toBooleanStrictOrNull() ?: true
+        val handicapDeficit = (cfg["handicapBlankDeficit"]?.toIntOrNull() ?: 0).coerceAtLeast(0)
+        val rawShiftyInterval = cfg["shiftyIntervalTurns"]?.toIntOrNull() ?: 0
+        val shiftyInterval = if (rawShiftyInterval <= 0) 0 else rawShiftyInterval.coerceIn(2, 12)
+        val rawShiftyLines = cfg["shiftyLineShiftsEnabled"]?.toBooleanStrictOrNull() ?: true
         val shiftyRing = cfg["shiftyRingRotationEnabled"]?.toBooleanStrictOrNull() ?: false
-        val shiftyRingCenterOnly = cfg["shiftyRingCenterOnly"]?.toBooleanStrictOrNull() ?: false
+        val shiftyLines = rawShiftyLines || !shiftyRing
+        val shiftyRingCenterOnly = shiftyRing && (cfg["shiftyRingCenterOnly"]?.toBooleanStrictOrNull() ?: false)
+
         val rackSize = (cfg["rackSize"]?.toIntOrNull() ?: 7).coerceIn(3, 12)
-        val fullRackBonus = (cfg["fullRackBonus"]?.toIntOrNull() ?: 50).coerceIn(0, 1000)
-        val minSwap = (cfg["minBagSizeForSwap"]?.toIntOrNull() ?: 7).coerceIn(1, 50)
+        val fullRackBonus = (cfg["fullRackBonus"]?.toIntOrNull() ?: 50).coerceAtLeast(0)
+        val minSwap = (cfg["minBagSizeForSwap"]?.toIntOrNull() ?: 7).coerceAtLeast(1)
         val autoScaleBag = cfg["autoScaleTileBag"]?.toBooleanStrictOrNull() ?: true
-        val targetBag = if (autoScaleBag) null else (cfg["targetTileBagSize"]?.toIntOrNull() ?: Ruleset.autoScaledBagSize(width, height)).coerceIn(12, 2000)
+        val targetBag = if (autoScaleBag) {
+            null
+        } else {
+            (cfg["targetTileBagSize"]?.toIntOrNull() ?: Ruleset.autoScaledBagSize(width, height))
+                .coerceIn(MIN_MANUAL_BAG, MAX_MANUAL_BAG)
+        }
+        val customTileDist = parseCustomTileSpecs(cfg["customTileDistribution"])?.let { specs ->
+            val active = specs.filter { it.count > 0 }.map { spec ->
+                if (spec.isBlank) TileSpec("", spec.count.coerceIn(1, MAX_TILE_COUNT), 0, isBlank = true)
+                else TileSpec(spec.symbol, spec.count.coerceIn(1, MAX_TILE_COUNT), spec.points.coerceIn(0, MAX_TILE_POINTS), isBlank = false)
+            }
+            if (active.any { !it.isBlank }) TileDistribution(active) else null
+        }
+
+        val clockMode = parseClockMode(cfg["clockMode"])
+        val perTurnSeconds = (cfg["perTurnSeconds"]?.toIntOrNull() ?: 60).coerceIn(15, 300)
+        val chessTotalSeconds = cfg["chessTotalSeconds"]?.toIntOrNull()?.coerceIn(60, 86_400)
+            ?: ((cfg["chessTotalMinutes"]?.toIntOrNull() ?: 25).coerceIn(3, 60) * 60)
+        val overtimePolicy = parseOvertimePolicy(cfg["overtimePolicy"])
+        val overtimePenaltyPerMinute = (cfg["overtimePenaltyPerMinute"]?.toIntOrNull() ?: 10).coerceAtLeast(1)
+
         val freePlayHonor = cfg["freePlayHonorRules"]?.toBooleanStrictOrNull() ?: false
+        val challengePolicy = if (freePlayHonor) ChallengePolicy.NONE else parseChallengePolicy(cfg["challengePolicy"])
+        val overrideLock = cfg["overrideLock"]?.toBooleanStrictOrNull() ?: false
 
         val addedWords = parseWordList(cfg["addedWords"])
         val bannedWords = parseWordList(cfg["bannedWords"])
@@ -237,11 +488,11 @@ internal object WasmRulesetStudio {
             height = height,
             topology = BoardTopology(wrapHorizontal = wrapH, wrapVertical = wrapV),
             bonusKind = kind,
-            languageCodes = listOf(fallbackLang)
+            languageCodes = langCodes
         )
         val name = Ruleset.sanitizeName(cfg["name"].orEmpty()).ifBlank { autoName }
         val id = cfg["id"]?.trim()?.take(64).orEmpty().ifEmpty { "custom-wasm" }
-        val matchingRefs = installedRefs.filter { it.languageCode == fallbackLang }.ifEmpty { installedRefs.take(1) }
+        val matchingRefs = installedRefs.filter { it.languageCode in langCodes }.ifEmpty { installedRefs.take(1) }
 
         return Ruleset(
             id = id,
@@ -256,17 +507,26 @@ internal object WasmRulesetStudio {
                 seed = seed,
                 customOverrides = overrides
             ),
-            languageCodes = listOf(fallbackLang),
+            languageCodes = langCodes,
             lexiconRefs = matchingRefs,
+            splitDigraphsInMixedLanguage = splitDigraphs,
             autoScaleTileBag = autoScaleBag,
             targetTileBagSize = targetBag,
+            customTileDistribution = customTileDist,
             rackSize = rackSize,
             fullRackBonus = fullRackBonus,
             minBagSizeForSwap = minSwap,
-            matchClock = MatchClockConfig(mode = MatchClockMode.NONE),
+            matchClock = MatchClockConfig(
+                mode = clockMode,
+                perTurnSeconds = perTurnSeconds,
+                chessTotalSeconds = chessTotalSeconds,
+                overtimePolicy = overtimePolicy,
+                overtimePenaltyPerMinute = overtimePenaltyPerMinute
+            ),
             wordOverrides = wordOverrides,
+            overrideLock = overrideLock,
             freePlayHonorRules = freePlayHonor,
-            challengePolicy = ChallengePolicy.NONE,
+            challengePolicy = challengePolicy,
             allowReverseHorizontal = allowReverseH,
             allowReverseVertical = allowReverseV,
             doubleBidirectionalWords = doubleBidir,
@@ -281,6 +541,15 @@ internal object WasmRulesetStudio {
         )
     }
 
+    private fun parseLanguageCodes(rawCodes: String?, fallbackLang: String): List<String> {
+        val parsed = when {
+            rawCodes.isNullOrBlank() -> emptyList()
+            rawCodes.trim().startsWith("[") -> WasmJson.parseStringArray(rawCodes)
+            else -> rawCodes.split(Regex("[,\\s]+")).filter { it.isNotBlank() }
+        }.map { LanguageRegistry.get(it).code }.distinct()
+        return parsed.ifEmpty { listOf(LanguageRegistry.get(fallbackLang).code) }
+    }
+
     private fun parseBonusKind(raw: String?): BonusLayoutKind {
         val norm = raw?.trim()?.uppercase()
         if (norm == "SCALED_STANDARD" || norm == "STANDARD") return BonusLayoutKind.SCALED_CLASSIC
@@ -290,18 +559,142 @@ internal object WasmRulesetStudio {
     private fun parseGeometricPattern(raw: String?): GeometricPattern =
         GeometricPattern.entries.firstOrNull { it.name == raw?.trim()?.uppercase() } ?: GeometricPattern.RINGS
 
+    private fun parseClockMode(raw: String?): MatchClockMode =
+        MatchClockMode.entries.firstOrNull { it.name == raw?.trim()?.uppercase() } ?: MatchClockMode.NONE
+
+    private fun parseOvertimePolicy(raw: String?): ChessOvertimePolicy =
+        ChessOvertimePolicy.entries.firstOrNull { it.name == raw?.trim()?.uppercase() }
+            ?: ChessOvertimePolicy.POINT_PENALTY_PER_MINUTE
+
+    private fun parseChallengePolicy(raw: String?): ChallengePolicy =
+        ChallengePolicy.entries.firstOrNull { it.name == raw?.trim()?.uppercase() } ?: ChallengePolicy.NONE
+
     private fun parseDensity(cfg: Map<String, String>): BonusDensityConfig {
-        val dl = (cfg["dlRatio"]?.toDoubleOrNull() ?: 0.107).coerceIn(0.0, 0.5)
-        val tl = (cfg["tlRatio"]?.toDoubleOrNull() ?: 0.053).coerceIn(0.0, 0.5)
-        val dw = (cfg["dwRatio"]?.toDoubleOrNull() ?: 0.076).coerceIn(0.0, 0.5)
-        val tw = (cfg["twRatio"]?.toDoubleOrNull() ?: 0.036).coerceIn(0.0, 0.5)
+        val dl = (cfg["dlRatio"]?.toDoubleOrNull() ?: 0.107).coerceIn(0.0, 0.40)
+        val tl = (cfg["tlRatio"]?.toDoubleOrNull() ?: 0.053).coerceIn(0.0, 0.30)
+        val dw = (cfg["dwRatio"]?.toDoubleOrNull() ?: 0.076).coerceIn(0.0, 0.30)
+        val tw = (cfg["twRatio"]?.toDoubleOrNull() ?: 0.036).coerceIn(0.0, 0.25)
         val sum = dl + tl + dw + tw
-        return if (sum <= 1.0) {
+        return if (sum <= 0.90) {
             BonusDensityConfig(dl, tl, dw, tw)
         } else {
-            val scale = 0.95 / sum
+            val scale = 0.90 / sum
             BonusDensityConfig(dl * scale, tl * scale, dw * scale, tw * scale)
         }
+    }
+
+    private fun parseCustomTileSpecs(raw: String?): List<TileSpec>? {
+        if (raw.isNullOrBlank()) return null
+        val arr = WasmJson.parseObjectArrayOrNull(raw) ?: return null
+        if (arr.isEmpty()) return null
+        val out = ArrayList<TileSpec>(arr.size)
+        for (item in arr) {
+            val isBlank = item["isBlank"]?.toBooleanStrictOrNull() ?: false
+            val symbol = if (isBlank) "" else (item["symbol"]?.trim().orEmpty())
+            if (!isBlank && symbol.isEmpty()) continue
+            val count = (item["count"]?.toIntOrNull() ?: 0).coerceIn(0, MAX_TILE_COUNT)
+            val points = if (isBlank) 0 else (item["points"]?.toIntOrNull() ?: 1).coerceIn(0, MAX_TILE_POINTS)
+            out.add(TileSpec(symbol = symbol, count = count, points = points, isBlank = isBlank))
+        }
+        return out.takeIf { it.isNotEmpty() }
+    }
+
+    private fun orderBaseSpecs(languageBase: TileDistribution): List<TileSpec> {
+        val blanks = languageBase.specs.filter { it.isBlank }
+        val letters = languageBase.specs.filter { !it.isBlank }
+        val blankSpec = if (blanks.isNotEmpty()) {
+            TileSpec("", blanks.sumOf { it.count }, 0, isBlank = true)
+        } else {
+            TileSpec("", 0, 0, isBlank = true)
+        }
+        return listOf(blankSpec) + letters
+    }
+
+    private fun alignWithBase(customSpecs: List<TileSpec>, languageBase: TileDistribution): List<TileSpec> {
+        val customBlanks = customSpecs.filter { it.isBlank }
+        val customLetters = LinkedHashMap<Pair<String, Int>, TileSpec>()
+        for (spec in customSpecs) {
+            if (spec.isBlank) continue
+            val key = spec.symbol to spec.points
+            val prev = customLetters[key]
+            customLetters[key] = prev?.copy(count = (prev.count + spec.count).coerceAtMost(MAX_TILE_COUNT)) ?: spec
+        }
+        val customBySymbol = customLetters.values.groupBy { it.symbol }
+        val baseBlank = languageBase.specs.firstOrNull { it.isBlank }
+        val seen = HashSet<String>()
+        val result = ArrayList<TileSpec>(languageBase.specs.size + 4)
+
+        val blankCount = if (customBlanks.isNotEmpty()) {
+            customBlanks.sumOf { it.count }.coerceIn(0, MAX_TILE_COUNT)
+        } else {
+            baseBlank?.count ?: 0
+        }
+        result.add(TileSpec("", blankCount, 0, isBlank = true))
+
+        for (spec in languageBase.specs) {
+            if (spec.isBlank || !seen.add(spec.symbol)) continue
+            val overrides = customBySymbol[spec.symbol]
+            if (overrides.isNullOrEmpty()) result.add(spec.copy(count = 0)) else result.addAll(overrides)
+        }
+        for ((symbol, rows) in customBySymbol) {
+            if (seen.add(symbol)) result.addAll(rows)
+        }
+        return result
+    }
+
+    private fun applyTileRatioPreset(baseOrdered: List<TileSpec>, presetName: String): List<TileSpec> = when (presetName) {
+        "VOWEL_BOOST" -> baseOrdered.map { spec ->
+            if (!spec.isBlank && isVowelSymbol(spec.symbol)) {
+                spec.copy(count = max(spec.count + 1, (spec.count * 1.5).roundToInt()).coerceAtMost(99))
+            } else spec
+        }
+        "HIGH_VALUE_CHAOS" -> baseOrdered.map { spec ->
+            when {
+                spec.isBlank -> spec.copy(count = (spec.count + 2).coerceAtMost(99))
+                spec.points >= 4 -> spec.copy(count = max(spec.count + 1, spec.count * 2).coerceAtMost(99))
+                else -> spec
+            }
+        }
+        "EXTRA_BLANKS" -> baseOrdered.map { spec ->
+            if (spec.isBlank) spec.copy(count = (spec.count + 4).coerceAtMost(99)) else spec
+        }
+        "EQUAL_RATIOS" -> {
+            val targetEach = if (baseOrdered.size > 40) 2 else 4
+            baseOrdered.map { spec ->
+                if (spec.isBlank) spec.copy(count = max(2, targetEach / 2))
+                else spec.copy(count = targetEach)
+            }
+        }
+        "NO_RARE_TILES" -> {
+            val hasNonRare = baseOrdered.any { !it.isBlank && it.points < 8 }
+            baseOrdered.map { spec ->
+                if (hasNonRare && !spec.isBlank && spec.points >= 8) spec.copy(count = 0) else spec
+            }
+        }
+        else -> baseOrdered
+    }
+
+    private fun adjustCategory(specs: List<TileSpec>, category: String, delta: Int): List<TileSpec> {
+        val next = specs.map { spec ->
+            val matches = when (category) {
+                "BLANKS" -> spec.isBlank
+                "VOWELS" -> !spec.isBlank && isVowelSymbol(spec.symbol)
+                "CONSONANTS" -> !spec.isBlank && isConsonantSymbol(spec.symbol)
+                "HIGH_VALUE" -> !spec.isBlank && spec.points >= 4
+                else -> false
+            }
+            if (!matches) {
+                spec
+            } else {
+                val updated = if (delta >= 0) {
+                    max(spec.count, (spec.count + delta).coerceAtMost(MAX_TILE_COUNT))
+                } else {
+                    (spec.count + delta).coerceAtLeast(0)
+                }
+                spec.copy(count = updated)
+            }
+        }
+        return if (next.any { !it.isBlank && it.count > 0 }) next else specs
     }
 
     private fun parseCustomOverrides(raw: String?, width: Int, height: Int): Map<Coord, BonusSquareType> {

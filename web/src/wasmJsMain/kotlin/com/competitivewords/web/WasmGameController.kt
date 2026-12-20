@@ -108,14 +108,28 @@ internal object WasmGameController {
                         str("bonusKind", r.bonusLayout.kind.name)
                         str("geometricPattern", r.bonusLayout.geometricPattern.name)
                         long("seed", r.bonusLayout.seed)
+                        double("dlRatio", r.bonusLayout.density.doubleLetterRatio)
+                        double("tlRatio", r.bonusLayout.density.tripleLetterRatio)
+                        double("dwRatio", r.bonusLayout.density.doubleWordRatio)
+                        double("twRatio", r.bonusLayout.density.tripleWordRatio)
                         bool("autoScaleTileBag", r.autoScaleTileBag)
                         int("targetTileBagSize", r.targetTileBagSize)
                         int("minBagSizeForSwap", r.minBagSizeForSwap)
                         bool("freePlayHonorRules", r.freePlayHonorRules)
+                        str("challengePolicy", r.challengePolicy.name)
+                        bool("overrideLock", r.overrideLock)
+                        str("clockMode", r.matchClock.mode.name)
+                        int("perTurnSeconds", r.matchClock.perTurnSeconds)
+                        int("chessTotalSeconds", r.matchClock.chessTotalSeconds)
+                        str("overtimePolicy", r.matchClock.overtimePolicy.name)
                         bool("disconnected", false)
                         int("rackSize", r.rackSize)
                         int("fullRackBonus", r.fullRackBonus)
+                        bool("splitDigraphsInMixedLanguage", r.splitDigraphsInMixedLanguage)
                         str("language", r.languageCodes.firstOrNull() ?: "en")
+                        arr("languageCodes") {
+                            for (code in r.languageCodes) str(code)
+                        }
                     }
                 }
             }
@@ -845,6 +859,9 @@ internal object WasmGameController {
 
     fun previewBonusLayout(configJson: String): String =
         WasmRulesetStudio.previewBonusLayout(configJson)
+
+    fun getTileDistribution(configJson: String): String =
+        WasmRulesetStudio.getTileDistribution(configJson)
 
     fun parseBoardPattern(rawInput: String): String =
         WasmRulesetStudio.parseBoardPattern(rawInput)

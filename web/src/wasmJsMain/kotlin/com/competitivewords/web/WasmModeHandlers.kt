@@ -106,18 +106,19 @@ internal object WasmModeHandlers {
                 val targetLangs: List<String>
                 val selected: List<SingleLexicon>
                 if (rawCustomRuleset != null) {
-                    targetLangs = listOf(langCode)
-                    val missingLangs = targetLangs.filter { it !in loadedLexicons }
-                    if (missingLangs.isNotEmpty()) {
-                        throw IllegalStateException("Dictionary for '${missingLangs.joinToString(", ")}' is not loaded yet.")
-                    }
-                    selected = targetLangs.map { loadedLexicons.getValue(it) }
                     ruleset = WasmRulesetStudio.buildCustomRulesetFromJson(
                         rawJson = rawCustomRuleset,
                         installedRefs = installedRefs,
                         fallbackLang = langCode,
                         fallbackSeed = seed
                     )
+                    targetLangs = ruleset.languageCodes.ifEmpty { listOf(langCode) }
+                    val missingLangs = targetLangs.filter { it !in loadedLexicons }
+                    if (missingLangs.isNotEmpty() && !ruleset.freePlayHonorRules) {
+                        throw IllegalStateException("Dictionary for '${missingLangs.joinToString(", ")}' is not loaded yet.")
+                    }
+                    selected = targetLangs.mapNotNull { loadedLexicons[it] }
+                        .ifEmpty { loadedLexicons[langCode]?.let { listOf(it) } ?: loadedLexicons.values.take(1).toList() }
                 } else {
                     val presetKey = cfg["preset"] ?: RulesetPresets.PresetId.STANDARD.name
                     val presetDesc = RulesetPresets.allPresets(installedRefs).firstOrNull { it.id.name == presetKey }
@@ -141,8 +142,8 @@ internal object WasmModeHandlers {
                         matchClock = MatchClockConfig(mode = MatchClockMode.NONE),
                         challengePolicy = ChallengePolicy.NONE,
                         bonusLayout = base.bonusLayout.copy(seed = seed),
-                        boardWidth = cfg["boardSize"]?.toIntOrNull()?.coerceIn(5, 25) ?: base.boardWidth,
-                        boardHeight = cfg["boardSize"]?.toIntOrNull()?.coerceIn(5, 25) ?: base.boardHeight,
+                        boardWidth = cfg["boardSize"]?.toIntOrNull()?.coerceIn(WasmRulesetStudio.MIN_DIM, WasmRulesetStudio.MAX_DIM) ?: base.boardWidth,
+                        boardHeight = cfg["boardSize"]?.toIntOrNull()?.coerceIn(WasmRulesetStudio.MIN_DIM, WasmRulesetStudio.MAX_DIM) ?: base.boardHeight,
                         topology = BoardTopology(
                             wrapHorizontal = cfg["wrapH"]?.toBooleanStrictOrNull() ?: base.topology.wrapHorizontal,
                             wrapVertical = cfg["wrapV"]?.toBooleanStrictOrNull() ?: base.topology.wrapVertical
