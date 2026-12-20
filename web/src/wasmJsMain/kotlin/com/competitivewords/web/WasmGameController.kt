@@ -805,11 +805,11 @@ internal object WasmGameController {
     fun lookupWordInLanguage(rawWord: String, languageCode: String): String {
         val active = activeSession
         val requestedLang = languageCode.trim().takeIf { it.isNotEmpty() }?.let { LanguageRegistry.get(it).code }
-        val useExplicitLang = requestedLang != null && (active == null || requestedLang != active.languageCode)
+        val useExplicitLang = requestedLang != null
         val primaryLang = if (useExplicitLang) {
             requestedLang
         } else {
-            active?.languageCode ?: requestedLang ?: loadedLexicons.keys.firstOrNull() ?: "en"
+            active?.languageCode ?: loadedLexicons.keys.firstOrNull() ?: "en"
         }
         val lex = if (useExplicitLang) {
             val single = loadedLexicons[primaryLang]

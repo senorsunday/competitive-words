@@ -479,3 +479,66 @@ test('Same-Browser Local Tab (BroadcastChannel) transport: host/join, ?localroom
   );
   assert.equal(lonelyGuest.status, 'DISCONNECTED');
 });
+
+test('Direct P2P WebRTC security & stability: rejects non-relay envelopes on DataChannel and isolates stale setup catch cleanup', async () => {
+  const rtcNet = new FakeRtcNetwork();
+  const bus = new FakeBroadcastBus();
+  const hostStatuses = [];
+  const host = new CwMultiplayerManager({
+    rtcPeerConnectionFactory: rtcNet.factory(),
+    broadcastChannelFactory: bus.factory(),
+    iceGatherTimeoutMs: 500,
+    onStatusChange: (s) => hostStatuses.push(s),
+    onHostStartMatch: async () => ({ ok: true }),
+    onHostGetSeatState: (seatIndex) => ({ visibleRackSeat: seatIndex, rack: [] })
+  });
+  const guest = new CwMultiplayerManager({
+    rtcPeerConnectionFactory: rtcNet.factory(),
+    iceGatherTimeoutMs: 500
+  });
+
+  const hosted = await host.hostDirectWebRtc({ displayName: 'SecHost' });
+  const joined = await guest.joinDirectWebRtc({ inviteCode: hosted.inviteCode, displayName: 'SecGuest' });
+  await host.acceptDirectReply(joined.replyCode);
+  const synced = await waitFor(() => host.getLobbyView().seats.length === 2);
+  assert.equal(synced, true);
+  await host.startMatch();
+  assert.equal(host.status, 'IN_MATCH');
+
+  // Spoofed transport lifecycle frame (room_created) over guest DataChannel must be ignored by host
+  guest.guestRtc.dc.send(JSON.stringify({ type: 'room_created', room: 'HIJACK', hostId: guest.peerId }));
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(host.status, 'IN_MATCH', 'Host must stay IN_MATCH when guest sends spoofed room_created frame');
+  assert.equal(host.roomCode, hosted.roomCode, 'Host roomCode must not be overwritten by DataChannel lifecycle frame');
+
+  host.leaveRoom();
+  guest.leaveRoom();
+
+  // Stale WebRTC host setup failing after user switches to a Local Tab room must NOT tear down the new Local Tab room
+  let releaseOffer;
+  const slowRtcHost = new CwMultiplayerManager({
+    broadcastChannelFactory: bus.factory(),
+    rtcPeerConnectionFactory: () => ({
+      iceGatheringState: 'complete',
+      createDataChannel: () => ({ close() {} }),
+      createOffer: () => new Promise((_, reject) => { releaseOffer = reject; }),
+      setLocalDescription: async () => {},
+      close() {}
+    })
+  });
+  const pendingRtcPromise = slowRtcHost.hostDirectWebRtc({ displayName: 'SlowHost' });
+  // Wait a tick for createOffer to be invoked
+  await waitFor(() => typeof releaseOffer === 'function');
+  const localHosted = await slowRtcHost.hostLocalTabRoom({ displayName: 'NewLocalHost' });
+  assert.equal(slowRtcHost.transportMode, TRANSPORT_MODES.LOCAL_TAB);
+  assert.equal(slowRtcHost.status, 'LOBBY');
+
+  // Now fail the superseded WebRTC setup
+  releaseOffer(new Error('ICE failed'));
+  await assert.rejects(() => pendingRtcPromise, /ICE failed/);
+  assert.equal(slowRtcHost.transportMode, TRANSPORT_MODES.LOCAL_TAB, 'Superseded WebRTC setup catch must not reset active Local Tab room');
+  assert.equal(slowRtcHost.status, 'LOBBY');
+  assert.equal(slowRtcHost.roomCode, localHosted.roomCode);
+  slowRtcHost.leaveRoom();
+});
+

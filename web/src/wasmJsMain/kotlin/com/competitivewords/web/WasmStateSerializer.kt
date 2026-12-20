@@ -199,6 +199,33 @@ internal object WasmStateSerializer {
             bool("wrapV", board.topology.wrapVertical)
             bool("shiftyEnabled", state.ruleset.isShiftyMode)
             str("languageCode", active.languageCode)
+            str("clockMode", state.ruleset.matchClock.mode.name)
+            if (state.ruleset.matchClock.mode != MatchClockMode.NONE) {
+                obj("matchClock") {
+                    str("mode", state.ruleset.matchClock.mode.name)
+                    int("perTurnSeconds", state.ruleset.matchClock.perTurnSeconds)
+                    int("chessTotalSeconds", state.ruleset.matchClock.chessTotalSeconds)
+                    str("overtimePolicy", state.ruleset.matchClock.overtimePolicy.name)
+                    int("overtimePenaltyPerMinute", state.ruleset.matchClock.overtimePenaltyPerMinute)
+                    long("activeRemainingMs", state.remainingClockMillis[state.activeSeatIndex] ?: 0L)
+                }
+            }
+            str("challengePolicy", state.ruleset.challengePolicy.name)
+            state.pendingChallenge?.let { pc ->
+                obj("pendingChallenge") {
+                    int("moverSeatIndex", pc.moverSeatIndex)
+                    str("moverName", state.seats.getOrNull(pc.moverSeatIndex)?.displayName ?: "Player ${pc.moverSeatIndex + 1}")
+                    int("turnNumber", pc.turnNumber)
+                    int("scoreDelta", pc.scoreDelta)
+                    arr("formedWords") { for (w in pc.formedWords) str(w) }
+                    bool(
+                        "canChallenge",
+                        state.status == MatchStatus.IN_PROGRESS &&
+                            visibleRackSeat == state.activeSeatIndex &&
+                            visibleRackSeat != pc.moverSeatIndex
+                    )
+                }
+            }
             if (active.dailyIsoDate != null) {
                 str("dailyIsoDate", active.dailyIsoDate)
                 str("dailyTheme", active.dailyTheme)
@@ -229,6 +256,9 @@ internal object WasmStateSerializer {
                         int("rackCount", state.rackCounts[seat.seatIndex] ?: state.racks[seat.seatIndex]?.size ?: 0)
                         bool("isActive", seat.seatIndex == state.activeSeatIndex && state.status == MatchStatus.IN_PROGRESS)
                         bool("resigned", seat.seatIndex in state.resignedSeats)
+                        state.remainingClockMillis[seat.seatIndex]?.let { ms ->
+                            long("remainingClockMs", ms)
+                        }
                     }
                 }
             }

@@ -1837,4 +1837,140 @@ test('Wasm Ruleset Studio Android parity: 4..100 boards, 12..10000 bags, density
   assert.equal(giant30Match.state.remainingBagCount, 1500 - 24);
 });
 
+test('PR #3 CodeRabbit Wasm fixes: board pattern export/import, zero-blank dist, explicit language lookup, Standard clock & challenge', () => {
+  api.init(20261220);
+  assert.equal(j(api.loadLexicon('en', 'English', englishLexText)).ok, true);
+  assert.equal(j(api.loadLexicon('es', 'Spanish', spanishLexText)).ok, true);
+
+  // 1. Exported ASCII keeps cleared start square (NONE) as '.' rather than '◎'
+  const clearedExport = j(api.exportBoardPatternAscii(JSON.stringify({
+    name: 'Cleared Center',
+    width: 5,
+    height: 5,
+    bonusKind: 'CUSTOM',
+    customOverrides: [{ x: 2, y: 2, bonus: 'NONE' }]
+  })));
+  assert.equal(clearedExport.ok, true);
+  const reimported = j(api.parseBoardPattern(clearedExport.ascii));
+  assert.equal(reimported.ok, true);
+  const centerEntry = reimported.overrides.find((o) => o.x === 2 && o.y === 2);
+  assert.equal(centerEntry?.bonus, 'NONE', 'Cleared start square must stay NONE on export/import round-trip');
+
+  // 2. Android JSON board format ('rows') and compact ASCII format preserve case (d=2L vs D=2W) and reject unknown JSON shapes
+  const androidJsonImport = j(api.parseBoardPattern(JSON.stringify({
+    format: 'competitive-words-board-pattern',
+    version: 1,
+    name: 'Android 4x4',
+    width: 4,
+    height: 4,
+    rows: ['d..D', '.t.T', '....', '#..#']
+  })));
+  assert.equal(androidJsonImport.ok, true);
+  assert.equal(androidJsonImport.overrides.find((o) => o.x === 0 && o.y === 0)?.bonus, 'DOUBLE_LETTER');
+  assert.equal(androidJsonImport.overrides.find((o) => o.x === 3 && o.y === 0)?.bonus, 'DOUBLE_WORD');
+  assert.equal(androidJsonImport.overrides.find((o) => o.x === 1 && o.y === 1)?.bonus, 'TRIPLE_LETTER');
+  assert.equal(androidJsonImport.overrides.find((o) => o.x === 3 && o.y === 1)?.bonus, 'TRIPLE_WORD');
+  assert.equal(androidJsonImport.overrides.find((o) => o.x === 0 && o.y === 3)?.bonus, 'BLOCKED');
+
+  const compactAsciiImport = j(api.parseBoardPattern('# Name: Compact\nd..D\n....\n....\n....'));
+  assert.equal(compactAsciiImport.ok, true);
+  assert.equal(compactAsciiImport.name, 'Compact');
+  assert.equal(compactAsciiImport.overrides.find((o) => o.x === 0 && o.y === 0)?.bonus, 'DOUBLE_LETTER');
+  assert.equal(compactAsciiImport.overrides.find((o) => o.x === 3 && o.y === 0)?.bonus, 'DOUBLE_WORD');
+
+  const badJsonShape = j(api.parseBoardPattern(JSON.stringify({ name: 'Bad', width: 5, height: 5, unknownKey: [] })));
+  assert.equal(badJsonShape.ok, false, 'Unsupported JSON board shapes must be rejected instead of importing empty board');
+
+  // 3. Explicit custom tile distribution without blank row keeps blank count at 0
+  const zeroBlankDist = j(api.getTileDistribution(JSON.stringify({
+    languageCodes: ['en'],
+    customTileDistribution: [{ symbol: 'A', count: 10, points: 1, isBlank: false }]
+  })));
+  assert.equal(zeroBlankDist.ok, true);
+  const blankRow = zeroBlankDist.specs.find((s) => s.isBlank);
+  assert.equal(blankRow?.count, 0, 'Absent blank row in explicit custom distribution must stay 0');
+
+  // 4. Explicit lookupWordInLanguage('gato', 'en') does NOT search composite Spanish dictionary during active bilingual match
+  const biling = j(api.startMode(JSON.stringify({
+    gameMode: 'STANDARD',
+    mode: 'PASS_AND_PLAY',
+    playerCount: 2,
+    preset: 'BILINGUAL_EN_ES',
+    language: 'en',
+    seed: 901
+  })));
+  assert.equal(biling.ok, true);
+  assert.equal(j(api.lookupWord('gato')).valid, true, 'Composite lookupWord accepts Spanish word in bilingual match');
+  assert.equal(j(api.lookupWordInLanguage('gato', 'en')).valid, false, 'Explicit English lookup must not use Spanish dictionary');
+  assert.equal(j(api.lookupWordInLanguage('gato', 'es')).valid, true);
+
+  // 5. Standard match clock ticks and expires via tickSession
+  const timed = j(api.startMode(JSON.stringify({
+    gameMode: 'STANDARD',
+    mode: 'PASS_AND_PLAY',
+    playerCount: 2,
+    language: 'en',
+    seed: 902,
+    customRuleset: JSON.stringify({
+      id: 'timed-test',
+      name: 'Timed 15s',
+      width: 7,
+      height: 7,
+      clockMode: 'PER_TURN',
+      perTurnSeconds: 15
+    })
+  })));
+  assert.equal(timed.ok, true);
+  assert.equal(timed.state.matchClock?.mode, 'PER_TURN');
+  assert.equal(timed.state.matchClock?.activeRemainingMs, 15000);
+  // Tick 3x 5000ms -> 15000ms elapsed -> auto-pass advances activeSeatIndex from 0 to 1
+  j(api.tickSession(5000));
+  j(api.tickSession(5000));
+  const expired = j(api.tickSession(5000));
+  assert.equal(expired.ok, true);
+  assert.equal(expired.changed, true);
+  assert.equal(expired.state.activeSeatIndex, 1, 'Per-turn clock expiry must advance turn to seat 1');
+
+  // 6. Standard challenge policy exposes pendingChallenge and handles CHALLENGE action with bag restoration
+  const challMatch = j(api.startMode(JSON.stringify({
+    gameMode: 'STANDARD',
+    mode: 'PASS_AND_PLAY',
+    playerCount: 2,
+    language: 'en',
+    seed: 903,
+    customRuleset: JSON.stringify({
+      id: 'challenge-test',
+      name: 'Challenge Test',
+      width: 7,
+      height: 7,
+      challengePolicy: 'DOUBLE_CHALLENGE',
+      customTileDistribution: [
+        { symbol: 'Q', count: 15, points: 10, isBlank: false },
+        { symbol: 'Z', count: 15, points: 10, isBlank: false }
+      ]
+    })
+  })));
+  assert.equal(challMatch.ok, true);
+  const bagBefore = challMatch.state.remainingBagCount;
+  const r0 = challMatch.state.rack;
+  const provPlay = j(api.applySeatAction(0, JSON.stringify({
+    type: 'PLAY',
+    placements: [
+      { x: 3, y: 3, tileId: r0[0].id },
+      { x: 4, y: 3, tileId: r0[1].id }
+    ]
+  })));
+  assert.equal(provPlay.ok, true, `Provisional play should be accepted under DOUBLE_CHALLENGE: ${provPlay.error}`);
+  assert.ok(provPlay.state.pendingChallenge, 'pendingChallenge must be serialized after provisional play');
+  assert.equal(provPlay.state.pendingChallenge.canChallenge, false, 'Mover seat 0 must not be allowed to challenge own play');
+  assert.equal(j(api.getStateForSeat(1)).state.pendingChallenge.canChallenge, true, 'Opponent seat 1 must be allowed to challenge');
+
+  const challRes = j(api.applySeatAction(1, JSON.stringify({ type: 'CHALLENGE' })));
+  assert.equal(challRes.ok, true, `CHALLENGE action should succeed: ${challRes.error}`);
+  assert.equal(challRes.state.pendingChallenge, undefined);
+  assert.equal(challRes.state.board.tiles.length, 0, 'Upheld challenge must retract tiles from board');
+  assert.equal(challRes.state.remainingBagCount, bagBefore, 'Upheld challenge must restore drawn tiles to bag');
+});
+
+
 

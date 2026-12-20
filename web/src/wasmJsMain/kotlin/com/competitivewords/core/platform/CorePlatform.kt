@@ -17,7 +17,7 @@ private fun jsNormalizeNfd(text: String): String = js("text.normalize('NFD')")
 private fun jsIsNonSpacingMark(text: String): Boolean = js("/^\\p{Mn}$/u.test(text)")
 
 private fun jsIsCodePointLetterOrDigit(codePoint: Int): Boolean =
-    js("/^[\\p{L}\\p{N}]$/u.test(String.fromCodePoint(codePoint))")
+    js("/^[\\p{L}\\p{Nd}]$/u.test(String.fromCodePoint(codePoint))")
 
 private fun jsLocalIsoDate(): String = js(
     """(() => {

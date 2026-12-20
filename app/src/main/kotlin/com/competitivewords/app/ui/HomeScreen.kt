@@ -1575,7 +1575,12 @@ fun HomeScreen(
                         }
                         IconButton(
                             onClick = {
-                                viewModel.selectRuleset(r)
+                                val target = if (isCatalogPresetOnly && !r.isBuiltIn) {
+                                    r.copy(id = java.util.UUID.randomUUID().toString())
+                                } else {
+                                    r
+                                }
+                                viewModel.selectRuleset(target)
                                 onOpenRulesetEditor()
                             },
                             modifier = Modifier.size(48.dp)

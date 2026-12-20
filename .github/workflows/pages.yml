@@ -8,6 +8,7 @@ on:
       - "core/**"
       - "docs/**"
       - "app/src/main/assets/lexicons/**"
+      - "app/src/main/res/font/**"
       - "scripts/build-lexicon-packs.py"
       - "scripts/build-wasm-manifest.py"
       - "gradle/**"

@@ -47,16 +47,19 @@
     hardModeDecay: false,
     decayStyle: 'NONE',
     showAllRacks: false,
-    shiftyBoardSize: 11,
-    shiftyIntervalTurns: 3,
-    shiftyLineShiftsEnabled: true,
-    shiftyRingRotationEnabled: false,
-    shiftyRingCenterOnly: false,
     themeCategory: 'FOODS',
     themeRackSize: 10,
     customThemeWords: '',
     gridSize: 'MEDIUM',
     subMode: 'RACK'
+  };
+
+  let lastShiftySetup = {
+    boardSize: 11,
+    intervalTurns: 3,
+    lineShiftsEnabled: true,
+    ringRotationEnabled: false,
+    ringCenterOnly: false
   };
 
   let activeMatchConfig = null;
@@ -734,6 +737,8 @@
       desiredMs = 300;
     } else if (matchState.modeFamily === 'GROWING_BOARD' && matchState.growing?.hardModeDecay) {
       desiredMs = 1000;
+    } else if ((matchState.modeFamily === 'STANDARD' || matchState.modeFamily === 'DAILY_MATCH') && matchState.matchClock && matchState.matchClock.mode !== 'NONE') {
+      desiredMs = 500;
     }
 
     if (desiredMs === 0) {
@@ -769,6 +774,13 @@
               (prevState.growing?.decayedCenterRadius || 0) !== (res.state.growing?.decayedCenterRadius || 0) ||
               (prevState.growing?.dangerRingCoords?.length || 0) !== (res.state.growing?.dangerRingCoords?.length || 0)
             );
+          const standardTurnOrStatusChanged =
+            (res.state.modeFamily === 'STANDARD' || res.state.modeFamily === 'DAILY_MATCH') && (
+              !prevState ||
+              prevState.status !== res.state.status ||
+              prevState.turnNumber !== res.state.turnNumber ||
+              prevState.activeSeatIndex !== res.state.activeSeatIndex
+            );
           // Prune any draft tile whose square was taken or decayed away
           if ((hadBoardChange || growingBoardChanged) && draftPlacements.length) {
             const occupied = new Set((res.state.board?.tiles || []).map((t) => `${t.x},${t.y}`));
@@ -791,6 +803,19 @@
             }
             if (matchState.status === 'FINISHED') {
               stopTicker();
+            }
+          } else if (matchState.modeFamily === 'STANDARD' || matchState.modeFamily === 'DAILY_MATCH') {
+            if (standardTurnOrStatusChanged) {
+              draftPlacements = [];
+              renderAll();
+              if (matchState.status === 'FINISHED') {
+                stopTicker();
+              } else {
+                maybeRunAiTurn();
+              }
+            } else if (hadBoardChange) {
+              renderModeHud();
+              renderScoreboard();
             }
           } else if (hadBoardChange) {
             renderAll();
@@ -985,12 +1010,12 @@
       el('cfg-growing-show-all-racks').checked = Boolean(lastMatchConfig.showAllRacks);
     }
     if (el('cfg-shifty-size')) {
-      el('cfg-shifty-size').value = String([9, 11, 15].includes(Number(lastMatchConfig.shiftyBoardSize)) ? lastMatchConfig.shiftyBoardSize : 11);
+      el('cfg-shifty-size').value = String([9, 11, 15].includes(Number(lastShiftySetup.boardSize)) ? lastShiftySetup.boardSize : 11);
     }
-    cfgShiftyInterval = [2, 3, 4, 5, 6].includes(Number(lastMatchConfig.shiftyIntervalTurns)) ? Number(lastMatchConfig.shiftyIntervalTurns) : 3;
-    cfgShiftyRingCenterOnly = Boolean(lastMatchConfig.shiftyRingCenterOnly);
-    if (el('cfg-shifty-lines')) el('cfg-shifty-lines').checked = lastMatchConfig.shiftyLineShiftsEnabled !== false;
-    if (el('cfg-shifty-rings')) el('cfg-shifty-rings').checked = Boolean(lastMatchConfig.shiftyRingRotationEnabled);
+    cfgShiftyInterval = [2, 3, 4, 5, 6].includes(Number(lastShiftySetup.intervalTurns)) ? Number(lastShiftySetup.intervalTurns) : 3;
+    cfgShiftyRingCenterOnly = Boolean(lastShiftySetup.ringCenterOnly);
+    if (el('cfg-shifty-lines')) el('cfg-shifty-lines').checked = lastShiftySetup.lineShiftsEnabled !== false;
+    if (el('cfg-shifty-rings')) el('cfg-shifty-rings').checked = Boolean(lastShiftySetup.ringRotationEnabled);
 
     const titleEl = el('new-match-title');
     if (titleEl) {
@@ -1381,12 +1406,12 @@
     }
   }
 
-  function refreshMultiplayerModeSelects(preferredHostMode, preferredLobbyMode) {
+  function refreshMultiplayerModeSelects(preferredHostMode, preferredLobbyMode, { allowAutoExpand = true } = {}) {
     if (!catalog) return;
     const allMpModes = (catalog.modes || []).filter((m) => m.supportsMultiplayer);
     const desiredHost = preferredHostMode || el('mp-host-mode')?.value || catalog.defaultModeId || 'STANDARD';
     const desiredLobby = preferredLobbyMode || el('mp-lobby-mode')?.value || catalog.defaultModeId || 'STANDARD';
-    if (catalogMode(desiredHost)?.isInDevelopment || catalogMode(desiredLobby)?.isInDevelopment) {
+    if (allowAutoExpand && (catalogMode(desiredHost)?.isInDevelopment || catalogMode(desiredLobby)?.isInDevelopment)) {
       showMpInDevModes = true;
     }
     const visibleMpModes = showMpInDevModes
@@ -1613,7 +1638,7 @@
           }
         }
       }
-      if (normalizedConfig.gameMode !== 'THEME_MODE' && !customDictFile && resolvedCustomRuleObj) {
+      if (normalizedConfig.gameMode !== 'THEME_MODE' && resolvedCustomRuleObj) {
         const extraLangs = Array.isArray(resolvedCustomRuleObj.languageCodes)
           ? resolvedCustomRuleObj.languageCodes
           : (resolvedCustomRuleObj.language ? [resolvedCustomRuleObj.language] : []);
@@ -1631,6 +1656,13 @@
       if (!catalogMode(normalizedConfig.gameMode)?.usesBoardSize && !normalizedConfig.shiftyOverrideActive) {
         delete payload.boardSize;
       }
+      if (!normalizedConfig.shiftyOverrideActive && normalizedConfig.preset !== 'SHIFTY_BOARD') {
+        delete payload.shiftyBoardSize;
+        delete payload.shiftyIntervalTurns;
+        delete payload.shiftyLineShiftsEnabled;
+        delete payload.shiftyRingRotationEnabled;
+        delete payload.shiftyRingCenterOnly;
+      }
       delete payload.shiftyOverrideActive;
       const res = callJson(wasm.startMode, JSON.stringify(payload));
       if (reqGen !== setupRequestGeneration) return { ok: false, cancelled: true };
@@ -1642,7 +1674,16 @@
       }
       stopTicker();
       setActiveScreen('match');
-      const { customRuleset: _ephemeralCustomRuleset, ...persistedConfig } = normalizedConfig;
+      const {
+        customRuleset: _ephemeralCustomRuleset,
+        shiftyOverrideActive: _ephemeralShiftyFlag,
+        shiftyBoardSize: _ephemeralShiftyBoardSize,
+        shiftyIntervalTurns: _ephemeralShiftyInterval,
+        shiftyLineShiftsEnabled: _ephemeralShiftyLines,
+        shiftyRingRotationEnabled: _ephemeralShiftyRings,
+        shiftyRingCenterOnly: _ephemeralShiftyCenter,
+        ...persistedConfig
+      } = normalizedConfig;
       lastMatchConfig = { ...lastMatchConfig, ...persistedConfig };
       activeMatchConfig = { ...lastMatchConfig };
       lastRecordedFinishKey = null;
@@ -1856,12 +1897,22 @@
     return `${m}:${String(s).padStart(2, '0')}`;
   }
 
+  function formatClockMs(ms) {
+    const neg = ms < 0;
+    const totalSec = Math.ceil(Math.abs(ms) / 1000);
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${neg ? '-' : ''}${mins}:${String(secs).padStart(2, '0')}`;
+  }
+
   function renderModeHud() {
     const hud = el('mode-hud');
     hud.textContent = '';
     const fam = matchState.modeFamily;
+    const hasStandardClock = Boolean(matchState.matchClock && matchState.matchClock.mode !== 'NONE');
+    const hasPendingChallenge = Boolean(matchState.pendingChallenge);
 
-    if (fam === 'STANDARD' && !matchState.dailyIsoDate) {
+    if (fam === 'STANDARD' && !matchState.dailyIsoDate && !hasStandardClock && !hasPendingChallenge) {
       hud.classList.add('hidden');
       return;
     }
@@ -1871,9 +1922,21 @@
     const chips = document.createElement('div');
     chips.className = 'hud-chips';
 
-    if (fam === 'DAILY_MATCH' || matchState.dailyIsoDate) {
-      chips.appendChild(makeChip(`Daily ${matchState.dailyIsoDate}`, 'accent'));
-      if (matchState.dailyTheme) chips.appendChild(makeChip(`Theme: ${matchState.dailyTheme}`, 'gold'));
+    if (fam === 'STANDARD' || fam === 'DAILY_MATCH' || matchState.dailyIsoDate) {
+      if (matchState.dailyIsoDate) {
+        chips.appendChild(makeChip(`Daily ${matchState.dailyIsoDate}`, 'accent'));
+        if (matchState.dailyTheme) chips.appendChild(makeChip(`Theme: ${matchState.dailyTheme}`, 'gold'));
+      }
+      if (hasStandardClock) {
+        const remMs = Number(matchState.matchClock.activeRemainingMs) || 0;
+        const clockLbl = matchState.matchClock.mode === 'CHESS_CLOCK' ? 'Chess Clock' : 'Turn Clock';
+        chips.appendChild(makeChip(`⏱ ${clockLbl}: ${formatClockMs(remMs)}`, remMs <= 10000 ? 'danger' : 'accent'));
+      }
+      if (hasPendingChallenge) {
+        const pc = matchState.pendingChallenge;
+        const wordsText = (pc.formedWords || []).join(', ');
+        chips.appendChild(makeChip(`⚖ Challengeable: ${wordsText} (${pc.moverName})`, 'gold'));
+      }
       row.appendChild(chips);
       hud.appendChild(row);
       hud.classList.remove('hidden');
@@ -3594,7 +3657,7 @@
     el('btn-pass').classList.toggle('hidden', hidePass);
     el('btn-pass').disabled = !(human && !swapMode && !giftMode);
 
-    // Extra mode button (Co-op Gift / Puzzle Reveal / Submit Gridlock or Board Clear)
+    // Extra mode button (Co-op Gift / Puzzle Reveal / Submit Gridlock or Board Clear / Standard Challenge)
     const extraBtn = el('btn-mode-extra');
     if (isCoop) {
       extraBtn.classList.remove('hidden');
@@ -3608,6 +3671,10 @@
       extraBtn.classList.remove('hidden');
       extraBtn.textContent = 'Submit Score';
       extraBtn.disabled = matchState.status === 'FINISHED';
+    } else if (matchState.pendingChallenge?.canChallenge) {
+      extraBtn.classList.remove('hidden');
+      extraBtn.textContent = 'Challenge Play';
+      extraBtn.disabled = !(human && !swapMode);
     } else {
       extraBtn.classList.add('hidden');
     }
@@ -4011,8 +4078,8 @@
           prevState.turnNumber !== state.turnNumber ||
           prevState.activeSeatIndex !== state.activeSeatIndex
         );
-        if (isLiveMultiplayerGuest() && (turnAdvanced || !state?.simultaneousPlay)) {
-          if (turnAdvanced) {
+        if (isLiveMultiplayerGuest()) {
+          if (turnAdvanced && !state?.simultaneousPlay) {
             draftPlacements = [];
             swapMode = false;
             giftMode = false;
@@ -5440,7 +5507,9 @@
       languageCodes: [...reState.languageCodes],
       splitDigraphsInMixedLanguage: reState.splitDigraphsInMixedLanguage,
       rackSize: Math.max(3, Math.min(12, Number(el('re-rack-size')?.value) || reState.rackSize || 7)),
-      fullRackBonus: Math.max(0, Number(reState.fullRackBonus) || 50),
+      fullRackBonus: Number.isFinite(Number(reState.fullRackBonus)) && reState.fullRackBonus !== '' && reState.fullRackBonus !== null
+        ? Math.max(0, Math.trunc(Number(reState.fullRackBonus)))
+        : 50,
       minBagSizeForSwap: Math.max(1, Number(reState.minBagSizeForSwap) || 7),
       autoScaleTileBag,
       targetTileBagSize: autoScaleTileBag
@@ -6273,6 +6342,8 @@
         dispatchAction({ type: 'PUZZLE_REVEAL' });
       } else if (matchState.modeFamily === 'GRIDLOCK' || matchState.modeFamily === 'DAILY_BOARD_CLEAR') {
         dispatchAction({ type: 'FINISH' });
+      } else if (matchState.pendingChallenge?.canChallenge) {
+        dispatchAction({ type: 'CHALLENGE' });
       }
     });
     el('btn-mode-undo').addEventListener('click', () => dispatchAction({ type: 'UNDO' }));
@@ -6362,10 +6433,18 @@
         customDictFile: stagedCustomDict
       };
       if (isShiftySubmit) {
+        const effShiftyLines = shiftyLines || !shiftyRings;
+        lastShiftySetup = {
+          boardSize: shiftySize,
+          intervalTurns: cfgShiftyInterval,
+          lineShiftsEnabled: effShiftyLines,
+          ringRotationEnabled: shiftyRings,
+          ringCenterOnly: cfgShiftyRingCenterOnly
+        };
         submitCfg.shiftyOverrideActive = true;
         submitCfg.shiftyBoardSize = shiftySize;
         submitCfg.shiftyIntervalTurns = cfgShiftyInterval;
-        submitCfg.shiftyLineShiftsEnabled = shiftyLines || !shiftyRings;
+        submitCfg.shiftyLineShiftsEnabled = effShiftyLines;
         submitCfg.shiftyRingRotationEnabled = shiftyRings;
         submitCfg.shiftyRingCenterOnly = cfgShiftyRingCenterOnly;
       }
@@ -6389,7 +6468,18 @@
     });
     const toggleMpInDev = () => {
       showMpInDevModes = !showMpInDevModes;
-      refreshMultiplayerModeSelects();
+      const fallback = catalog?.defaultModeId || 'STANDARD';
+      const curHost = el('mp-host-mode')?.value || fallback;
+      const curLobby = el('mp-lobby-mode')?.value || fallback;
+      const nextHost = !showMpInDevModes && catalogMode(curHost)?.isInDevelopment ? fallback : curHost;
+      const nextLobby = !showMpInDevModes && catalogMode(curLobby)?.isInDevelopment ? fallback : curLobby;
+      refreshMultiplayerModeSelects(nextHost, nextLobby, { allowAutoExpand: false });
+      if (!showMpInDevModes && mp?.isHost()) {
+        const currentLobbyMode = normalizeModeId(mp.matchConfig?.gameMode);
+        if (catalogMode(currentLobbyMode)?.isInDevelopment) {
+          mp.updateMatchConfig({ gameMode: fallback });
+        }
+      }
     };
     el('btn-mp-host-in-dev-toggle')?.addEventListener('click', toggleMpInDev);
     el('btn-mp-lobby-in-dev-toggle')?.addEventListener('click', toggleMpInDev);

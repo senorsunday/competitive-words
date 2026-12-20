@@ -643,10 +643,12 @@
           inviteCode: invite.inviteCode
         };
       } catch (err) {
-        this.leaveRoom(true);
-        const msg = err?.message || 'Could not initialize Direct P2P WebRTC room.';
-        this.setStatus('DISCONNECTED', msg);
-        this.callbacks.onError(msg);
+        if (opSeq === this._connectSeq) {
+          this.leaveRoom(true);
+          const msg = err?.message || 'Could not initialize Direct P2P WebRTC room.';
+          this.setStatus('DISCONNECTED', msg);
+          this.callbacks.onError(msg);
+        }
         throw err;
       }
     }
@@ -779,10 +781,15 @@
         } catch {
           return;
         }
-        if (!parsed || typeof parsed !== 'object') return;
-        // Enforce peer identity from the authenticated DataChannel rather than trusting payload peerId
-        parsed.peerId = remotePeerId;
-        this.handleRawMessage(parsed, null);
+        // Reject transport lifecycle envelopes from peers; only accept relay frames over DataChannel.
+        if (!parsed || typeof parsed !== 'object' || parsed.type !== 'relay') return;
+        this.handleRawMessage({
+          type: 'relay',
+          room: this.roomCode,
+          peerId: remotePeerId,
+          target: parsed.target || '',
+          payload: parsed.payload
+        }, null);
       };
       dc.onclose = handleDisconnect;
       dc.onerror = () => {
@@ -849,9 +856,15 @@
           } catch {
             return;
           }
-          if (!parsed || typeof parsed !== 'object') return;
-          parsed.peerId = this.hostPeerId;
-          this.handleRawMessage(parsed, null);
+          // Reject transport lifecycle envelopes from peers; only accept relay frames over DataChannel.
+          if (!parsed || typeof parsed !== 'object' || parsed.type !== 'relay') return;
+          this.handleRawMessage({
+            type: 'relay',
+            room: this.roomCode,
+            peerId: this.hostPeerId,
+            target: parsed.target || '',
+            payload: parsed.payload
+          }, null);
         };
         dc.onclose = onClose;
         dc.onerror = () => {
@@ -912,10 +925,13 @@
           replyCode
         };
       } catch (err) {
-        this.leaveRoom(true);
-        const msg = err?.message || 'Could not process host invite code.';
-        this.setStatus('DISCONNECTED', msg);
-        this.callbacks.onError(msg);
+        this._closeRtcEntry(guestEntry);
+        if (opSeq === this._connectSeq) {
+          this.leaveRoom(true);
+          const msg = err?.message || 'Could not process host invite code.';
+          this.setStatus('DISCONNECTED', msg);
+          this.callbacks.onError(msg);
+        }
         throw err;
       }
     }

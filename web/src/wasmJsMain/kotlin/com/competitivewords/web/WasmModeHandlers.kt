@@ -350,8 +350,8 @@ internal object WasmModeHandlers {
                 val seats = parseSeats(cfg, aiLevel, aiStyle)
                 val humanCount = seats.count { it.kind == PlayerKind.HUMAN }
                 val aiCount = seats.count { it.kind == PlayerKind.AI }
-                val session = if (humanCount >= 2 && aiCount == 0) {
-                    FreeForAllEngine.startMultiplayerSession(
+                val session = if (humanCount >= 2) {
+                    val mpBase = FreeForAllEngine.startMultiplayerSession(
                         sessionId = "ffa-mp-$matchCounter-$seed",
                         baseRuleset = baseRuleset,
                         humanPlayers = seats.map { it.playerId to it.displayName },
@@ -359,25 +359,10 @@ internal object WasmModeHandlers {
                         boardSizeOverride = if (isGrowing) null else boardSize,
                         rng = seededRng
                     )
-                } else {
-                    val baseSession = FreeForAllEngine.startSession(
-                        sessionId = "ffa-$matchCounter-$seed",
-                        baseRuleset = baseRuleset,
-                        humanName = seats.firstOrNull { it.kind == PlayerKind.HUMAN }?.displayName ?: "You",
-                        botCount = aiCount.coerceIn(1, 3),
-                        aiTier = aiLevel,
-                        growingBoard = isGrowing,
-                        boardSizeOverride = if (isGrowing) null else boardSize,
-                        rng = seededRng
-                    )
-                    // If mixed multiplayer (2+ humans + bots), reconstruct full starting bag before dealing all seats.
-                    if (humanCount >= 2 && aiCount > 0) {
-                        val remBag = (baseSession.tileBag + baseSession.racks.values.flatten()).toMutableList()
-                        remBag.shuffle(seededRng)
-                        val racks = LinkedHashMap<Int, List<Tile>>()
+                    if (aiCount > 0) {
+                        val normalizedSeats = seats.take(4).mapIndexed { idx, seat -> seat.copy(seatIndex = idx) }
                         val botStates = LinkedHashMap<Int, FreeForAllEngine.BotThinkState>()
-                        for (seat in seats) {
-                            racks[seat.seatIndex] = drawFromBag(remBag, baseSession.ruleset.rackSize)
+                        for (seat in normalizedSeats) {
                             if (seat.kind == PlayerKind.AI) {
                                 val initDelay = FreeForAllEngine.OPENING_GRACE_MS + seededRng.nextLong(500L, 1500L)
                                 botStates[seat.seatIndex] = FreeForAllEngine.BotThinkState(
@@ -388,16 +373,24 @@ internal object WasmModeHandlers {
                                 )
                             }
                         }
-                        baseSession.copy(
-                            seats = seats,
-                            racks = racks,
-                            scores = seats.associate { it.seatIndex to 0 },
-                            tileBag = remBag.toList(),
+                        mpBase.copy(
+                            seats = normalizedSeats,
                             botStates = botStates
                         )
                     } else {
-                        baseSession
+                        mpBase
                     }
+                } else {
+                    FreeForAllEngine.startSession(
+                        sessionId = "ffa-$matchCounter-$seed",
+                        baseRuleset = baseRuleset,
+                        humanName = seats.firstOrNull { it.kind == PlayerKind.HUMAN }?.displayName ?: "You",
+                        botCount = aiCount.coerceIn(1, 3),
+                        aiTier = aiLevel,
+                        growingBoard = isGrowing,
+                        boardSizeOverride = if (isGrowing) null else boardSize,
+                        rng = seededRng
+                    )
                 }
                 ActiveSession.FreeForAll(session = session, lexicon = lex, languageCode = single.ref.languageCode)
             }
@@ -731,6 +724,27 @@ internal object WasmModeHandlers {
                             active.state = MatchEngine.applyPass(state, effSeat)
                             Result.success("Passed turn")
                         }
+                        "CHALLENGE" -> {
+                            if (state.status != MatchStatus.IN_PROGRESS) {
+                                return Result.failure(IllegalStateException("Match is already finished"))
+                            }
+                            if (state.pendingChallenge == null) {
+                                return Result.failure(IllegalStateException("No pending play to challenge"))
+                            }
+                            val outcome = MatchEngine.applyChallenge(state, effSeat, active.lexicon)
+                            if (outcome.returnedDrawnTilesToBag.isNotEmpty()) {
+                                active.bag.addAll(outcome.returnedDrawnTilesToBag)
+                                active.bag.shuffle(rng)
+                            }
+                            active.state = outcome.newState
+                            val msg = when {
+                                outcome.upheld -> "Challenge upheld! Retracted ${outcome.invalidWords.joinToString(", ")}"
+                                state.ruleset.challengePolicy == ChallengePolicy.FIVE_POINT_PENALTY ->
+                                    "Challenge failed — all words valid (+5 pts to opponent)"
+                                else -> "Challenge failed — all words valid (turn forfeited)"
+                            }
+                            Result.success(msg)
+                        }
                         "RESIGN" -> {
                             active.state = MatchEngine.applyResign(state, effSeat)
                             Result.success("Resigned match")
@@ -862,7 +876,8 @@ internal object WasmModeHandlers {
                         "USE_ITEM" -> {
                             val instanceId = actionMap["instanceId"]?.toIntOrNull()
                                 ?: return Result.failure(IllegalArgumentException("Missing item instanceId"))
-                            val target = parseItemTarget(actionMap)
+                            val target = parseItemTargetOrNull(actionMap)
+                                ?: return Result.failure(IllegalArgumentException("Malformed item target payload"))
                             val next = ItemModeEngine.useItem(s, effSeat, instanceId, target, rng)
                                 ?: return Result.failure(IllegalArgumentException("Item could not be activated with that target"))
                             active.session = next
@@ -988,11 +1003,19 @@ internal object WasmModeHandlers {
                         Result.success("+${preview.totalScore} pts (+${active.session.lastBonusSeconds}s)")
                     }
                     "BLITZ_DUMP", "SWAP" -> {
-                        active.session = SpeedBlitzEngine.dumpRack(active.session)
+                        val next = SpeedBlitzEngine.dumpRack(active.session)
+                        if (next === active.session) {
+                            return Result.failure(IllegalArgumentException("Cannot dump rack right now"))
+                        }
+                        active.session = next
                         Result.success("Dumped rack (-8s)")
                     }
                     "BLITZ_PAUSE" -> {
-                        active.session = SpeedBlitzEngine.togglePause(active.session)
+                        val next = SpeedBlitzEngine.togglePause(active.session)
+                        if (next === active.session) {
+                            return Result.failure(IllegalArgumentException("Cannot pause finished Speed Blitz session"))
+                        }
+                        active.session = next
                         Result.success(if (active.session.isPaused) "Paused" else "Resumed")
                     }
                     "FINISH", "RESIGN" -> {
@@ -1086,7 +1109,11 @@ internal object WasmModeHandlers {
                         val axis = if (actionMap["axis"]?.uppercase() == "COLUMN") GridlockEngine.ShiftAxis.COLUMN else GridlockEngine.ShiftAxis.ROW
                         val index = actionMap["index"]?.toIntOrNull() ?: return Result.failure(IllegalArgumentException("Missing index"))
                         val delta = actionMap["delta"]?.toIntOrNull() ?: return Result.failure(IllegalArgumentException("Missing delta"))
-                        active.session = GridlockEngine.applyShift(active.session, axis, index, delta, active.lexicon)
+                        val next = GridlockEngine.applyShift(active.session, axis, index, delta, active.lexicon)
+                        if (next === active.session) {
+                            return Result.failure(IllegalArgumentException("Shift had no effect or is not allowed"))
+                        }
+                        active.session = next
                         Result.success("Shifted ${axis.name.lowercase()} ${index + 1}")
                     }
                     "UNDO" -> {
@@ -1300,6 +1327,14 @@ internal object WasmModeHandlers {
         val dt = deltaMs.coerceIn(50, 5_000).toLong()
         var changed = false
         when (active) {
+            is ActiveSession.Standard -> {
+                val s = active.state
+                if (s.status == MatchStatus.IN_PROGRESS && s.ruleset.matchClock.mode != MatchClockMode.NONE) {
+                    val next = MatchEngine.tickClock(s, dt)
+                    changed = next !== s
+                    active.state = next
+                }
+            }
             is ActiveSession.FreeForAll -> {
                 if (!active.session.isFinished) {
                     val res = FreeForAllEngine.tick(active.session, dt, active.lexicon, rng)
@@ -1434,7 +1469,7 @@ internal object WasmModeHandlers {
     fun parseCoords(json: String): List<Coord> =
         parseCoordsOrNull(json) ?: emptyList()
 
-    private fun parseItemTarget(m: Map<String, String>): ItemModeEngine.ItemTarget {
+    private fun parseItemTargetOrNull(m: Map<String, String>): ItemModeEngine.ItemTarget? {
         return when ((m["targetKind"] ?: "NONE").uppercase()) {
             "SEAT", "OPPONENT_SEAT", "ANY_SEAT" ->
                 ItemModeEngine.ItemTarget.Seat(m["targetSeat"]?.toIntOrNull() ?: 0)
@@ -1442,14 +1477,18 @@ internal object WasmModeHandlers {
                 ItemModeEngine.ItemTarget.Letter((m["targetLetter"] ?: "").trim().uppercase())
             "RACK_TILE" ->
                 ItemModeEngine.ItemTarget.RackTile(m["targetTileId"]?.toIntOrNull() ?: -1)
-            "RACK_TILES", "RACK_TILES_MULTI" ->
-                ItemModeEngine.ItemTarget.RackTiles(WasmJson.parseIntArray(m["targetTileIds"] ?: "[]"))
+            "RACK_TILES", "RACK_TILES_MULTI" -> {
+                val ids = WasmJson.parseIntArrayOrNull(m["targetTileIds"] ?: "[]") ?: return null
+                ItemModeEngine.ItemTarget.RackTiles(ids)
+            }
             "VOWEL_OR_CONSONANT", "DRAFT_PREFERENCE" ->
                 ItemModeEngine.ItemTarget.DraftPreference(m["wantVowels"]?.toBooleanStrictOrNull() ?: true)
             "BOARD_COORD", "HOTSPOT_COORD", "CAGED_COORD" ->
                 ItemModeEngine.ItemTarget.BoardCoord(Coord(m["x"]?.toIntOrNull() ?: 0, m["y"]?.toIntOrNull() ?: 0))
-            "BOARD_WORD" ->
-                ItemModeEngine.ItemTarget.BoardWord(parseCoords(m["coords"] ?: "[]"))
+            "BOARD_WORD" -> {
+                val coords = parseCoordsOrNull(m["coords"] ?: "[]") ?: return null
+                ItemModeEngine.ItemTarget.BoardWord(coords)
+            }
             else -> ItemModeEngine.ItemTarget.None
         }
     }

@@ -1457,6 +1457,26 @@ fun MatchScreen(
                                         modifier = Modifier.testTag("match_change_sync_method_menu_item")
                                     )
                                 }
+                                if (match.status == MatchStatus.FINISHED && uiState.connectionMode != ConnectionMode.UHF_RADIO) {
+                                    DropdownMenuItem(
+                                        text = { Text(tr(R.string.nfc_turn_handoff_title)) },
+                                        leadingIcon = { Icon(AppIcons.Nfc, contentDescription = null) },
+                                        onClick = {
+                                            showMatchOverflowMenu = false
+                                            showNfcTurnDialog = true
+                                        },
+                                        modifier = Modifier.testTag("match_finished_nfc_menu_item")
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(tr(R.string.qr_turn_show_btn)) },
+                                        leadingIcon = { Icon(AppIcons.QrCode, contentDescription = null) },
+                                        onClick = {
+                                            showMatchOverflowMenu = false
+                                            showQrTurnSendDialog = true
+                                        },
+                                        modifier = Modifier.testTag("match_finished_qr_show_menu_item")
+                                    )
+                                }
                                 if (match.status == MatchStatus.IN_PROGRESS && match.seats.count { it.kind == PlayerKind.HUMAN } >= 2) {
                                     DropdownMenuItem(
                                         text = { Text(tr(R.string.seat_switch_menu_item)) },

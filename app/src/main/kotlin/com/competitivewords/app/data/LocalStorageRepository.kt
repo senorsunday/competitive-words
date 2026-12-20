@@ -1700,7 +1700,10 @@ class LocalStorageRepository(
         val migrated = runCatching {
             val snap = decodeActiveMatchSnapshot(JSONObject(legacyActiveMatchFile.readText()))
             if (snap != null && snap.state.status != MatchStatus.FINISHED && snap.state.status != MatchStatus.ABORTED) {
-                saveInProgressMatch(snap)
+                val existingSlot = matchSlotFile(snap.state.matchId)
+                if (!existingSlot.exists()) {
+                    saveInProgressMatch(snap)
+                }
             }
             true
         }.getOrDefault(false)
@@ -1736,13 +1739,23 @@ class LocalStorageRepository(
         return loadInProgressMatches().firstOrNull { it.state.matchId == matchId }
     }
 
-    /** Returns true when no saved copy of [matchId] remains on disk. */
+    /** Returns true when no saved copy of [matchId] remains on disk (including legacy single-slot storage). */
     fun deleteInProgressMatch(matchId: String): Boolean {
         val direct = matchSlotFile(matchId)
         if (direct.exists()) {
             try { direct.delete() } catch (_: Throwable) {}
         }
-        return !direct.exists()
+        var legacySurvives = false
+        if (legacyActiveMatchFile.exists()) {
+            val legacyMatches = runCatching {
+                decodeActiveMatchSnapshot(JSONObject(legacyActiveMatchFile.readText()))?.state?.matchId == matchId
+            }.getOrDefault(false)
+            if (legacyMatches) {
+                try { legacyActiveMatchFile.delete() } catch (_: Throwable) {}
+                legacySurvives = legacyActiveMatchFile.exists()
+            }
+        }
+        return !direct.exists() && !legacySurvives
     }
 
     fun isAtSavedMatchCapacity(excludingMatchId: String? = null): Boolean {

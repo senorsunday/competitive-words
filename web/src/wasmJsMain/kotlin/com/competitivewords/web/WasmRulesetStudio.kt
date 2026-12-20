@@ -317,7 +317,7 @@ internal object WasmRulesetStudio {
                 val coord = Coord(x, y)
                 val b = bonuses[coord] ?: BonusSquareType.NONE
                 val token = when (b) {
-                    BonusSquareType.NONE -> if (startZone.contains(coord)) "◎" else "."
+                    BonusSquareType.NONE -> "."
                     BonusSquareType.DOUBLE_LETTER -> "2L"
                     BonusSquareType.TRIPLE_LETTER -> "3L"
                     BonusSquareType.QUADRUPLE_LETTER -> "4L"
@@ -342,49 +342,108 @@ internal object WasmRulesetStudio {
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) return errorJson("Board pattern input is empty.")
 
-        // Support JSON pattern object { name, width, height, bonuses/customOverrides }
+        // Support JSON pattern objects:
+        // 1) Android BoardPatternCodec format: { name, width, height, rows: ["...", ...] }
+        // 2) Override-list format: { name, width, height, customOverrides | bonuses: [{ x, y, bonus }, ...] }
         if (trimmed.startsWith("{")) {
             val obj = WasmJson.parseFlatObjectOrNull(trimmed)
                 ?: return errorJson("Invalid JSON board pattern.")
-            val width = obj["width"]?.toIntOrNull()
+            val name = Ruleset.sanitizeName(obj["name"] ?: "Imported Board").ifBlank { "Imported Board" }
+            val declaredW = obj["width"]?.toIntOrNull()
+            val declaredH = obj["height"]?.toIntOrNull()
+
+            if (obj.containsKey("rows")) {
+                val rawRows = obj["rows"]?.trim()
+                if (rawRows.isNullOrEmpty() || !rawRows.startsWith("[")) {
+                    return errorJson("JSON board pattern 'rows' must be an array of row strings.")
+                }
+                val rows = WasmJson.parseStringArray(rawRows).map { it.trim() }
+                if (rows.isEmpty() || rows.any { it.isEmpty() || it.startsWith("//") || it.startsWith("#!") }) {
+                    return errorJson("JSON board pattern 'rows' must contain non-empty board rows.")
+                }
+                val parsedGrid = parseGridRows(rows)
+                    ?: return errorJson("Unrecognized square token in JSON board 'rows'.")
+                val height = parsedGrid.size
+                val width = parsedGrid.first().size
+                if (parsedGrid.any { it.size != width }) {
+                    return errorJson("Every row in JSON board 'rows' must have the same number of columns ($width).")
+                }
+                if (width !in MIN_DIM..MAX_DIM || height !in MIN_DIM..MAX_DIM) {
+                    return errorJson("Board dimensions must be between $MIN_DIM and $MAX_DIM (got ${width}x$height).")
+                }
+                if (declaredW != null && declaredW != width) {
+                    return errorJson("JSON board width ($declaredW) does not match rows width ($width).")
+                }
+                if (declaredH != null && declaredH != height) {
+                    return errorJson("JSON board height ($declaredH) does not match rows count ($height).")
+                }
+                val bonuses = LinkedHashMap<Coord, BonusSquareType>()
+                for (y in 0 until height) {
+                    for (x in 0 until width) {
+                        val b = parsedGrid[y][x]
+                        if (b != BonusSquareType.NONE) bonuses[Coord(x, y)] = b
+                    }
+                }
+                val normalized = normalizePatternToCustomOverrides(width, height, bonuses)
+                return serializeParsedPattern(name, width, height, normalized)
+            }
+
+            val width = declaredW
                 ?: return errorJson("JSON board pattern must include width ($MIN_DIM..$MAX_DIM).")
-            val height = obj["height"]?.toIntOrNull()
+            val height = declaredH
                 ?: return errorJson("JSON board pattern must include height ($MIN_DIM..$MAX_DIM).")
             if (width !in MIN_DIM..MAX_DIM || height !in MIN_DIM..MAX_DIM) {
                 return errorJson("Board dimensions must be between $MIN_DIM and $MAX_DIM (got ${width}x$height).")
             }
-            val name = Ruleset.sanitizeName(obj["name"] ?: "Imported Board").ifBlank { "Imported Board" }
-            val rawList = obj["customOverrides"] ?: obj["bonuses"] ?: "[]"
+            val rawList = when {
+                obj.containsKey("customOverrides") -> obj["customOverrides"]
+                obj.containsKey("bonuses") -> obj["bonuses"]
+                else -> return errorJson("Unsupported JSON board format: expected 'rows', 'customOverrides', or 'bonuses'.")
+            }
+            if (rawList.isNullOrBlank() || WasmJson.parseObjectArrayOrNull(rawList) == null) {
+                return errorJson("JSON board pattern overrides must be a valid array.")
+            }
             val parsed = parseCustomOverrides(rawList, width, height)
             val normalized = normalizePatternToCustomOverrides(width, height, parsed)
             return serializeParsedPattern(name, width, height, normalized)
         }
 
-        // Otherwise parse Android-compatible ASCII grid text
+        // Otherwise parse Android-compatible ASCII grid text (compact single-char or whitespace/comma-separated)
         var parsedName = "Imported Board"
-        val gridRows = ArrayList<List<BonusSquareType>>()
+        val rawGridLines = ArrayList<String>()
         for (rawLine in trimmed.lines()) {
             val line = rawLine.trim()
             if (line.isEmpty()) continue
-            if (line.startsWith("#") || line.startsWith("//")) {
-                val comment = line.removePrefix("#").removePrefix("//").trim()
+            if (line.startsWith("//")) {
+                val comment = line.removePrefix("//").trim()
                 if (parsedName == "Imported Board" && comment.isNotEmpty()) {
-                    val cleaned = comment.replace(Regex("\\s*\\(\\d+x\\d+\\)\\s*$"), "").trim()
-                    if (cleaned.isNotEmpty()) parsedName = Ruleset.sanitizeName(cleaned).ifBlank { "Imported Board" }
+                    val cleaned = extractHeaderName(comment)
+                    if (cleaned.isNotEmpty()) parsedName = cleaned
                 }
                 continue
             }
-            val tokens = line.split(Regex("[\\s,]+")).filter { it.isNotEmpty() }
-            if (tokens.isEmpty()) continue
-            val row = ArrayList<BonusSquareType>(tokens.size)
-            for (tok in tokens) {
-                val mapped = parseAsciiToken(tok)
-                    ?: return errorJson("Unrecognized board square token '$tok'. Use ., 2L, 3L, 4L, 2W, 3W, X, or ◎.")
-                row.add(mapped)
+            if (line.startsWith("#")) {
+                // Distinguish comment headers ("# Name: Foo", "# Custom Board (15x15)")
+                // from real grid rows starting with a Blocked square ("###..###" or "# . 2W . #").
+                val isGridRow = !line.contains(':') && parseSingleGridLine(line)?.let { it.size in MIN_DIM..MAX_DIM } == true
+                if (!isGridRow) {
+                    val comment = line.removePrefix("#").trim()
+                    if (parsedName == "Imported Board" && comment.isNotEmpty()) {
+                        val cleaned = extractHeaderName(comment)
+                        if (cleaned.isNotEmpty()) parsedName = cleaned
+                    }
+                    continue
+                }
             }
+            rawGridLines.add(line)
+        }
+        if (rawGridLines.isEmpty()) return errorJson("No board rows found in pattern.")
+        val gridRows = ArrayList<List<BonusSquareType>>(rawGridLines.size)
+        for (line in rawGridLines) {
+            val row = parseSingleGridLine(line)
+                ?: return errorJson("Unrecognized board square token in row '$line'. Use ., d/2L, t/3L, q/4L, D/2W, T/3W, #/X, or ◎.")
             gridRows.add(row)
         }
-        if (gridRows.isEmpty()) return errorJson("No board rows found in pattern.")
         val height = gridRows.size
         val width = gridRows.first().size
         if (gridRows.any { it.size != width }) {
@@ -402,6 +461,49 @@ internal object WasmRulesetStudio {
         }
         val normalized = normalizePatternToCustomOverrides(width, height, bonuses)
         return serializeParsedPattern(parsedName, width, height, normalized)
+    }
+
+    private fun extractHeaderName(comment: String): String {
+        val candidate = when {
+            comment.startsWith("Name:", ignoreCase = true) -> comment.substringAfter(':').trim()
+            comment.startsWith("Size:", ignoreCase = true) ||
+                comment.startsWith("Legend:", ignoreCase = true) ||
+                comment.startsWith("Competitive Words", ignoreCase = true) -> ""
+            else -> comment.replace(Regex("\\s*\\(\\d+x\\d+\\)\\s*$"), "").trim()
+        }
+        return if (candidate.isNotEmpty()) Ruleset.sanitizeName(candidate) else ""
+    }
+
+    private fun parseGridRows(lines: List<String>): List<List<BonusSquareType>>? {
+        val out = ArrayList<List<BonusSquareType>>(lines.size)
+        for (line in lines) {
+            val row = parseSingleGridLine(line) ?: return null
+            out.add(row)
+        }
+        return out
+    }
+
+    private fun parseSingleGridLine(line: String): List<BonusSquareType>? {
+        val trimmed = line.trim()
+        if (trimmed.isEmpty()) return null
+        val hasSeparators = trimmed.any { it.isWhitespace() || it == ',' }
+        if (hasSeparators) {
+            val tokens = trimmed.split(Regex("[\\s,]+")).filter { it.isNotEmpty() }
+            if (tokens.isEmpty()) return null
+            val row = ArrayList<BonusSquareType>(tokens.size)
+            for (tok in tokens) {
+                val mapped = parseAsciiToken(tok) ?: return null
+                row.add(mapped)
+            }
+            return row
+        }
+        // Compact Android ASCII format: one character per square, preserving case (d=2L vs D=2W, t=3L vs T=3W).
+        val row = ArrayList<BonusSquareType>(trimmed.length)
+        for (ch in trimmed) {
+            val mapped = parseCompactChar(ch) ?: return null
+            row.add(mapped)
+        }
+        return row
     }
 
     fun parseCustomLanguageCodes(rawJson: String, fallbackLang: String): List<String> {
@@ -620,15 +722,10 @@ internal object WasmRulesetStudio {
             customLetters[key] = prev?.copy(count = (prev.count + spec.count).coerceAtMost(MAX_TILE_COUNT)) ?: spec
         }
         val customBySymbol = customLetters.values.groupBy { it.symbol }
-        val baseBlank = languageBase.specs.firstOrNull { it.isBlank }
         val seen = HashSet<String>()
         val result = ArrayList<TileSpec>(languageBase.specs.size + 4)
 
-        val blankCount = if (customBlanks.isNotEmpty()) {
-            customBlanks.sumOf { it.count }.coerceIn(0, MAX_TILE_COUNT)
-        } else {
-            baseBlank?.count ?: 0
-        }
+        val blankCount = customBlanks.sumOf { it.count }.coerceIn(0, MAX_TILE_COUNT)
         result.add(TileSpec("", blankCount, 0, isBlank = true))
 
         for (spec in languageBase.specs) {
@@ -715,20 +812,39 @@ internal object WasmRulesetStudio {
     }
 
     private fun parseBonusSquareType(raw: String?): BonusSquareType? {
-        val norm = raw?.trim()?.uppercase() ?: return null
+        val trimmed = raw?.trim() ?: return null
+        if (trimmed.isEmpty()) return null
+        val norm = trimmed.uppercase()
         BonusSquareType.entries.firstOrNull { it.name == norm }?.let { return it }
-        return parseAsciiToken(norm)
+        return parseAsciiToken(trimmed)
     }
 
-    private fun parseAsciiToken(raw: String): BonusSquareType? = when (raw.trim().uppercase()) {
-        ".", "-", "_", "NONE" -> BonusSquareType.NONE
-        "2L", "DL" -> BonusSquareType.DOUBLE_LETTER
-        "3L", "TL" -> BonusSquareType.TRIPLE_LETTER
-        "4L", "QL" -> BonusSquareType.QUADRUPLE_LETTER
-        "2W", "DW", "◎", "*", "★", "✦", "S" -> BonusSquareType.DOUBLE_WORD
-        "3W", "TW" -> BonusSquareType.TRIPLE_WORD
-        "X", "#", "■", "VOID", "WALL", "BLOCKED" -> BonusSquareType.BLOCKED
+    private fun parseCompactChar(ch: Char): BonusSquareType? = when (ch) {
+        '.', '-', '_' -> BonusSquareType.NONE
+        'd' -> BonusSquareType.DOUBLE_LETTER
+        't' -> BonusSquareType.TRIPLE_LETTER
+        'q', '4' -> BonusSquareType.QUADRUPLE_LETTER
+        'D', '◎', '*', '★', '✦', 'S', 's' -> BonusSquareType.DOUBLE_WORD
+        'T' -> BonusSquareType.TRIPLE_WORD
+        '#', 'X', 'x', '■' -> BonusSquareType.BLOCKED
         else -> null
+    }
+
+    private fun parseAsciiToken(raw: String): BonusSquareType? {
+        val trimmed = raw.trim()
+        if (trimmed.length == 1) {
+            parseCompactChar(trimmed[0])?.let { return it }
+        }
+        return when (trimmed.uppercase()) {
+            ".", "-", "_", "NONE" -> BonusSquareType.NONE
+            "2L", "DL" -> BonusSquareType.DOUBLE_LETTER
+            "3L", "TL" -> BonusSquareType.TRIPLE_LETTER
+            "4L", "QL" -> BonusSquareType.QUADRUPLE_LETTER
+            "2W", "DW", "◎", "*", "★", "✦", "S" -> BonusSquareType.DOUBLE_WORD
+            "3W", "TW" -> BonusSquareType.TRIPLE_WORD
+            "X", "#", "■", "VOID", "WALL", "BLOCKED" -> BonusSquareType.BLOCKED
+            else -> null
+        }
     }
 
     private fun normalizePatternToCustomOverrides(
