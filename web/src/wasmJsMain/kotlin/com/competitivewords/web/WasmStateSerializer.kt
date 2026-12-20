@@ -1243,6 +1243,11 @@ internal object WasmStateSerializer {
                             str("axis", w.axis.name)
                             int("score", w.totalScore)
                             int("length", w.length)
+                            int("startX", w.start.x)
+                            int("startY", w.start.y)
+                            arr("coords") {
+                                for (c in w.coords()) obj { int("x", c.x); int("y", c.y) }
+                            }
                         }
                     }
                 }

@@ -153,7 +153,7 @@ object BoardPaletteTokens {
     const val LIGHT_OUTLINE_VARIANT_HEX = 0xFFD3CFC5L
     const val LIGHT_BOARD_BACKDROP_HEX = 0xFFDAD5C9L
     const val LIGHT_EMPTY_CELL_HEX = 0xFFECE9E1L
-    const val LIGHT_GRID_LINE_HEX = 0xFF8C867AL
+    const val LIGHT_GRID_LINE_HEX = 0xFF7A7468L
 
     // Material 3 Dark Theme semantic tokens (AAA verified)
     const val DARK_PRIMARY_HEX = 0xFF8CD3FFL
@@ -177,7 +177,7 @@ object BoardPaletteTokens {
     const val DARK_OUTLINE_VARIANT_HEX = 0xFF343C47L
     const val DARK_BOARD_BACKDROP_HEX = 0xFF0E1114L
     const val DARK_EMPTY_CELL_HEX = 0xFF1E232AL
-    const val DARK_GRID_LINE_HEX = 0xFF4A5362L
+    const val DARK_GRID_LINE_HEX = 0xFF667285L
 
     // High-Contrast AAA Light Theme tokens
     const val HC_LIGHT_PRIMARY_HEX = 0xFF003355L
@@ -352,10 +352,10 @@ object BoardPaletteTokens {
             label = "Warm Ivory",
             emptyCellLight = 0xFFECE9E1L,
             emptyCellDark = 0xFF1E232AL,
-            gridLineLight = 0xFF8C867AL,
-            gridLineDark = 0xFF4A5362L,
+            gridLineLight = 0xFF7A7468L,
+            gridLineDark = 0xFF667285L,
             swatchPrimary = 0xFFECE9E1L,
-            swatchSecondary = 0xFF8C867AL
+            swatchSecondary = 0xFF7A7468L
         ),
         BoardThemeSpec(
             id = BOARD_THEME_TOURNAMENT_EMERALD,
@@ -363,7 +363,7 @@ object BoardPaletteTokens {
             emptyCellLight = 0xFFD5E9DCL,
             emptyCellDark = 0xFF133024L,
             gridLineLight = 0xFF5A8A70L,
-            gridLineDark = 0xFF2E6B52L,
+            gridLineDark = 0xFF4A8F72L,
             swatchPrimary = 0xFF1D5B42L,
             swatchSecondary = 0xFFD5E9DCL
         ),
@@ -373,7 +373,7 @@ object BoardPaletteTokens {
             emptyCellLight = 0xFFE7D8C4L,
             emptyCellDark = 0xFF2D2118L,
             gridLineLight = 0xFF8A6B52L,
-            gridLineDark = 0xFF6B503BL,
+            gridLineDark = 0xFF8C6D54L,
             swatchPrimary = 0xFF785134L,
             swatchSecondary = 0xFFE7D8C4L
         ),
@@ -393,7 +393,7 @@ object BoardPaletteTokens {
             emptyCellLight = 0xFFDFE3F0L,
             emptyCellDark = 0xFF1D2238L,
             gridLineLight = 0xFF6A739CL,
-            gridLineDark = 0xFF4F5A88L,
+            gridLineDark = 0xFF6D79ADL,
             swatchPrimary = 0xFF394375L,
             swatchSecondary = 0xFFDFE3F0L
         ),

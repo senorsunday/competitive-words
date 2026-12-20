@@ -327,6 +327,11 @@ test('Solo & Daily Challenges: Clear the Bag, Speed Blitz, Daily Puzzle, Board C
   const gl = j(api.startMode(JSON.stringify({ gameMode: 'GRIDLOCK_SMALL', language: 'en', isoDate: '2026-05-10' })));
   assert.equal(gl.ok, true);
   assert.equal(gl.state.gridlock.size, 5);
+  for (const w of gl.state.gridlock.words) {
+    assert.equal(typeof w.startX, 'number');
+    assert.equal(typeof w.startY, 'number');
+    assert.ok(Array.isArray(w.coords) && w.coords.length === w.length, 'Gridlock word should serialize all tile coords');
+  }
   const shifted = j(api.applySeatAction(0, JSON.stringify({ type: 'GRIDLOCK_SHIFT', axis: 'ROW', index: 0, delta: 1 })));
   assert.equal(shifted.ok, true);
   assert.equal(shifted.state.gridlock.shiftsUsed, 1);

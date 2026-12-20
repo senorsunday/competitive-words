@@ -69,6 +69,8 @@
   let mp = null;
   let lastPreviewValid = false;
   let lastPreviewScore = 0;
+  let gridlockSelectedCoord = null;
+  let gridlockHighlightedWordKey = null;
 
   // Android-matched Screen & Home Tab state
   let activeScreen = 'home'; // 'home' | 'match'
@@ -364,6 +366,20 @@
     try { localStorage.setItem('cw-theme', next); } catch {}
   }
 
+  function hexRelativeLuminance(hex) {
+    const clean = String(hex || '').replace('#', '').trim();
+    if (clean.length !== 6) return 0.9;
+    const lin = (c) => {
+      const v = c / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return 0.9;
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  }
+
   function applyThemeTokens(themeName) {
     const tokens = catalog?.themeTokens;
     if (!tokens) return;
@@ -415,7 +431,7 @@
     // Board Theme + Monochrome / High Contrast empty-cell & grid-line resolution (mirrors Android BoardPalette)
     const boardSpec = tokens.boardThemes?.find((b) => b.id === displayPrefs.boardTheme) || tokens.boardThemes?.[0];
     let emptyCellHex = scheme?.cell || (isDark ? '#1e232a' : '#ece9e1');
-    let gridLineHex = scheme?.gridLine || (isDark ? '#4a5362' : '#8c867a');
+    let gridLineHex = scheme?.gridLine || (isDark ? '#667285' : '#7a7468');
     if (displayPrefs.colorVision === 'MONOCHROME') {
       emptyCellHex = isDark ? '#1a1a1a' : '#f2f2f2';
     } else if (!hc && boardSpec) {
@@ -441,17 +457,23 @@
       rootStyle.setProperty('--bonus-start', bonusSet.start);
     }
 
-    // Tile Theme + Draft / Last-Move shared tokens
+    // Tile Theme + Draft / Last-Move shared tokens + WCAG-adapted blank tile ink/border
     const tileSpec = tokens.tileThemes?.find((t) => t.id === displayPrefs.tileTheme) || tokens.tileThemes?.[0];
+    let activeTileFace = '#fff8e7';
     if (tileSpec) {
+      activeTileFace = tileSpec.face;
       rootStyle.setProperty('--tile-face', tileSpec.face);
       rootStyle.setProperty('--tile-ink', tileSpec.ink);
       rootStyle.setProperty('--tile-border', tileSpec.border);
     } else if (tokens.tile) {
+      activeTileFace = tokens.tile.face;
       rootStyle.setProperty('--tile-face', tokens.tile.face);
       rootStyle.setProperty('--tile-ink', tokens.tile.ink);
       if (tokens.tile.border) rootStyle.setProperty('--tile-border', tokens.tile.border);
     }
+    const isDarkTileFace = hexRelativeLuminance(activeTileFace) < 0.35;
+    rootStyle.setProperty('--tile-blank-ink', isDarkTileFace ? '#8cd3ff' : '#004c8c');
+    rootStyle.setProperty('--tile-blank-border', isDarkTileFace ? '#8cd3ff' : '#004c8c');
     if (tokens.tile) {
       rootStyle.setProperty('--tile-draft-face', tokens.tile.draftFace);
       rootStyle.setProperty('--tile-last-face', tokens.tile.lastMoveFace);
@@ -1721,6 +1743,8 @@
     peelSelectedCoords = [];
     selectedRackTileId = null;
     cursor = null;
+    gridlockSelectedCoord = null;
+    gridlockHighlightedWordKey = null;
     swapMode = false;
     giftMode = false;
     swapSelectedIds.clear();
@@ -1766,6 +1790,7 @@
 
     el('board-frame').classList.toggle('hidden', isPractice);
     el('practice-stage').classList.toggle('hidden', !isPractice);
+    el('board-coord-shell')?.classList.toggle('hidden', isPractice || isGridlock);
     el('board-grid').classList.toggle('hidden', isPractice || isGridlock);
     el('gridlock-stage').classList.toggle('hidden', !isGridlock);
     el('preview-bar').classList.toggle('hidden', isPractice || isGridlock);
@@ -1797,16 +1822,22 @@
   }
 
   function renderHeader() {
+    const isGridlock = matchState.modeFamily === 'GRIDLOCK' && matchState.gridlock;
     const topo = matchState.wrapH && matchState.wrapV
       ? ' · Torus'
       : matchState.wrapH
         ? ' · H-Wrap'
         : '';
-    const dims = matchState.board.width > 0 ? ` (${matchState.board.width}×${matchState.board.height}${topo})` : '';
+    const dims = !isGridlock && matchState.board.width > 0 ? ` (${matchState.board.width}×${matchState.board.height}${topo})` : '';
     el('active-ruleset-pill').textContent = `${matchState.rulesetName}${dims}`;
     const bagSub = el('topbar-bag-text');
     if (bagSub) {
-      bagSub.textContent = matchState.board.width > 0 ? `${matchState.remainingBagCount} tiles left` : '';
+      if (isGridlock) {
+        const gl = matchState.gridlock;
+        bagSub.textContent = `${gl.wordCount} word${gl.wordCount === 1 ? '' : 's'} · ${gl.shiftsUsed} shift${gl.shiftsUsed === 1 ? '' : 's'}`;
+      } else {
+        bagSub.textContent = matchState.board.width > 0 ? `${matchState.remainingBagCount} tiles left` : '';
+      }
     }
     el('bag-count-badge').textContent = String(matchState.remainingBagCount);
     el('dict-badge').textContent =
@@ -2609,22 +2640,54 @@
         cell.setAttribute('role', 'gridcell');
         const isRoving = x === focusX && y === focusY;
         cell.setAttribute('tabindex', isRoving ? '0' : '-1');
-        cell.setAttribute('aria-label', `${String.fromCharCode(65 + (x % 26))}${y + 1}`);
         if (isRoving) cellToFocus = cell;
         cell.dataset.x = String(x);
         cell.dataset.y = String(y);
 
         const bonus = bonusMap.get(key);
-        if (bonus) cell.classList.add(`bonus-${bonus.type}`);
-        if (startSet.has(key)) cell.classList.add('is-start');
-        if (isInShiftHighlight(x, y)) cell.classList.add('shift-highlight');
-        if (territoryMap.has(key)) cell.classList.add(`territory-${territoryMap.get(key) % 4}`);
-        if (crownSet.has(key)) cell.classList.add('crown-zone');
-        if (itemDropSet.has(key)) cell.classList.add('item-drop');
-        if (blastSet.has(key)) cell.classList.add('blast-crater');
-        if (northSet.has(key)) cell.classList.add('bridge-north');
-        if (southSet.has(key)) cell.classList.add('bridge-south');
-        if (dangerRingSet.has(key)) cell.classList.add('decay-danger');
+        const ariaParts = [`${String.fromCharCode(65 + (x % 26))}${y + 1}`];
+        if (bonus) {
+          cell.classList.add(`bonus-${bonus.type}`);
+          ariaParts.push(bonus.type.replace(/_/g, ' ').toLowerCase());
+        }
+        if (startSet.has(key)) {
+          cell.classList.add('is-start');
+          ariaParts.push('start zone');
+        }
+        if (isInShiftHighlight(x, y)) {
+          cell.classList.add('shift-highlight');
+          ariaParts.push('scheduled shift');
+        }
+        if (territoryMap.has(key)) {
+          const owner = territoryMap.get(key);
+          cell.classList.add(`territory-${owner % 4}`);
+          const ownerName = matchState.seats?.[owner]?.displayName || `Player ${owner + 1}`;
+          ariaParts.push(`territory ${ownerName}`);
+        }
+        if (crownSet.has(key)) {
+          cell.classList.add('crown-zone');
+          ariaParts.push('crown zone');
+        }
+        if (itemDropSet.has(key)) {
+          cell.classList.add('item-drop');
+          ariaParts.push('item drop');
+        }
+        if (blastSet.has(key)) {
+          cell.classList.add('blast-crater');
+          ariaParts.push('blast crater');
+        }
+        if (northSet.has(key)) {
+          cell.classList.add('bridge-north');
+          ariaParts.push('north anchor');
+        }
+        if (southSet.has(key)) {
+          cell.classList.add('bridge-south');
+          ariaParts.push('south anchor');
+        }
+        if (dangerRingSet.has(key)) {
+          cell.classList.add('decay-danger');
+          ariaParts.push('decay danger');
+        }
 
         const placed = placedMap.get(key);
         const draft = draftMap.get(key);
@@ -2635,6 +2698,7 @@
           const tileObj = rackMap.get(draft.tileId);
           const sym = tileObj?.isBlank ? (draft.blank || '?') : (tileObj?.symbol || '');
           const pts = tileObj?.points ?? 0;
+          ariaParts.push(`draft tile ${sym} (${pts} pts)`);
           const tileNode = createBoardTileNode(sym, pts, Boolean(tileObj?.isBlank), true, false);
           tileNode.draggable = true;
           tileNode.addEventListener('dragstart', (ev) => {
@@ -2643,13 +2707,24 @@
           cell.appendChild(tileNode);
         } else if (placed) {
           cell.classList.add('has-tile');
+          ariaParts.push(`tile ${placed.symbol}${placed.isBlank ? ' blank' : ''} (${placed.points} pts)`);
           const tileNode = createBoardTileNode(placed.symbol, placed.points, placed.isBlank, false, placed.isLastTurn);
-          if (peelSet.has(key)) tileNode.classList.add('is-peel-selected');
-          if (stackedSet.has(key)) tileNode.classList.add('is-stacked');
-          if (cagedSet.has(key)) tileNode.classList.add('is-caged');
+          if (peelSet.has(key)) {
+            tileNode.classList.add('is-peel-selected');
+            ariaParts.push('selected for peel');
+          }
+          if (stackedSet.has(key)) {
+            tileNode.classList.add('is-stacked');
+            ariaParts.push('stacked');
+          }
+          if (cagedSet.has(key)) {
+            tileNode.classList.add('is-caged');
+            ariaParts.push('caged');
+          }
           cell.appendChild(tileNode);
         } else if (ghost) {
           cell.classList.add('has-tile');
+          ariaParts.push(`ghost tile ${ghost.symbol}`);
           const ghostNode = createBoardTileNode(ghost.symbol, ghost.points, ghost.isBlank, false, false);
           ghostNode.classList.add('is-ghost');
           cell.appendChild(ghostNode);
@@ -2673,13 +2748,43 @@
           }
         }
 
+        // Non-color-only corner badges for special modes (visible over placed tiles too)
+        if (northSet.has(key)) {
+          const nb = document.createElement('span');
+          nb.className = 'cell-mode-badge bridge-n';
+          nb.setAttribute('aria-hidden', 'true');
+          nb.textContent = 'N';
+          cell.appendChild(nb);
+        } else if (southSet.has(key)) {
+          const sb = document.createElement('span');
+          sb.className = 'cell-mode-badge bridge-s';
+          sb.setAttribute('aria-hidden', 'true');
+          sb.textContent = 'S';
+          cell.appendChild(sb);
+        } else if (crownSet.has(key) && !placed && !draft) {
+          const cb = document.createElement('span');
+          cb.className = 'cell-mode-badge';
+          cb.setAttribute('aria-hidden', 'true');
+          cb.textContent = '♛';
+          cell.appendChild(cb);
+        } else if (territoryMap.has(key)) {
+          const tb = document.createElement('span');
+          tb.className = 'cell-mode-badge territory-tag';
+          tb.setAttribute('aria-hidden', 'true');
+          tb.textContent = `P${territoryMap.get(key) + 1}`;
+          cell.appendChild(tb);
+        }
+
         if (bombMap.has(key)) {
           cell.classList.add('bomb-cell');
+          ariaParts.push(`bomb fuse ${bombMap.get(key)}`);
           const badge = document.createElement('span');
           badge.className = 'cell-badge';
           badge.textContent = `💣${bombMap.get(key)}`;
           cell.appendChild(badge);
         }
+
+        cell.setAttribute('aria-label', ariaParts.join(', '));
 
         cell.addEventListener('click', () => handleCellClick(x, y, bonus, placed, draft));
         cell.addEventListener('dragover', (ev) => {
@@ -2700,19 +2805,137 @@
     }
   }
 
+  function gridlockWordKey(w) {
+    return `${w.axis || 'H'}_${w.startX ?? ''}_${w.startY ?? ''}_${w.word}`;
+  }
+
+  function gridlockWordCoords(w) {
+    if (Array.isArray(w?.coords) && w.coords.length) {
+      return w.coords.map((c) => `${c.x},${c.y}`);
+    }
+    if (typeof w?.startX === 'number' && typeof w?.startY === 'number' && typeof w?.length === 'number') {
+      const out = [];
+      for (let i = 0; i < w.length; i++) {
+        const cx = w.axis === 'HORIZONTAL' ? w.startX + i : w.startX;
+        const cy = w.axis === 'VERTICAL' ? w.startY + i : w.startY;
+        out.push(`${cx},${cy}`);
+      }
+      return out;
+    }
+    return [];
+  }
+
+  function buildGridlockWordButton(w) {
+    const key = gridlockWordKey(w);
+    const isVert = w.axis === 'VERTICAL';
+    const isActive = gridlockHighlightedWordKey === key;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `gl-word-btn${isVert ? ' axis-vert' : ''}${isActive ? ' active' : ''}`;
+    btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    btn.textContent = `${isVert ? '↓' : '→'} ${w.word} (+${w.score})`;
+    btn.addEventListener('click', () => {
+      if (gridlockHighlightedWordKey === key) {
+        gridlockHighlightedWordKey = null;
+      } else {
+        gridlockHighlightedWordKey = key;
+        if (typeof w.startX === 'number' && typeof w.startY === 'number') {
+          gridlockSelectedCoord = { x: w.startX, y: w.startY };
+        }
+      }
+      renderGridlockStage();
+      renderSideFeeds();
+    });
+    return btn;
+  }
+
+  function shiftGridlockAndFollowSelection(axis, index, delta) {
+    const gl = matchState?.gridlock;
+    if (!gl || matchState.status === 'FINISHED') return;
+    const n = gl.size;
+    if (gridlockSelectedCoord) {
+      if (axis === 'ROW' && gridlockSelectedCoord.y === index) {
+        gridlockSelectedCoord = { x: ((gridlockSelectedCoord.x + delta) % n + n) % n, y: index };
+      } else if (axis === 'COLUMN' && gridlockSelectedCoord.x === index) {
+        gridlockSelectedCoord = { x: index, y: ((gridlockSelectedCoord.y + delta) % n + n) % n };
+      }
+    }
+    dispatchAction({ type: 'GRIDLOCK_SHIFT', axis, index, delta });
+  }
+
   function renderGridlockStage() {
     const stage = el('gridlock-stage');
     const gl = matchState.gridlock;
     if (!gl) return;
     const size = gl.size;
     const locked = matchState.status === 'FINISHED';
-    stage.style.gridTemplateColumns = `auto repeat(${size}, minmax(0, 1fr)) auto`;
+    const showPerimeterArrows = size <= 6;
+    stage.style.gridTemplateColumns = '';
     stage.textContent = '';
+
+    const words = gl.words || [];
+    const highlightedWord = words.find((w) => gridlockWordKey(w) === gridlockHighlightedWordKey) || null;
+    if (!highlightedWord) gridlockHighlightedWordKey = null;
+    const spotlightSet = new Set(highlightedWord ? gridlockWordCoords(highlightedWord) : []);
+
+    if (gridlockSelectedCoord) {
+      gridlockSelectedCoord = {
+        x: Math.max(0, Math.min(size - 1, gridlockSelectedCoord.x)),
+        y: Math.max(0, Math.min(size - 1, gridlockSelectedCoord.y))
+      };
+    } else if (!showPerimeterArrows) {
+      gridlockSelectedCoord = { x: Math.floor(size / 2), y: Math.floor(size / 2) };
+    }
 
     const tilesMap = new Map(matchState.board.tiles.map((t) => [`${t.x},${t.y}`, t]));
     const hSet = new Set(gl.horizontalCells.map((c) => `${c.x},${c.y}`));
     const vSet = new Set(gl.verticalCells.map((c) => `${c.x},${c.y}`));
     const iSet = new Set(gl.intersectionCells.map((c) => `${c.x},${c.y}`));
+
+    // 1. Visual legend (color + directional bar shape so meaning never relies on color alone)
+    const legend = document.createElement('div');
+    legend.className = 'gl-legend';
+    const legendItems = document.createElement('div');
+    legendItems.className = 'gl-legend-items';
+    for (const [cls, text] of [['horiz', 'Across (→)'], ['vert', 'Down (↓)'], ['both', 'Crossing (✚)']]) {
+      const item = document.createElement('span');
+      item.className = 'gl-legend-item';
+      const sw = document.createElement('span');
+      sw.className = `gl-swatch ${cls}`;
+      sw.setAttribute('aria-hidden', 'true');
+      const lbl = document.createElement('span');
+      lbl.textContent = text;
+      item.appendChild(sw);
+      item.appendChild(lbl);
+      legendItems.appendChild(item);
+    }
+    const hint = document.createElement('span');
+    hint.className = 'gl-legend-hint';
+    hint.textContent = showPerimeterArrows
+      ? 'Drag row/col or tap arrows'
+      : 'Drag row/col, or tap tile + nudge below';
+    legend.appendChild(legendItems);
+    legend.appendChild(hint);
+    stage.appendChild(legend);
+
+    // 2. Gridlock Matrix
+    const matrix = document.createElement('div');
+    matrix.className = showPerimeterArrows ? 'gl-matrix' : 'gl-matrix gl-compact-grid';
+    matrix.setAttribute('role', 'grid');
+    matrix.setAttribute('aria-label', `Daily Gridlock ${size} by ${size} puzzle`);
+    matrix.style.gridTemplateColumns = showPerimeterArrows
+      ? `auto repeat(${size}, minmax(0, 1fr)) auto`
+      : `repeat(${size}, minmax(0, 1fr))`;
+
+    const cellNodes = [];
+    const setLaneHover = (axis, index, active) => {
+      for (const cNode of cellNodes) {
+        const cx = Number(cNode.dataset.x);
+        const cy = Number(cNode.dataset.y);
+        const hit = active && (axis === 'ROW' ? cy === index : cx === index);
+        cNode.classList.toggle('gl-lane-hover', hit);
+      }
+    };
 
     const makeArrow = (label, aria, axis, index, delta) => {
       const b = document.createElement('button');
@@ -2721,43 +2944,210 @@
       b.textContent = label;
       b.setAttribute('aria-label', aria);
       b.disabled = locked;
-      b.addEventListener('click', () => dispatchAction({ type: 'GRIDLOCK_SHIFT', axis, index, delta }));
+      b.addEventListener('mouseenter', () => setLaneHover(axis, index, true));
+      b.addEventListener('mouseleave', () => setLaneHover(axis, index, false));
+      b.addEventListener('focus', () => setLaneHover(axis, index, true));
+      b.addEventListener('blur', () => setLaneHover(axis, index, false));
+      b.addEventListener('click', () => shiftGridlockAndFollowSelection(axis, index, delta));
       return b;
     };
 
-    // Top row: corner + column UP arrows + corner
-    stage.appendChild(document.createElement('div'));
-    for (let x = 0; x < size; x++) {
-      stage.appendChild(makeArrow('▲', `Shift column ${x + 1} up`, 'COLUMN', x, -1));
-    }
-    stage.appendChild(document.createElement('div'));
-
-    // Middle rows: left arrow + cells + right arrow
-    for (let y = 0; y < size; y++) {
-      stage.appendChild(makeArrow('◀', `Shift row ${y + 1} left`, 'ROW', y, -1));
-      for (let x = 0; x < size; x++) {
-        const key = `${x},${y}`;
-        const cell = document.createElement('div');
-        cell.className = 'cell has-tile';
-        const t = tilesMap.get(key);
-        if (t) {
-          const tileNode = createBoardTileNode(t.symbol, t.points, false, false, false);
-          if (iSet.has(key)) tileNode.classList.add('gl-both');
-          else if (hSet.has(key)) tileNode.classList.add('gl-horiz');
-          else if (vSet.has(key)) tileNode.classList.add('gl-vert');
-          cell.appendChild(tileNode);
-        }
-        stage.appendChild(cell);
+    // Direct pointer swipe/drag state for intuitive shifting on touch and desktop
+    let dragState = null;
+    const clearDrag = () => { dragState = null; };
+    const handlePointerMove = (ev) => {
+      if (!dragState || ev.pointerId !== dragState.pointerId || dragState.shifted || locked) return;
+      const dx = ev.clientX - dragState.startX;
+      const dy = ev.clientY - dragState.startY;
+      const thresh = Math.max(18, dragState.cellWidth * 0.38);
+      if (Math.abs(dx) < thresh && Math.abs(dy) < thresh) return;
+      dragState.shifted = true;
+      if (Math.abs(dx) >= Math.abs(dy)) {
+        shiftGridlockAndFollowSelection('ROW', dragState.y, dx > 0 ? 1 : -1);
+      } else {
+        shiftGridlockAndFollowSelection('COLUMN', dragState.x, dy > 0 ? 1 : -1);
       }
-      stage.appendChild(makeArrow('▶', `Shift row ${y + 1} right`, 'ROW', y, 1));
+    };
+
+    const makeTileCell = (x, y) => {
+      const key = `${x},${y}`;
+      const cell = document.createElement('div');
+      cell.className = 'gl-cell';
+      cell.setAttribute('role', 'gridcell');
+      cell.dataset.x = String(x);
+      cell.dataset.y = String(y);
+      const isSelected = Boolean(gridlockSelectedCoord && gridlockSelectedCoord.x === x && gridlockSelectedCoord.y === y);
+      const isRoving = isSelected || (!gridlockSelectedCoord && x === 0 && y === 0);
+      cell.setAttribute('tabindex', isRoving ? '0' : '-1');
+      if (isSelected) cell.classList.add('gl-selected');
+      if (gridlockSelectedCoord && (gridlockSelectedCoord.x === x || gridlockSelectedCoord.y === y)) {
+        cell.classList.add('gl-lane-active');
+      }
+
+      const t = tilesMap.get(key);
+      const statusText = iSet.has(key)
+        ? 'in horizontal and vertical words'
+        : hSet.has(key)
+          ? 'in horizontal word'
+          : vSet.has(key)
+            ? 'in vertical word'
+            : 'not in a word';
+      cell.setAttribute(
+        'aria-label',
+        `Row ${y + 1}, Column ${x + 1}: ${t ? `${t.symbol}, ${t.points} points` : 'empty'}, ${statusText}`
+      );
+
+      if (t) {
+        const tileNode = createBoardTileNode(t.symbol, t.points, false, false, false);
+        tileNode.classList.add('gl-tile');
+        if (iSet.has(key)) tileNode.classList.add('gl-both');
+        else if (hSet.has(key)) tileNode.classList.add('gl-horiz');
+        else if (vSet.has(key)) tileNode.classList.add('gl-vert');
+        if (spotlightSet.has(key)) tileNode.classList.add('gl-word-spotlight');
+        cell.appendChild(tileNode);
+      }
+
+      cell.addEventListener('pointerdown', (ev) => {
+        if (locked) return;
+        const rect = cell.getBoundingClientRect();
+        dragState = {
+          pointerId: ev.pointerId,
+          startX: ev.clientX,
+          startY: ev.clientY,
+          x,
+          y,
+          cellWidth: rect.width || 44,
+          shifted: false
+        };
+        if (typeof cell.setPointerCapture === 'function') {
+          try { cell.setPointerCapture(ev.pointerId); } catch {}
+        }
+      });
+      cell.addEventListener('pointermove', handlePointerMove);
+      cell.addEventListener('pointerup', (ev) => {
+        const wasShift = Boolean(dragState && dragState.pointerId === ev.pointerId && dragState.shifted);
+        clearDrag();
+        if (wasShift) return;
+        gridlockSelectedCoord = { x, y };
+        const matchingWord = words.find((w) => gridlockWordCoords(w).includes(key));
+        gridlockHighlightedWordKey = matchingWord ? gridlockWordKey(matchingWord) : null;
+        renderGridlockStage();
+        renderSideFeeds();
+      });
+      cell.addEventListener('pointercancel', clearDrag);
+
+      cellNodes.push(cell);
+      return cell;
+    };
+
+    if (showPerimeterArrows) {
+      matrix.appendChild(document.createElement('div'));
+      for (let x = 0; x < size; x++) {
+        matrix.appendChild(makeArrow('▲', `Shift column ${x + 1} up`, 'COLUMN', x, -1));
+      }
+      matrix.appendChild(document.createElement('div'));
+
+      for (let y = 0; y < size; y++) {
+        matrix.appendChild(makeArrow('◀', `Shift row ${y + 1} left`, 'ROW', y, -1));
+        for (let x = 0; x < size; x++) {
+          matrix.appendChild(makeTileCell(x, y));
+        }
+        matrix.appendChild(makeArrow('▶', `Shift row ${y + 1} right`, 'ROW', y, 1));
+      }
+
+      matrix.appendChild(document.createElement('div'));
+      for (let x = 0; x < size; x++) {
+        matrix.appendChild(makeArrow('▼', `Shift column ${x + 1} down`, 'COLUMN', x, 1));
+      }
+      matrix.appendChild(document.createElement('div'));
+    } else {
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          matrix.appendChild(makeTileCell(x, y));
+        }
+      }
+    }
+    stage.appendChild(matrix);
+
+    // 3. Precision Row/Column Nudge Controls for 10x10 & 15x15 (44x44 WCAG touch targets)
+    if (!showPerimeterArrows && gridlockSelectedCoord) {
+      const sel = gridlockSelectedCoord;
+      const nudgeBar = document.createElement('div');
+      nudgeBar.className = 'gl-nudge-bar';
+
+      const makeNudgeGroup = (labelText, prevGlyph, prevAria, nextGlyph, nextAria, axis, idx) => {
+        const grp = document.createElement('div');
+        grp.className = 'gl-nudge-group';
+        const prevBtn = document.createElement('button');
+        prevBtn.type = 'button';
+        prevBtn.className = 'gl-nudge-btn';
+        prevBtn.textContent = prevGlyph;
+        prevBtn.setAttribute('aria-label', prevAria);
+        prevBtn.disabled = locked;
+        prevBtn.addEventListener('click', () => shiftGridlockAndFollowSelection(axis, idx, -1));
+
+        const lbl = document.createElement('span');
+        lbl.className = 'gl-nudge-label';
+        lbl.textContent = labelText;
+
+        const nextBtn = document.createElement('button');
+        nextBtn.type = 'button';
+        nextBtn.className = 'gl-nudge-btn';
+        nextBtn.textContent = nextGlyph;
+        nextBtn.setAttribute('aria-label', nextAria);
+        nextBtn.disabled = locked;
+        nextBtn.addEventListener('click', () => shiftGridlockAndFollowSelection(axis, idx, 1));
+
+        grp.appendChild(prevBtn);
+        grp.appendChild(lbl);
+        grp.appendChild(nextBtn);
+        return grp;
+      };
+
+      nudgeBar.appendChild(
+        makeNudgeGroup(`Row ${sel.y + 1}`, '◀', `Shift row ${sel.y + 1} left`, '▶', `Shift row ${sel.y + 1} right`, 'ROW', sel.y)
+      );
+      nudgeBar.appendChild(
+        makeNudgeGroup(`Col ${sel.x + 1}`, '▲', `Shift column ${sel.x + 1} up`, '▼', `Shift column ${sel.x + 1} down`, 'COLUMN', sel.x)
+      );
+      stage.appendChild(nudgeBar);
     }
 
-    // Bottom row: corner + column DOWN arrows + corner
-    stage.appendChild(document.createElement('div'));
-    for (let x = 0; x < size; x++) {
-      stage.appendChild(makeArrow('▼', `Shift column ${x + 1} down`, 'COLUMN', x, 1));
+    // 4. Inline Words Formed strip (immediately visible below the board; click any word to spotlight on grid)
+    const wordsStrip = document.createElement('div');
+    wordsStrip.className = 'gl-words-strip';
+    const stripHead = document.createElement('div');
+    stripHead.className = 'gl-words-strip-head';
+    const stripTitle = document.createElement('span');
+    stripTitle.textContent = `Words Formed (${gl.wordCount})`;
+    stripHead.appendChild(stripTitle);
+    if (gl.intersectionBonus > 0) {
+      const ib = document.createElement('span');
+      ib.className = 'hud-chip gold';
+      ib.textContent = `✚ Crossings +${gl.intersectionBonus}`;
+      stripHead.appendChild(ib);
+    } else if (words.length) {
+      const tip = document.createElement('span');
+      tip.className = 'gl-legend-hint';
+      tip.textContent = 'Tap a word to spotlight it';
+      stripHead.appendChild(tip);
     }
-    stage.appendChild(document.createElement('div'));
+    wordsStrip.appendChild(stripHead);
+
+    if (!words.length) {
+      const empty = document.createElement('span');
+      empty.className = 'muted';
+      empty.textContent = 'Shift rows & columns to align 3+ letter words.';
+      wordsStrip.appendChild(empty);
+    } else {
+      const chipsWrap = document.createElement('div');
+      chipsWrap.className = 'practice-word-chips';
+      for (const w of words) {
+        chipsWrap.appendChild(buildGridlockWordButton(w));
+      }
+      wordsStrip.appendChild(chipsWrap);
+    }
+    stage.appendChild(wordsStrip);
   }
 
   function renderPracticeStage() {
@@ -2797,6 +3187,7 @@
 
       const pmSel = document.createElement('select');
       pmSel.className = 'btn btn-sm';
+      pmSel.setAttribute('aria-label', 'Practice mode');
       for (const pm of catalog.practiceModes || [{ id: 'STANDARD', name: 'Standard' }]) {
         const opt = document.createElement('option');
         opt.value = pm.id;
@@ -2821,6 +3212,7 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'rack-tile';
+        btn.setAttribute('aria-label', tile.isBlank ? 'Blank tile, 0 points' : `Tile ${tile.symbol}, ${tile.points} points`);
         const l = document.createElement('span');
         l.className = 'tile-letter';
         l.textContent = tile.isBlank ? '?' : tile.symbol;
@@ -2846,6 +3238,7 @@
       const input = document.createElement('input');
       input.id = 'practice-guess-input';
       input.type = 'text';
+      input.setAttribute('aria-label', 'Guess a word from your rack');
       input.value = practiceDraftText;
       input.placeholder = 'Type or tap letters to guess a word…';
       input.autocomplete = 'off';
@@ -2932,13 +3325,25 @@
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'hook-letter-btn';
-        b.textContent = letter;
         if (hd.checked) {
-          if (validSet.has(letter)) b.classList.add('correct');
-          else if (guessedSet.has(letter)) b.classList.add('wrong');
+          if (validSet.has(letter)) {
+            b.classList.add('correct');
+            b.textContent = `${letter} ✓`;
+            b.setAttribute('aria-label', `${letter}, valid hook`);
+          } else if (guessedSet.has(letter)) {
+            b.classList.add('wrong');
+            b.textContent = `${letter} ✕`;
+            b.setAttribute('aria-label', `${letter}, not a valid hook`);
+          } else {
+            b.textContent = letter;
+            b.setAttribute('aria-label', letter);
+          }
           b.disabled = true;
         } else {
-          if (hookSelectedLetters.has(letter)) b.classList.add('picked');
+          const isPicked = hookSelectedLetters.has(letter);
+          b.textContent = letter;
+          b.setAttribute('aria-pressed', isPicked ? 'true' : 'false');
+          if (isPicked) b.classList.add('picked');
           b.addEventListener('click', () => {
             if (hookSelectedLetters.has(letter)) hookSelectedLetters.delete(letter);
             else hookSelectedLetters.add(letter);
@@ -2999,14 +3404,20 @@
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'leave-option-btn';
+        let prefix = '';
         if (lq.chosenIndex != null) {
           b.disabled = true;
-          if (opt.index === lq.bestIndex) b.classList.add('best');
-          else if (opt.index === lq.chosenIndex) b.classList.add('chosen-wrong');
+          if (opt.index === lq.bestIndex) {
+            b.classList.add('best');
+            prefix = '✓ Best: ';
+          } else if (opt.index === lq.chosenIndex) {
+            b.classList.add('chosen-wrong');
+            prefix = '✕ Your pick: ';
+          }
         }
         const left = document.createElement('div');
         const strong = document.createElement('strong');
-        strong.textContent = `${opt.word} (+${opt.score} pts)`;
+        strong.textContent = `${prefix}${opt.word} (+${opt.score} pts)`;
         const sub = document.createElement('div');
         sub.className = 'muted';
         sub.textContent = `Leave: ${(opt.leave || []).join(' ') || '(empty)'}`;
@@ -3034,6 +3445,7 @@
     } else if (rp.subMode === 'DECK') {
       const deckSel = document.createElement('select');
       deckSel.className = 'btn';
+      deckSel.setAttribute('aria-label', 'Curated word deck');
       for (const dk of catalog.curatedDecks || [{ id: 'TWO_LETTER', name: '2-Letter Words' }]) {
         const opt = document.createElement('option');
         opt.value = dk.id;
@@ -3088,9 +3500,15 @@
       btn.className = 'rack-tile';
       btn.setAttribute('role', 'listitem');
       const isPlaced = draftIds.has(tile.id);
+      const isSelected = !swapMode && !giftMode && selectedRackTileId === tile.id;
+      const isSwapPicked = swapMode && swapSelectedIds.has(tile.id);
       if (isPlaced) btn.classList.add('placed-draft');
-      if (!swapMode && !giftMode && selectedRackTileId === tile.id) btn.classList.add('selected');
-      if (swapMode && swapSelectedIds.has(tile.id)) btn.classList.add('swap-picked');
+      if (isSelected) btn.classList.add('selected');
+      if (isSwapPicked) btn.classList.add('swap-picked');
+      const tileLabel = tile.isBlank ? 'Blank tile, 0 points' : `Tile ${tile.symbol}, ${tile.points} points`;
+      const stateSuffix = isPlaced ? ', placed on board' : isSwapPicked ? ', marked for swap' : isSelected ? ', selected' : '';
+      btn.setAttribute('aria-label', `${tileLabel}${stateSuffix}`);
+      btn.setAttribute('aria-pressed', (isSelected || isSwapPicked) ? 'true' : 'false');
 
       const letter = document.createElement('span');
       const sym = tile.isBlank ? '?' : tile.symbol;
@@ -3170,10 +3588,7 @@
         const chips = document.createElement('div');
         chips.className = 'practice-word-chips';
         for (const w of words) {
-          const c = document.createElement('span');
-          c.className = 'word-chip found';
-          c.textContent = `${w.word} (+${w.score})`;
-          chips.appendChild(c);
+          chips.appendChild(buildGridlockWordButton(w));
         }
         body.appendChild(chips);
       }
@@ -3404,7 +3819,38 @@
     if (activeScreen !== 'match') return;
     if (!canHumanAct() || swapMode || giftMode || anyModalOpen()) return;
     if (ev.target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(ev.target.tagName)) return;
-    if (matchState.modeFamily === 'RACK_PRACTICE' || matchState.modeFamily === 'GRIDLOCK') return;
+    if (matchState.modeFamily === 'RACK_PRACTICE') return;
+    if (matchState.modeFamily === 'GRIDLOCK') {
+      const gl = matchState.gridlock;
+      if (!gl || !gl.size) return;
+      if (ev.key === 'Escape' && gridlockHighlightedWordKey) {
+        gridlockHighlightedWordKey = null;
+        renderGridlockStage();
+        renderSideFeeds();
+        ev.preventDefault();
+        return;
+      }
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(ev.key)) {
+        ev.preventDefault();
+        const n = gl.size;
+        const cur = gridlockSelectedCoord || { x: Math.floor(n / 2), y: Math.floor(n / 2) };
+        if (ev.shiftKey) {
+          gridlockSelectedCoord = cur;
+          if (ev.key === 'ArrowLeft') shiftGridlockAndFollowSelection('ROW', cur.y, -1);
+          else if (ev.key === 'ArrowRight') shiftGridlockAndFollowSelection('ROW', cur.y, 1);
+          else if (ev.key === 'ArrowUp') shiftGridlockAndFollowSelection('COLUMN', cur.x, -1);
+          else if (ev.key === 'ArrowDown') shiftGridlockAndFollowSelection('COLUMN', cur.x, 1);
+        } else {
+          const nx = ev.key === 'ArrowLeft' ? (cur.x - 1 + n) % n : ev.key === 'ArrowRight' ? (cur.x + 1) % n : cur.x;
+          const ny = ev.key === 'ArrowUp' ? (cur.y - 1 + n) % n : ev.key === 'ArrowDown' ? (cur.y + 1) % n : cur.y;
+          gridlockSelectedCoord = { x: nx, y: ny };
+          renderGridlockStage();
+          const nextCell = el('gridlock-stage')?.querySelector(`.gl-cell[data-x="${nx}"][data-y="${ny}"]`);
+          if (nextCell && typeof nextCell.focus === 'function') nextCell.focus();
+        }
+      }
+      return;
+    }
 
     if (ev.key === 'Escape') {
       if (draftPlacements.length || peelSelectedCoords.length) {

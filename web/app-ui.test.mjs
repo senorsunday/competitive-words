@@ -1593,6 +1593,144 @@ test('WASM aligns with Android across Shifty, Theme, Co-op, Item, Free-for-All, 
   assert.equal(racksHidden, true, 'Clicking live Show All Racks toggle should hide teammate racks strip');
 });
 
+test('WASM styles.css satisfies WCAG 2.1 AA/AAA contrast, bold @font-face synthesis, and focus-visible rules', () => {
+  const css = stylesCss;
+
+  // 1. Bundled static TTF @font-face rules must NOT declare variable weight ranges (which block browser faux-bold)
+  assert.doesNotMatch(css, /@font-face\s*\{[^}]*font-weight:\s*\d+\s+\d+/i, 'Static bundled fonts must declare single font-weight: 400 so bold synthesis works');
+  assert.match(css, /:focus-visible\s*\{[^}]*outline:/, 'Global :focus-visible outline must be defined for WCAG 2.4.7');
+  assert.match(css, /\.cell\s*\{[^}]*container-type:\s*inline-size/, 'Board cells must use container-type: inline-size for proportional scaling across grid sizes');
+  assert.doesNotMatch(css, /background:\s*var\(--surface\)/, 'Undefined var(--surface) must not be used');
+
+  // Helper to parse CSS custom properties from a selector block
+  const extractVars = (selectorRegex) => {
+    const m = css.match(selectorRegex);
+    assert.ok(m, `Missing CSS block for ${selectorRegex}`);
+    const vars = {};
+    for (const [, k, v] of m[1].matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/gi)) {
+      vars[k.trim()] = v.trim();
+    }
+    return vars;
+  };
+  const lum = (hex) => {
+    const clean = hex.replace('#', '');
+    const ch = [0, 2, 4].map((i) => {
+      const v = parseInt(clean.slice(i, i + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+  };
+  const contrast = (h1, h2) => {
+    const l1 = lum(h1);
+    const l2 = lum(h2);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+
+  const dark = extractVars(/:root\s*\{([\s\S]*?)\n\}/);
+  const light = { ...dark, ...extractVars(/\[data-theme="light"\]\s*\{([\s\S]*?)\n\}/) };
+  const hcDark = { ...dark, ...extractVars(/\[data-high-contrast="true"\]\s*\{([\s\S]*?)\n\}/) };
+  const hcLight = { ...light, ...extractVars(/\[data-theme="light"\]\[data-high-contrast="true"\]\s*\{([\s\S]*?)\n\}/) };
+
+  // Bonus ink tokens must all be defined and >= 7:1 AAA
+  for (const key of ['tw', 'dw', 'tl', 'dl', 'ql']) {
+    const bg = dark[`--bonus-${key}`];
+    const fg = dark[`--bonus-${key}-ink`];
+    assert.ok(bg && fg, `Bonus token --bonus-${key} and --bonus-${key}-ink must be defined`);
+    assert.ok(contrast(bg, fg) >= 7.0, `Bonus ${key} contrast must be >= 7.0:1`);
+  }
+
+  for (const [schemeName, s] of [['dark', dark], ['light', light], ['hcDark', hcDark], ['hcLight', hcLight]]) {
+    // Gridlock states: text >= 7.0 AAA, points >= 7.0 AAA, directional bar vs fill >= 3.0 WCAG 1.4.11
+    for (const kind of ['base', 'horiz', 'vert', 'both']) {
+      const bg = s[`--gl-${kind}-bg`];
+      const ink = s[`--gl-${kind}-ink`];
+      const pts = s[`--gl-${kind}-pts`];
+      assert.ok(contrast(bg, ink) >= 7.0, `${schemeName} Gridlock ${kind} letter contrast (${contrast(bg, ink).toFixed(2)}) < 7.0`);
+      assert.ok(contrast(bg, pts) >= 7.0, `${schemeName} Gridlock ${kind} points contrast (${contrast(bg, pts).toFixed(2)}) < 7.0`);
+      if (kind !== 'base') {
+        const accent = s[`--gl-${kind}-accent`];
+        assert.ok(contrast(bg, accent) >= 3.0, `${schemeName} Gridlock ${kind} directional bar contrast (${contrast(bg, accent).toFixed(2)}) < 3.0`);
+      }
+    }
+    // Control borders >= 3.0 vs panel and surface-variant
+    assert.ok(contrast(s['--control-border'], s['--bg-panel']) >= 3.0, `${schemeName} --control-border vs --bg-panel < 3.0`);
+    assert.ok(contrast(s['--control-border'], s['--surface-variant']) >= 3.0, `${schemeName} --control-border vs --surface-variant < 3.0`);
+    // Grid lines >= 3.0 vs empty cells
+    assert.ok(contrast(s['--grid-line'], s['--bg-cell']) >= 3.0, `${schemeName} --grid-line vs --bg-cell < 3.0`);
+    // Territory borders >= 3.0 vs empty cells
+    for (let i = 0; i < 4; i++) {
+      assert.ok(contrast(s[`--territory-${i}`], s['--bg-cell']) >= 3.0, `${schemeName} --territory-${i} vs --bg-cell < 3.0`);
+    }
+  }
+});
+
+test('Gridlock renders high-contrast 5x5 perimeter arrows, 10x10 nudge controls, word spotlight, and Slate Dark blank adaptation', async () => {
+  const { byId, document } = await bootApp('');
+
+  // Verify blank tile ink adapts dynamically to SLATE_DARK tile theme vs CLASSIC_IVORY
+  byId.get('btn-home-display').click();
+  const slateBtn = byId.get('display-tile-themes').querySelector('[data-tile-theme-id="SLATE_DARK"]');
+  assert.ok(slateBtn, 'Expected SLATE_DARK tile theme button');
+  slateBtn.click();
+  assert.equal(document.documentElement.style.getPropertyValue('--tile-blank-ink'), '#8cd3ff', 'Dark tile theme must use bright blank ink');
+  const ivoryBtn = byId.get('display-tile-themes').querySelector('[data-tile-theme-id="CLASSIC_IVORY"]');
+  ivoryBtn.click();
+  assert.equal(document.documentElement.style.getPropertyValue('--tile-blank-ink'), '#004c8c', 'Light tile theme must use dark cobalt blank ink');
+  byId.get('modal-display').classList.add('hidden');
+
+  // Launch 5x5 Daily Gridlock via Setup Modal
+  byId.get('btn-quick-customize').click();
+  const dailyTab = byId.get('mode-tabs').children.find((t) => t.dataset.cat === 'DAILY' || /Daily/i.test(t.textContent));
+  assert.ok(dailyTab, 'Expected Daily tab in Game Modes Hub');
+  dailyTab.click();
+  const glCard = byId.get('mode-cards-grid').children.find((c) => /Gridlock/i.test(c.textContent));
+  assert.ok(glCard, 'Expected Gridlock mode card');
+  glCard.click();
+  byId.get('cfg-gridlock-size').value = 'GRIDLOCK_SMALL';
+  byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+
+  const gl5Loaded = await waitForCondition(() =>
+    !byId.get('screen-match').classList.contains('hidden') &&
+    byId.get('gridlock-stage').querySelectorAll('.gl-cell').length === 25
+  );
+  assert.equal(gl5Loaded, true, '5x5 Gridlock should render 25 .gl-cell elements');
+  assert.equal(byId.get('board-coord-shell').classList.contains('hidden'), true, 'Board coordinate shell must stay hidden in Gridlock');
+  assert.doesNotMatch(byId.get('topbar-bag-text').textContent, /0 tiles left/, 'Gridlock header must not show misleading 0 tiles left');
+  assert.ok(byId.get('gridlock-stage').querySelector('.gl-legend'), 'Gridlock must render visual Across/Down/Crossing legend');
+  assert.equal(byId.get('gridlock-stage').querySelectorAll('.gl-arrow-btn').length, 20, '5x5 Gridlock should render 20 perimeter shift arrows');
+  assert.equal(byId.get('gridlock-stage').querySelectorAll('.gl-nudge-btn').length, 0, '5x5 Gridlock uses perimeter arrows instead of nudge bar');
+  assert.ok(byId.get('gridlock-stage').querySelector('.gl-words-strip'), 'Gridlock should render inline Words Formed strip');
+
+  // If any word is formed initially (or after shifting), clicking its chip highlights its tiles with .gl-word-spotlight
+  const findWordBtn = () => byId.get('gridlock-stage').querySelector('.gl-word-btn');
+  if (!findWordBtn()) {
+    byId.get('gridlock-stage').querySelector('.gl-arrow-btn').click();
+    await new Promise((r) => setTimeout(r, 30));
+  }
+  const wordBtn = findWordBtn();
+  if (wordBtn) {
+    wordBtn.click();
+    assert.ok(byId.get('gridlock-stage').querySelectorAll('.gl-word-spotlight').length >= 3, 'Clicking a Gridlock word chip should spotlight its tiles');
+  }
+
+  // Now launch 10x10 Gridlock via Compete tab quick-launch -> full-width compact grid + 44px Row/Col nudge bar (no cramped 40-button perimeter!)
+  byId.get('btn-back-home').click();
+  document.querySelector('[data-home-tab="compete"]').click();
+  document.querySelector('[data-quick-launch="GRIDLOCK_MEDIUM"]').click();
+  const gl10Loaded = await waitForCondition(() =>
+    !byId.get('screen-match').classList.contains('hidden') &&
+    byId.get('gridlock-stage').querySelectorAll('.gl-cell').length === 100
+  );
+  assert.equal(gl10Loaded, true, '10x10 Gridlock should render 100 .gl-cell elements');
+  assert.equal(byId.get('gridlock-stage').querySelectorAll('.gl-arrow-btn').length, 0, '10x10 Gridlock must omit cramped perimeter arrows to keep tiles legible');
+  assert.equal(byId.get('gridlock-stage').querySelectorAll('.gl-nudge-btn').length, 4, '10x10 Gridlock must render 4 accessible Row/Column nudge buttons');
+  const prevShifts = byId.get('topbar-bag-text').textContent;
+  byId.get('gridlock-stage').querySelector('.gl-nudge-btn').click();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.notEqual(byId.get('topbar-bag-text').textContent, prevShifts, 'Clicking Row/Col nudge button should shift the Gridlock grid');
+});
+
+
 
 
 

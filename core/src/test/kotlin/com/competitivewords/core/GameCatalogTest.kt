@@ -130,10 +130,20 @@ class GameCatalogTest {
             assertFalse("Tile theme label must not say Classic: ${tt.label}", tt.label.contains("classic", ignoreCase = true))
         }
 
-        // Verify all 6 board themes, 4 M3 schemes, and 3 reading fonts exist with clean labels
+        // Verify all 6 board themes, 4 M3 schemes, and 3 reading fonts exist with clean labels and WCAG 1.4.11 grid-line contrast
         assertEquals(6, BoardPaletteTokens.BOARD_THEMES.size)
         for (bt in BoardPaletteTokens.BOARD_THEMES) {
             assertFalse("Board theme label must not say Classic: ${bt.label}", bt.label.contains("classic", ignoreCase = true))
+            val lightGridRatio = BoardPaletteTokens.wcagContrastRatio(bt.gridLineLight, bt.emptyCellLight)
+            val darkGridRatio = BoardPaletteTokens.wcagContrastRatio(bt.gridLineDark, bt.emptyCellDark)
+            assertTrue(
+                "Board theme ${bt.id} light grid-line contrast $lightGridRatio should be >= 3.0 (WCAG 1.4.11)",
+                lightGridRatio >= 3.0
+            )
+            assertTrue(
+                "Board theme ${bt.id} dark grid-line contrast $darkGridRatio should be >= 3.0 (WCAG 1.4.11)",
+                darkGridRatio >= 3.0
+            )
         }
         assertEquals(4, BoardPaletteTokens.ALL_SCHEMES.size)
         assertEquals(3, BoardPaletteTokens.READING_FONTS.size)
