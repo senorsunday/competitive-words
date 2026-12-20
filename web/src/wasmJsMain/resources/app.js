@@ -431,7 +431,7 @@
     // Board Theme + Monochrome / High Contrast empty-cell & grid-line resolution (mirrors Android BoardPalette)
     const boardSpec = tokens.boardThemes?.find((b) => b.id === displayPrefs.boardTheme) || tokens.boardThemes?.[0];
     let emptyCellHex = scheme?.cell || (isDark ? '#1e232a' : '#ece9e1');
-    let gridLineHex = scheme?.gridLine || (isDark ? '#667285' : '#7a7468');
+    let gridLineHex = scheme?.gridLine || (isDark ? '#667285' : '#878175');
     if (displayPrefs.colorVision === 'MONOCHROME') {
       emptyCellHex = isDark ? '#1a1a1a' : '#f2f2f2';
     } else if (!hc && boardSpec) {
@@ -2854,6 +2854,7 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `gl-word-btn${isVert ? ' axis-vert' : ''}${isActive ? ' active' : ''}`;
+    btn.dataset.wordKey = key;
     btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
     btn.textContent = `${isVert ? '↓' : '→'} ${w.word} (+${w.score})`;
     btn.addEventListener('click', () => {
@@ -2885,6 +2886,15 @@
     dispatchAction({ type: 'GRIDLOCK_SHIFT', axis, index, delta });
   }
 
+  function isDescendantOf(node, ancestor) {
+    let cur = node;
+    while (cur) {
+      if (cur === ancestor) return true;
+      cur = cur.parentNode || null;
+    }
+    return false;
+  }
+
   function renderGridlockStage() {
     const stage = el('gridlock-stage');
     const gl = matchState.gridlock;
@@ -2892,6 +2902,23 @@
     const size = gl.size;
     const locked = matchState.status === 'FINISHED';
     const showPerimeterArrows = size <= 6;
+
+    // Capture focus inside gridlock-stage before rebuilding so keyboard users never lose focus
+    const activeEl = document.activeElement;
+    const stageHadFocus = Boolean(activeEl && isDescendantOf(activeEl, stage));
+    const restoreFocusKind = !stageHadFocus
+      ? null
+      : activeEl.classList?.contains('gl-cell')
+        ? 'cell'
+        : activeEl.classList?.contains('gl-word-btn')
+          ? 'word'
+          : activeEl.classList?.contains('gl-nudge-btn')
+            ? 'nudge'
+            : 'control';
+    const restoreWordKey = restoreFocusKind === 'word' ? (activeEl.dataset?.wordKey || null) : null;
+    const restoreNudgeKey = restoreFocusKind === 'nudge' ? (activeEl.dataset?.nudgeKey || null) : null;
+    const restoreAriaLabel = stageHadFocus ? (activeEl.getAttribute?.('aria-label') || null) : null;
+
     stage.style.gridTemplateColumns = '';
     stage.textContent = '';
 
@@ -3103,6 +3130,7 @@
         const prevBtn = document.createElement('button');
         prevBtn.type = 'button';
         prevBtn.className = 'gl-nudge-btn';
+        prevBtn.dataset.nudgeKey = `${axis}:-1`;
         prevBtn.textContent = prevGlyph;
         prevBtn.setAttribute('aria-label', prevAria);
         prevBtn.disabled = locked;
@@ -3115,6 +3143,7 @@
         const nextBtn = document.createElement('button');
         nextBtn.type = 'button';
         nextBtn.className = 'gl-nudge-btn';
+        nextBtn.dataset.nudgeKey = `${axis}:1`;
         nextBtn.textContent = nextGlyph;
         nextBtn.setAttribute('aria-label', nextAria);
         nextBtn.disabled = locked;
@@ -3170,6 +3199,29 @@
       wordsStrip.appendChild(chipsWrap);
     }
     stage.appendChild(wordsStrip);
+
+    // Restore keyboard focus inside gridlock-stage after DOM rebuild (WCAG 2.4.3 / 2.1.1)
+    if (stageHadFocus) {
+      let targetToFocus = null;
+      if (restoreFocusKind === 'word' && restoreWordKey) {
+        targetToFocus = Array.from(stage.querySelectorAll('.gl-word-btn'))
+          .find((b) => b.dataset?.wordKey === restoreWordKey) || null;
+      } else if (restoreFocusKind === 'nudge' && restoreNudgeKey) {
+        targetToFocus = Array.from(stage.querySelectorAll('.gl-nudge-btn'))
+          .find((b) => b.dataset?.nudgeKey === restoreNudgeKey) || null;
+      } else if (restoreFocusKind === 'control' && restoreAriaLabel) {
+        targetToFocus = Array.from(stage.querySelectorAll('button'))
+          .find((b) => b.getAttribute?.('aria-label') === restoreAriaLabel) || null;
+      }
+      if (!targetToFocus) {
+        const fx = gridlockSelectedCoord ? gridlockSelectedCoord.x : 0;
+        const fy = gridlockSelectedCoord ? gridlockSelectedCoord.y : 0;
+        targetToFocus = cellNodes.find((c) => Number(c.dataset.x) === fx && Number(c.dataset.y) === fy) || cellNodes[0] || null;
+      }
+      if (targetToFocus && typeof targetToFocus.focus === 'function') {
+        targetToFocus.focus();
+      }
+    }
   }
 
   function renderPracticeStage() {

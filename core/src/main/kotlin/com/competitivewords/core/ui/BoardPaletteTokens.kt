@@ -153,7 +153,7 @@ object BoardPaletteTokens {
     const val LIGHT_OUTLINE_VARIANT_HEX = 0xFFD3CFC5L
     const val LIGHT_BOARD_BACKDROP_HEX = 0xFFDAD5C9L
     const val LIGHT_EMPTY_CELL_HEX = 0xFFECE9E1L
-    const val LIGHT_GRID_LINE_HEX = 0xFF7A7468L
+    const val LIGHT_GRID_LINE_HEX = 0xFF878175L
 
     // Material 3 Dark Theme semantic tokens (AAA verified)
     const val DARK_PRIMARY_HEX = 0xFF8CD3FFL
@@ -352,10 +352,10 @@ object BoardPaletteTokens {
             label = "Warm Ivory",
             emptyCellLight = 0xFFECE9E1L,
             emptyCellDark = 0xFF1E232AL,
-            gridLineLight = 0xFF7A7468L,
+            gridLineLight = 0xFF878175L,
             gridLineDark = 0xFF667285L,
             swatchPrimary = 0xFFECE9E1L,
-            swatchSecondary = 0xFF7A7468L
+            swatchSecondary = 0xFF878175L
         ),
         BoardThemeSpec(
             id = BOARD_THEME_TOURNAMENT_EMERALD,

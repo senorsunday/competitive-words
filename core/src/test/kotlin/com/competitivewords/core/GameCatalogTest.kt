@@ -145,6 +145,14 @@ class GameCatalogTest {
                 darkGridRatio >= 3.0
             )
         }
+        val qlLightGridRatio = BoardPaletteTokens.wcagContrastRatio(
+            BoardPaletteTokens.LIGHT_GRID_LINE_HEX,
+            BoardPaletteTokens.QUADRUPLE_LETTER_HEX
+        )
+        assertTrue(
+            "Default light grid line contrast $qlLightGridRatio against 4L bonus should be >= 3.0 (WCAG 1.4.11)",
+            qlLightGridRatio >= 3.0
+        )
         assertEquals(4, BoardPaletteTokens.ALL_SCHEMES.size)
         assertEquals(3, BoardPaletteTokens.READING_FONTS.size)
     }

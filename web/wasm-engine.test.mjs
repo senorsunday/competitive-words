@@ -327,17 +327,39 @@ test('Solo & Daily Challenges: Clear the Bag, Speed Blitz, Daily Puzzle, Board C
   const gl = j(api.startMode(JSON.stringify({ gameMode: 'GRIDLOCK_SMALL', language: 'en', isoDate: '2026-05-10' })));
   assert.equal(gl.ok, true);
   assert.equal(gl.state.gridlock.size, 5);
-  for (const w of gl.state.gridlock.words) {
-    assert.equal(typeof w.startX, 'number');
-    assert.equal(typeof w.startY, 'number');
-    assert.ok(Array.isArray(w.coords) && w.coords.length === w.length, 'Gridlock word should serialize all tile coords');
-  }
+  assert.equal(gl.state.gridlock.words.length, 0, 'Fresh Gridlock grid must start with zero words');
   const shifted = j(api.applySeatAction(0, JSON.stringify({ type: 'GRIDLOCK_SHIFT', axis: 'ROW', index: 0, delta: 1 })));
   assert.equal(shifted.ok, true);
   assert.equal(shifted.state.gridlock.shiftsUsed, 1);
   const undone = j(api.applySeatAction(0, JSON.stringify({ type: 'UNDO' })));
   assert.equal(undone.ok, true);
   assert.equal(undone.state.gridlock.shiftsUsed, 0);
+
+  // Deterministically find a shifted state with >= 1 formed word and verify startX, startY, coords & spelled letters
+  let glWithWords = null;
+  outer: for (let idx = 0; idx < 5; idx++) {
+    for (const axis of ['ROW', 'COLUMN']) {
+      for (let steps = 1; steps <= 4; steps++) {
+        const res = j(api.applySeatAction(0, JSON.stringify({ type: 'GRIDLOCK_SHIFT', axis, index: idx, delta: 1 })));
+        if (res.ok && res.state.gridlock.words.length > 0) {
+          glWithWords = res.state;
+          break outer;
+        }
+      }
+      j(api.applySeatAction(0, JSON.stringify({ type: 'RESET' })));
+    }
+  }
+  assert.ok(glWithWords && glWithWords.gridlock.words.length > 0, 'Expected at least one shifted Gridlock state with formed words');
+  const glTileMap = new Map(glWithWords.board.tiles.map((t) => [`${t.x},${t.y}`, t.symbol]));
+  for (const w of glWithWords.gridlock.words) {
+    assert.equal(typeof w.startX, 'number');
+    assert.equal(typeof w.startY, 'number');
+    assert.ok(Array.isArray(w.coords) && w.coords.length === w.length, 'Gridlock word should serialize all tile coords');
+    assert.equal(w.coords[0].x, w.startX);
+    assert.equal(w.coords[0].y, w.startY);
+    const spelled = w.coords.map((c) => glTileMap.get(`${c.x},${c.y}`) || '').join('');
+    assert.equal(spelled, w.word, 'Serialized Gridlock word coords must spell the exact word on the grid');
+  }
 
   // Rack Practice (Rack, Hook, Leave, Deck)
   const rp = j(api.startMode(JSON.stringify({ gameMode: 'RACK_PRACTICE', language: 'en', subMode: 'RACK', seed: 88 })));

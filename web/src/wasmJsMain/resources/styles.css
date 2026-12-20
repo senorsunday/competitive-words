@@ -165,7 +165,7 @@
   --surface-variant: #eeece5;
   --board-backdrop: #dad5c9;
   --bg-cell: #ece9e1;
-  --grid-line: #7a7468;
+  --grid-line: #878175;
   --outline: #5a5e66;
   --outline-variant: #d3cfc5;
   --border: #d3cfc5;
@@ -802,10 +802,18 @@ h1, h2, h3 {
 .cell.bonus-TRIPLE_LETTER { background: var(--bonus-tl); color: #ffffff; }
 .cell.bonus-DOUBLE_LETTER { background: var(--bonus-dl); color: #ffffff; }
 .cell.bonus-QUADRUPLE_LETTER { background: var(--bonus-ql); color: #ffffff; }
+.cell.bonus-TRIPLE_WORD,
+.cell.bonus-DOUBLE_WORD,
+.cell.bonus-TRIPLE_LETTER,
+.cell.bonus-DOUBLE_LETTER,
+.cell.bonus-QUADRUPLE_LETTER {
+  border: 1px solid rgba(255, 255, 255, 0.55);
+}
 .cell.bonus-BLOCKED { background: var(--bonus-blocked); cursor: not-allowed; opacity: 0.92; }
 
-/* Decay danger & Shifty row/col/ring highlights stay visible ABOVE placed tiles via z-index: 3 */
-.cell.decay-danger:not(.bonus-BLOCKED)::before {
+/* Decay danger & Shifty row/col/ring highlights stay visible ABOVE placed tiles via ::after (z-index: 3),
+ * keeping ::before exclusively for optional colorblind bonus-square patterns (z-index: 1). */
+.cell.decay-danger:not(.bonus-BLOCKED)::after {
   content: "";
   position: absolute;
   inset: 0;

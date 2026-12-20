@@ -1731,7 +1731,7 @@ test('Gridlock renders high-contrast 5x5 perimeter arrows, 10x10 nudge controls,
 });
 
 test('PR #3 CodeRabbit UI fixes: Shifty overrides survive Play Again without leaking to Standard, and clock expiry triggers Pass & Play handoff', async () => {
-  const { byId, document } = await bootApp('');
+  const { byId, document, sandbox } = await bootApp('');
 
   // 1. Launch Shifty Mode with non-default 9x9 ring-only interval 5
   document.querySelector('[data-launch-preset="SHIFTY_BOARD"]').click();
@@ -1781,6 +1781,46 @@ test('PR #3 CodeRabbit UI fixes: Shifty overrides survive Play Again without lea
     appJsSource,
     /if \(standardTurnOrStatusChanged\)[\s\S]{0,600}maybePromptHandoff\(prevState\?\.activeSeatIndex\)/,
     'Timed expiry in Standard/Daily Match must invoke maybePromptHandoff when play continues'
+  );
+
+  // 3. Verify decay-danger uses ::after so it never collides with [data-bonus-patterns="true"] ::before
+  assert.match(stylesCss, /\.cell\.decay-danger:not\(\.bonus-BLOCKED\)::after/, 'decay-danger must use ::after to avoid bonus-pattern ::before collision');
+  assert.doesNotMatch(stylesCss, /\.cell\.decay-danger:not\(\.bonus-BLOCKED\)::before/, 'decay-danger must not use ::before');
+
+  // 4. Verify Gridlock preserves keyboard focus across Shift+Arrow and nudge button activations
+  byId.get('btn-back-home').click();
+  document.querySelector('[data-home-tab="compete"]').click();
+  document.querySelector('[data-quick-launch="GRIDLOCK_MEDIUM"]').click();
+  const gl10Ready = await waitForCondition(() =>
+    !byId.get('screen-match').classList.contains('hidden') &&
+    byId.get('gridlock-stage').querySelectorAll('.gl-cell').length === 100
+  );
+  assert.equal(gl10Ready, true);
+
+  const stage = byId.get('gridlock-stage');
+  const startCell = stage.querySelectorAll('.gl-cell').find((c) => c.dataset.x === '5' && c.dataset.y === '5');
+  assert.ok(startCell, 'Expected center cell (5,5) on 10x10 Gridlock');
+  startCell.focus();
+  assert.equal(document.activeElement, startCell);
+
+  // Shift+ArrowRight moves (5,5) -> (6,5) and rebuilds gridlock-stage; focus must follow to rebuilt (6,5) cell
+  sandbox.dispatchEvent({ type: 'keydown', key: 'ArrowRight', shiftKey: true, target: startCell, preventDefault() {} });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.notEqual(document.activeElement, startCell, 'Rebuilt gridlock-stage replaces the old cell node');
+  assert.equal(document.activeElement?.classList?.contains('gl-cell'), true, 'Shift+ArrowRight must restore focus to a .gl-cell');
+  assert.equal(document.activeElement?.dataset?.x, '6', 'Shift+ArrowRight must move focus to column 6');
+  assert.equal(document.activeElement?.dataset?.y, '5', 'Shift+ArrowRight must keep focus on row 5');
+
+  const nudgeBtn = stage.querySelector('.gl-nudge-btn');
+  assert.ok(nudgeBtn, 'Expected nudge button on 10x10 Gridlock');
+  const expectedNudgeKey = nudgeBtn.dataset.nudgeKey;
+  nudgeBtn.focus();
+  nudgeBtn.click();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(
+    document.activeElement?.dataset?.nudgeKey,
+    expectedNudgeKey,
+    'Activating a Gridlock nudge button must restore keyboard focus to the rebuilt nudge button'
   );
 });
 
