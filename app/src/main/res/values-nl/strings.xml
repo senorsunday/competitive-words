@@ -2452,5 +2452,24 @@
     <string name="gb_chase_ring_banner">Middenleegte uitgebreid (%1$d×%1$d)! %2$d steen/stenen verloren.</string>
     <string name="gb_chase_collapsed_banner">De middenleegte heeft het bord opgeslokt! %1$d steen/stenen verloren.</string>
     <string name="gb_chase_chip">Achtervolging</string>
+    <string name="wasm_host_title">WebAssembly-webapp aanbieden</string>
+    <string name="wasm_host_desc">Download de volledige browserversie (~1,4 MB) zodat iedereen op je wifi direct vanaf dit apparaat kan spelen zonder de app te installeren.</string>
+    <string name="wasm_host_status_installed">Geïnstalleerd · %1$d bestanden (%2$s)</string>
+    <string name="wasm_host_status_not_installed">Nog niet gedownload. Tik op Downloaden om de nieuwste WebAssembly-versie op te halen.</string>
+    <string name="wasm_host_downloading">WebAssembly-versie downloaden (%1$d/%2$d): %3$s</string>
+    <string name="wasm_host_downloading_manifest">WebAssembly-manifest controleren…</string>
+    <string name="wasm_host_download_btn">Downloaden</string>
+    <string name="wasm_host_update_btn">Bijwerken</string>
+    <string name="wasm_host_delete_btn">Verwijderen</string>
+    <string name="wasm_host_start_btn">WebAssembly-server starten</string>
+    <string name="wasm_host_stop_btn">WebAssembly-server stoppen</string>
+    <string name="wasm_host_running_title">WebAssembly-server actief op wifi</string>
+    <string name="wasm_host_scan_qr">Scan om de volledige WebAssembly-app in een browser te openen</string>
+    <string name="wasm_host_share_text">Speel Competitive Words in je browser op onze wifi: %1$s</string>
+    <string name="wasm_host_share_chooser">Link naar WebAssembly-app delen</string>
+    <string name="wasm_host_download_ok">WebAssembly-versie gedownload en gecontroleerd (%1$s).</string>
+    <string name="wasm_host_download_failed">Downloaden van WebAssembly mislukt: %1$s</string>
+    <string name="wasm_host_deleted">Gedownloade WebAssembly-versie verwijderd.</string>
+    <string name="wasm_host_lobby_also_available">De volledige WebAssembly-app is ook beschikbaar op %1$s</string>
 </resources>
 

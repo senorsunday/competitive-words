@@ -2454,5 +2454,24 @@
     <string name="gb_chase_ring_banner">Le vide central s\'est étendu (%1$d×%1$d) ! %2$d tuile(s) perdue(s).</string>
     <string name="gb_chase_collapsed_banner">Le vide central a englouti le plateau ! %1$d tuile(s) perdue(s).</string>
     <string name="gb_chase_chip">Poursuite</string>
+    <string name="wasm_host_title">Servir l\'app web WebAssembly</string>
+    <string name="wasm_host_desc">Téléchargez la version complète pour navigateur (~1,4 Mo) pour que tout le monde sur votre Wi-Fi puisse jouer directement depuis cet appareil sans installer l\'app.</string>
+    <string name="wasm_host_status_installed">Installée · %1$d fichiers (%2$s)</string>
+    <string name="wasm_host_status_not_installed">Pas encore téléchargée. Touchez Télécharger pour obtenir la dernière version WebAssembly.</string>
+    <string name="wasm_host_downloading">Téléchargement de la version WebAssembly (%1$d/%2$d) : %3$s</string>
+    <string name="wasm_host_downloading_manifest">Vérification du manifeste WebAssembly…</string>
+    <string name="wasm_host_download_btn">Télécharger</string>
+    <string name="wasm_host_update_btn">Mettre à jour</string>
+    <string name="wasm_host_delete_btn">Supprimer</string>
+    <string name="wasm_host_start_btn">Démarrer le serveur WebAssembly</string>
+    <string name="wasm_host_stop_btn">Arrêter le serveur WebAssembly</string>
+    <string name="wasm_host_running_title">Serveur WebAssembly actif sur le Wi-Fi</string>
+    <string name="wasm_host_scan_qr">Scannez pour ouvrir l\'app WebAssembly complète dans un navigateur</string>
+    <string name="wasm_host_share_text">Jouez à Competitive Words dans votre navigateur sur notre Wi-Fi : %1$s</string>
+    <string name="wasm_host_share_chooser">Partager le lien de l\'app WebAssembly</string>
+    <string name="wasm_host_download_ok">Version WebAssembly téléchargée et vérifiée (%1$s).</string>
+    <string name="wasm_host_download_failed">Échec du téléchargement WebAssembly : %1$s</string>
+    <string name="wasm_host_deleted">Version WebAssembly téléchargée supprimée.</string>
+    <string name="wasm_host_lobby_also_available">L\'app WebAssembly complète est aussi disponible sur %1$s</string>
 </resources>
 

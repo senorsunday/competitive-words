@@ -21,4 +21,5 @@ __pycache__/
 kotlin-js-store/
 _site/
 web/build/
+core/build/
 

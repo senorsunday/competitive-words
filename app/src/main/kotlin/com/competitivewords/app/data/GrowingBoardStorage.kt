@@ -30,15 +30,29 @@ data class SavedGrowingBoardSummary(
 /**
  * Multi-slot persistence for in-progress Growing Board sessions.
  *
- * Each (mode, hardModeDecay) combination saves to its own atomic JSON file under
+ * Each (mode, decay style) combination saves to its own atomic JSON file under
  * `growing_board_slots/<slotKey>.json`, allowing players to leave one Growing Board game paused
  * while starting and playing a different Growing Board mode or difficulty.
+ *
+ * Chase saves live in a separate `growing_board_chase_slots/` folder instead. App versions from
+ * before Chase list and resume every `.json` file in `growing_board_slots/`, and they would read a
+ * Chase save as an Outer-Ring Hard Mode game with a default start zone, so a rolled-back app could
+ * continue it under different rules. Keeping Chase saves out of that folder means an older app
+ * never sees them.
  */
+/**
+ * Serializes every read, write, move and delete of save slots across all storage instances, so a
+ * clear, a delete, a Resume (which may migrate a Chase copy) and a save never interleave.
+ */
+private val STORAGE_LOCK = Any()
+
 class GrowingBoardStorage(rootDir: File) {
 
     companion object {
         private const val MAX_SLOT_FILE_BYTES = 4 * 1024 * 1024L
         private val SLOT_KEY_REGEX = Regex("^[A-Za-z0-9_-]{1,64}$")
+        private val CHASE_SLOT_SUFFIX =
+            "_" + GrowingBoardEngine.storageSlotKey(GrowingBoardMode.SOLO, GrowingBoardEngine.DecayStyle.CHASE).substringAfterLast('_')
 
         internal fun encodeSessionJson(
             s: GrowingBoardSession,
@@ -533,10 +547,81 @@ class GrowingBoardStorage(rootDir: File) {
     }
 
     private val slotsDir = File(rootDir, "growing_board_slots").apply { mkdirs() }
+    private val chaseSlotsDir = File(rootDir, "growing_board_chase_slots").apply { mkdirs() }
+
+    init {
+        synchronized(STORAGE_LOCK) { moveChaseSlotsOutOfLegacyFolder() }
+    }
+
+    private fun isChaseSlotKey(slotKey: String): Boolean = slotKey.endsWith(CHASE_SLOT_SUFFIX)
+
+    private fun dirForSlot(slotKey: String): File = if (isChaseSlotKey(slotKey)) chaseSlotsDir else slotsDir
+
+    /**
+     * Moves Chase saves written by earlier builds (or by one of them after a rollback) into
+     * [chaseSlotsDir], where older app versions can't find them.
+     */
+    private fun moveChaseSlotsOutOfLegacyFolder() {
+        val stray = slotsDir.listFiles { f ->
+            f.isFile && f.name.endsWith(".json") && isChaseSlotKey(f.name.removeSuffix(".json"))
+        } ?: return
+        for (file in stray) migrateChaseSlot(file.name.removeSuffix(".json"))
+    }
+
+    private fun legacyChaseFile(slotKey: String): File? =
+        if (isChaseSlotKey(slotKey) && SLOT_KEY_REGEX.matches(slotKey)) File(slotsDir, "$slotKey.json") else null
+
+    // A copy that can't be parsed counts as the oldest, so it never wins over a loadable save.
+    private fun savedAtOf(file: File): Long =
+        runCatching {
+            if (!file.isFile || file.length() > MAX_SLOT_FILE_BYTES) return@runCatching Long.MIN_VALUE
+            val o = JSONObject(file.readText())
+            // Rank only copies loadSession could open; anything else is the oldest.
+            if (decodeSessionJson(o) == null) Long.MIN_VALUE else o.optLong("savedAt", file.lastModified())
+        }.getOrDefault(Long.MIN_VALUE)
+
+    /**
+     * Moves one Chase save out of the legacy folder. When both folders hold the slot (a rolled-back
+     * build kept playing it), the copy saved most recently wins. Returns true when no legacy copy
+     * remains, so callers can tell a failed move from a finished one.
+     */
+    private fun migrateChaseSlot(slotKey: String): Boolean {
+        val legacy = legacyChaseFile(slotKey) ?: return true
+        if (!legacy.exists()) return true
+        val target = File(chaseSlotsDir, legacy.name)
+        try {
+            if (target.exists() && savedAtOf(target) >= savedAtOf(legacy)) {
+                legacy.delete()
+            } else {
+                java.nio.file.Files.move(
+                    legacy.toPath(),
+                    target.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                )
+                restrictToOwner(target)
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("GrowingBoardStorage", "Could not move Chase save ${legacy.name}", e)
+        }
+        return !legacy.exists()
+    }
+
+    /**
+     * The copy of [slotKey] that Resume should open: the newest by `savedAt`, the same one the saved-game
+     * list shows. A legacy Chase copy only wins when it is newer, so a failed cleanup of an older one
+     * can't resume stale progress.
+     */
+    private fun newestSlotFile(slotKey: String): File? {
+        val file = safeSlotFile(slotKey) ?: return null
+        val legacy = legacyChaseFile(slotKey)?.takeIf { it.isFile } ?: return file
+        if (!file.isFile) return legacy
+        return if (savedAtOf(file) >= savedAtOf(legacy)) file else legacy
+    }
 
     private fun safeSlotFile(slotKey: String, suffix: String = ".json"): File? {
         if (!SLOT_KEY_REGEX.matches(slotKey)) return null
-        val canonicalRoot = slotsDir.canonicalFile
+        val canonicalRoot = dirForSlot(slotKey).canonicalFile
         val candidate = File(canonicalRoot, "$slotKey$suffix").canonicalFile
         return if (candidate.path.startsWith(canonicalRoot.path + File.separator)) candidate else null
     }
@@ -551,13 +636,25 @@ class GrowingBoardStorage(rootDir: File) {
     }
 
     /** Saves [session] to its slot; false when the write failed and the previous save was kept. */
-    fun saveSession(session: GrowingBoardSession): Boolean {
+    fun saveSession(session: GrowingBoardSession): Boolean = synchronized(STORAGE_LOCK) { saveSessionLocked(session) }
+
+    private fun saveSessionLocked(session: GrowingBoardSession): Boolean {
         if (session.isFinished) {
             return deleteSlot(session.slotKey)
         }
+        // If a newer Chase copy is stuck in the legacy folder, writing here would hide it behind an
+        // older game. A stale legacy copy that only failed to delete doesn't block saving: this write
+        // stays the newest, so Resume and the saved-game list keep agreeing.
+        if (!migrateChaseSlot(session.slotKey) && newestSlotFile(session.slotKey) == legacyChaseFile(session.slotKey)) {
+            return false
+        }
         val file = safeSlotFile(session.slotKey) ?: return false
         val tmp = safeSlotFile(session.slotKey, ".json.tmp") ?: return false
-        val bytes = encodeSessionJson(session, System.currentTimeMillis()).toString().toByteArray(Charsets.UTF_8)
+        // Stay ahead of a stale legacy copy that couldn't be deleted, even if the clock moved back, so
+        // this save remains the one Resume opens.
+        val staleLegacySavedAt = legacyChaseFile(session.slotKey)?.takeIf { it.isFile }?.let { savedAtOf(it) }
+        val savedAt = maxOf(System.currentTimeMillis(), (staleLegacySavedAt ?: Long.MIN_VALUE) + 1)
+        val bytes = encodeSessionJson(session, savedAt).toString().toByteArray(Charsets.UTF_8)
         // loadSession refuses files over this size, so writing one would replace a loadable save with one
         // that can't be resumed.
         if (bytes.size > MAX_SLOT_FILE_BYTES) {
@@ -591,30 +688,63 @@ class GrowingBoardStorage(rootDir: File) {
     }
 
     /** Deletes a slot; true when it is gone afterwards (an absent slot counts as deleted). */
-    fun deleteSlot(slotKey: String): Boolean {
+    fun deleteSlot(slotKey: String): Boolean = synchronized(STORAGE_LOCK) { deleteSlotLocked(slotKey) }
+
+    private fun deleteSlotLocked(slotKey: String): Boolean {
         val file = safeSlotFile(slotKey) ?: return true
-        file.delete()
-        return !file.exists()
+        // With two copies, delete the older one first and stop if that fails, so a failed delete leaves
+        // the newest checkpoint in place instead of promoting an older one.
+        val copies = listOfNotNull(file, legacyChaseFile(slotKey)).filter { it.exists() }
+        val newest = newestSlotFile(slotKey)
+        for (copy in copies.sortedBy { it == newest }) {
+            if (!copy.delete() && copy.exists()) return false
+        }
+        return copies.none { it.exists() }
     }
 
     /** Deletes every slot; true only when none remain. */
-    fun clearAllSlots(): Boolean {
-        slotsDir.listFiles()?.forEach { it.delete() }
-        return slotsDir.listFiles().isNullOrEmpty()
+    fun clearAllSlots(): Boolean = synchronized(STORAGE_LOCK) { clearAllSlotsLocked() }
+
+    private fun clearAllSlotsLocked(): Boolean {
+        // Chase slots go through deleteSlot, which deletes the older copy first and stops if that fails,
+        // so a partial clear can't leave an older checkpoint as the only one. Everything else is deleted.
+        val chaseKeys = (slotsDir.listFiles().orEmpty().toList() + chaseSlotsDir.listFiles().orEmpty().toList())
+            .map { it.name }
+            .filter { it.endsWith(".json") && isChaseSlotKey(it.removeSuffix(".json")) }
+            .map { it.removeSuffix(".json") }
+            .toSet()
+        chaseKeys.forEach { deleteSlot(it) }
+        slotsDir.listFiles()?.forEach { f ->
+            if (f.name.removeSuffix(".json") !in chaseKeys) f.delete()
+        }
+        chaseSlotsDir.listFiles()?.forEach { f ->
+            if (f.name.removeSuffix(".json") !in chaseKeys) f.delete()
+        }
+        return slotsDir.listFiles().isNullOrEmpty() && chaseSlotsDir.listFiles().isNullOrEmpty()
     }
 
-    fun loadSession(slotKey: String): GrowingBoardSession? {
-        val file = safeSlotFile(slotKey) ?: return null
+    fun loadSession(slotKey: String): GrowingBoardSession? = synchronized(STORAGE_LOCK) { loadSessionLocked(slotKey) }
+
+    private fun loadSessionLocked(slotKey: String): GrowingBoardSession? {
+        // If a Chase save couldn't be moved yet, read whichever copy is newest rather than lose it.
+        migrateChaseSlot(slotKey)
+        val file = newestSlotFile(slotKey) ?: return null
         if (!file.exists() || !file.isFile || file.length() > MAX_SLOT_FILE_BYTES) return null
         return runCatching {
             decodeSessionJson(JSONObject(file.readText()))
         }.getOrNull()
     }
 
-    fun listSavedSummaries(): List<SavedGrowingBoardSummary> {
-        val files = slotsDir.listFiles { f ->
+    fun listSavedSummaries(): List<SavedGrowingBoardSummary> = synchronized(STORAGE_LOCK) { listSavedSummariesLocked() }
+
+    private fun listSavedSummariesLocked(): List<SavedGrowingBoardSummary> {
+        moveChaseSlotsOutOfLegacyFolder()
+        val accept = java.io.FileFilter { f ->
             f.isFile && f.name.endsWith(".json") && f.length() <= MAX_SLOT_FILE_BYTES
-        } ?: return emptyList()
+        }
+        // Chase folder first, so on a savedAt tie the stable sort below shows the copy Resume opens.
+        val files: List<File> = chaseSlotsDir.listFiles(accept).orEmpty().toList() + slotsDir.listFiles(accept).orEmpty().toList()
+        if (files.isEmpty()) return emptyList()
         return files.mapNotNull { file ->
             runCatching {
                 val o = JSONObject(file.readText())
@@ -639,5 +769,7 @@ class GrowingBoardStorage(rootDir: File) {
                 )
             }.getOrNull()
         }.sortedByDescending { it.savedEpochMs }
+            // A Chase slot that couldn't be moved can exist in both folders; list it once.
+            .distinctBy { it.slotKey }
     }
 }

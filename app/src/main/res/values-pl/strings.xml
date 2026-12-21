@@ -2456,5 +2456,24 @@
     <string name="gb_chase_ring_banner">Środkowa pustka urosła (%1$d×%1$d)! Utracono płytek: %2$d.</string>
     <string name="gb_chase_collapsed_banner">Środkowa pustka pochłonęła planszę! Utracono płytek: %1$d.</string>
     <string name="gb_chase_chip">Pościg</string>
+    <string name="wasm_host_title">Udostępniaj aplikację WebAssembly</string>
+    <string name="wasm_host_desc">Pobierz pełną wersję przeglądarkową (~1,4 MB), aby każdy w Twojej sieci Wi-Fi mógł grać bezpośrednio z tego urządzenia bez instalowania aplikacji.</string>
+    <string name="wasm_host_status_installed">Zainstalowano · plików: %1$d (%2$s)</string>
+    <string name="wasm_host_status_not_installed">Jeszcze nie pobrano. Stuknij Pobierz, aby pobrać najnowszą wersję WebAssembly.</string>
+    <string name="wasm_host_downloading">Pobieranie wersji WebAssembly (%1$d/%2$d): %3$s</string>
+    <string name="wasm_host_downloading_manifest">Sprawdzanie manifestu WebAssembly…</string>
+    <string name="wasm_host_download_btn">Pobierz</string>
+    <string name="wasm_host_update_btn">Aktualizuj</string>
+    <string name="wasm_host_delete_btn">Usuń</string>
+    <string name="wasm_host_start_btn">Uruchom serwer WebAssembly</string>
+    <string name="wasm_host_stop_btn">Zatrzymaj serwer WebAssembly</string>
+    <string name="wasm_host_running_title">Serwer WebAssembly działa w sieci Wi-Fi</string>
+    <string name="wasm_host_scan_qr">Zeskanuj, aby otworzyć pełną aplikację WebAssembly w przeglądarce</string>
+    <string name="wasm_host_share_text">Graj w Competitive Words w przeglądarce w naszej sieci Wi-Fi: %1$s</string>
+    <string name="wasm_host_share_chooser">Udostępnij link do aplikacji WebAssembly</string>
+    <string name="wasm_host_download_ok">Wersja WebAssembly pobrana i zweryfikowana (%1$s).</string>
+    <string name="wasm_host_download_failed">Pobieranie WebAssembly nie powiodło się: %1$s</string>
+    <string name="wasm_host_deleted">Usunięto pobraną wersję WebAssembly.</string>
+    <string name="wasm_host_lobby_also_available">Pełna aplikacja WebAssembly jest też dostępna pod adresem %1$s</string>
 </resources>
 

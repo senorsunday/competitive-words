@@ -271,11 +271,18 @@ class WasmBundleAndServingTest {
 
                 val (travStatus, _, _) = httpGet("http://127.0.0.1:$p/../installed_manifest.json")
                 assertEquals(404, travStatus)
+
+                // The WASM app server is static-only: the native match API is never on its origin.
+                val (apiStatus, _, _) = httpGet("http://127.0.0.1:$p/api/info")
+                assertEquals(404, apiStatus)
+                val (apiStateStatus, _, _) = httpGet("http://127.0.0.1:$p/api/state")
+                assertEquals(404, apiStateStatus)
             } finally {
                 standalone.close()
             }
 
-            // 2. Co-hosted Match Web Host serves LAN client at "/" and full WASM build at "/wasm/"
+            // 2. The Match Web Host serves the LAN client at "/" and never the downloaded WASM build,
+            //    even when given an asset provider, so downloaded code never shares the seat-token origin.
             val cohosted = LocalWebHostServer(
                 indexHtmlProvider = { "<html>LAN_MATCH_CLIENT</html>".toByteArray(StandardCharsets.UTF_8) },
                 bridge = stubBridge(),
@@ -299,19 +306,17 @@ class WasmBundleAndServingTest {
                 assertTrue(String(lanBody, StandardCharsets.UTF_8).contains("LAN_MATCH_CLIENT"))
                 assertFalse(lanHeaders["content-security-policy"].orEmpty().contains("wasm-unsafe-eval"))
 
-                val (redirStatus, redirHeaders, _) = httpGet("http://127.0.0.1:$p/wasm")
-                assertEquals(302, redirStatus)
-                assertEquals("/wasm/", redirHeaders["location"])
+                val (redirStatus, _, _) = httpGet("http://127.0.0.1:$p/wasm")
+                assertEquals(404, redirStatus)
 
-                val (subIndexStatus, subIndexHeaders, subIndexBody) = httpGet("http://127.0.0.1:$p/wasm/")
-                assertEquals(200, subIndexStatus)
-                assertArrayEquals(indexBytes, subIndexBody)
-                assertTrue(subIndexHeaders["content-security-policy"].orEmpty().contains("'wasm-unsafe-eval'"))
+                val (subIndexStatus, _, _) = httpGet("http://127.0.0.1:$p/wasm/")
+                assertEquals(404, subIndexStatus)
 
-                val (subWasmStatus, subWasmHeaders, subWasmBody) = httpGet("http://127.0.0.1:$p/wasm/abc123.wasm")
-                assertEquals(200, subWasmStatus)
-                assertEquals("application/wasm", subWasmHeaders["content-type"])
-                assertArrayEquals(wasmBytes, subWasmBody)
+                val (subWasmStatus, _, _) = httpGet("http://127.0.0.1:$p/wasm/abc123.wasm")
+                assertEquals(404, subWasmStatus)
+
+                val (apiInfoStatus, _, _) = httpGet("http://127.0.0.1:$p/api/info")
+                assertEquals(200, apiInfoStatus)
             } finally {
                 cohosted.close()
             }
@@ -900,7 +905,7 @@ class WasmBundleAndServingTest {
                 standalone.close()
             }
 
-            // 2. Co-hosted mode: /wasm/?room=..., /wasm/lexicons/manifest.json, /wasm/lexicons/bundled/en-open.lex, and /api/info all coexist
+            // 2. Match host mode: the API stays up, and none of the downloaded WASM files are served on its origin
             val cohosted = LocalWebHostServer(
                 indexHtmlProvider = { "<html>LAN_MATCH</html>".toByteArray(StandardCharsets.UTF_8) },
                 bridge = stubBridge(),
@@ -919,17 +924,14 @@ class WasmBundleAndServingTest {
                 assertTrue(startedLatch.await(5, TimeUnit.SECONDS))
                 val p = portRef.get()
 
-                val (subQueryStatus, _, subQueryBody) = httpGet("http://127.0.0.1:$p/wasm/?room=ABC123")
-                assertEquals(200, subQueryStatus)
-                assertArrayEquals(indexBytes, subQueryBody)
+                val (subQueryStatus, _, _) = httpGet("http://127.0.0.1:$p/wasm/?room=ABC123")
+                assertEquals(404, subQueryStatus)
 
-                val (subManStatus, _, subManBody) = httpGet("http://127.0.0.1:$p/wasm/lexicons/manifest.json")
-                assertEquals(200, subManStatus)
-                assertEquals(1, JSONObject(String(subManBody, StandardCharsets.UTF_8)).getInt("version"))
+                val (subManStatus, _, _) = httpGet("http://127.0.0.1:$p/wasm/lexicons/manifest.json")
+                assertEquals(404, subManStatus)
 
-                val (subLexStatus, _, subLexBody) = httpGet("http://127.0.0.1:$p/wasm/lexicons/bundled/en-open.lex")
-                assertEquals(200, subLexStatus)
-                assertArrayEquals(lexBytes, subLexBody)
+                val (subLexStatus, _, _) = httpGet("http://127.0.0.1:$p/wasm/lexicons/bundled/en-open.lex")
+                assertEquals(404, subLexStatus)
 
                 val (apiInfoStatus, _, apiInfoBody) = httpGet("http://127.0.0.1:$p/api/info")
                 assertEquals(200, apiInfoStatus)

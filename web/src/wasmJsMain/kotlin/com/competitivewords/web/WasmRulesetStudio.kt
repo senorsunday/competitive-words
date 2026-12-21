@@ -818,13 +818,15 @@ internal object WasmRulesetStudio {
         return parseAsciiToken(trimmed)
     }
 
+    // Accepts every symbol BoardPatternCodec.tryParseChar accepts (plus a few web-only aliases), so a
+    // hand-edited Android grid that imports on Android also imports here.
     private fun parseCompactChar(ch: Char): BonusSquareType? = when (ch) {
-        '.', '-', '_' -> BonusSquareType.NONE
-        'd' -> BonusSquareType.DOUBLE_LETTER
-        't' -> BonusSquareType.TRIPLE_LETTER
+        '.', '-', '_', '0' -> BonusSquareType.NONE
+        'd', '2', 'l' -> BonusSquareType.DOUBLE_LETTER
+        't', '3', 'L' -> BonusSquareType.TRIPLE_LETTER
         'q', '4' -> BonusSquareType.QUADRUPLE_LETTER
-        'D', '◎', '*', '★', '✦', 'S', 's' -> BonusSquareType.DOUBLE_WORD
-        'T' -> BonusSquareType.TRIPLE_WORD
+        'D', 'w', '◎', '*', '★', '✦', 'S', 's' -> BonusSquareType.DOUBLE_WORD
+        'T', 'W' -> BonusSquareType.TRIPLE_WORD
         '#', 'X', 'x', '■' -> BonusSquareType.BLOCKED
         else -> null
     }

@@ -1905,6 +1905,18 @@ test('PR #3 CodeRabbit Wasm fixes: board pattern export/import, zero-blank dist,
   assert.equal(compactAsciiImport.overrides.find((o) => o.x === 0 && o.y === 0)?.bonus, 'DOUBLE_LETTER');
   assert.equal(compactAsciiImport.overrides.find((o) => o.x === 3 && o.y === 0)?.bonus, 'DOUBLE_WORD');
 
+  // Hand-typed aliases accepted by Android's BoardPatternCodec also import on the web
+  const aliasImport = j(api.parseBoardPattern('2lw.\n3LW.\n0...\n....'));
+  assert.equal(aliasImport.ok, true, aliasImport.error);
+  const aliasAt = (x, y) => aliasImport.overrides.find((o) => o.x === x && o.y === y)?.bonus;
+  assert.equal(aliasAt(0, 0), 'DOUBLE_LETTER');
+  assert.equal(aliasAt(1, 0), 'DOUBLE_LETTER');
+  assert.equal(aliasAt(2, 0), 'DOUBLE_WORD');
+  assert.equal(aliasAt(0, 1), 'TRIPLE_LETTER');
+  assert.equal(aliasAt(1, 1), 'TRIPLE_LETTER');
+  assert.equal(aliasAt(2, 1), 'TRIPLE_WORD');
+  assert.equal(aliasAt(0, 2), undefined);
+
   const badJsonShape = j(api.parseBoardPattern(JSON.stringify({ name: 'Bad', width: 5, height: 5, unknownKey: [] })));
   assert.equal(badJsonShape.ok, false, 'Unsupported JSON board shapes must be rejected instead of importing empty board');
 

@@ -251,12 +251,13 @@ class WasmHostUiRobolectricTest {
     }
 
     @Test
-    fun lobbyScreen_showsWasmSubpathNoticeWhenEnabledAndInstalled() {
+    fun lobbyScreen_showsWasmAppNoticeOnItsOwnOriginWhenEnabledAndInstalled() {
         val vm = createViewModel()
         val stateWithWasm = vm.uiState.value.copy(
             connectionMode = ConnectionMode.LOCAL_WEB_HOST,
             webHostRunning = true,
             webHostUrls = listOf("https://192.168.1.42:8080"),
+            webHostWasmAppUrls = listOf("https://192.168.1.42:8180"),
             networkSettings = NetworkSettings(serveWasmWebApp = true),
             wasmBundleStatus = WasmBundleStatus(isInstalled = true, fileCount = 6, totalBytes = 1_500_000L)
         )
@@ -271,8 +272,11 @@ class WasmHostUiRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("https://192.168.1.42:8080/wasm/", substring = true)
+        // The downloaded app is offered on its own port, never under the match server's origin.
+        composeRule.onNodeWithText("https://192.168.1.42:8180", substring = true)
             .assertExists()
+        composeRule.onNodeWithText("/wasm/", substring = true)
+            .assertDoesNotExist()
     }
 
     @Test
@@ -282,6 +286,7 @@ class WasmHostUiRobolectricTest {
             connectionMode = ConnectionMode.LOCAL_WEB_HOST,
             webHostRunning = true,
             webHostUrls = listOf("https://192.168.1.42:8080"),
+            webHostWasmAppUrls = listOf("https://192.168.1.42:8180"),
             networkSettings = NetworkSettings(serveWasmWebApp = false),
             wasmBundleStatus = WasmBundleStatus(isInstalled = true, fileCount = 6, totalBytes = 1_500_000L)
         )
@@ -297,6 +302,7 @@ class WasmHostUiRobolectricTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("/wasm/", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("https://192.168.1.42:8180", substring = true).assertDoesNotExist()
     }
 
     @Test

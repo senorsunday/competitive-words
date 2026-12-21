@@ -1470,9 +1470,10 @@ fun LobbyScreen(
                                             }
                                         }
                                         WebHostCertificateNote(uiState.webHostCertFingerprint)
-                                        if (uiState.networkSettings.serveWasmWebApp && uiState.wasmBundleStatus.isInstalled) {
+                                        val wasmAppUrl = uiState.webHostWasmAppUrls.firstOrNull()
+                                        if (uiState.networkSettings.serveWasmWebApp && uiState.wasmBundleStatus.isInstalled && wasmAppUrl != null) {
                                             Text(
-                                                text = tr(R.string.wasm_host_lobby_also_available, basePrimaryUrl),
+                                                text = tr(R.string.wasm_host_lobby_also_available, wasmAppUrl),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.primary
                                             )

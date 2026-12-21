@@ -23,7 +23,12 @@ sealed class PeerMessage {
         val displayName: String,
         val lexiconChecksums: Map<String, String>, // lexiconId -> sha256
         /** Same-room lobbies: which game the sender wants to join ([SameRoomGame]); null elsewhere. */
-        val gameKind: String? = null
+        val gameKind: String? = null,
+        /**
+         * Same-room features this peer understands ([SameRoomGame.CAP_CHASE], ...). Older builds send
+         * none, so a host can keep them out of lobbies whose rules they would misread.
+         */
+        val capabilities: Set<String> = emptySet()
     ) : PeerMessage()
 
     data class RulesetSync(
@@ -251,4 +256,16 @@ object HexCodec {
 object SameRoomGame {
     const val FREE_FOR_ALL = "ffa"
     const val GROWING_HARD = "growing_hard"
+    /**
+     * Growing Board Hard Mode with Chase decay. A separate game kind because builds from before Chase
+     * read the lobby's mode code as a board size and would join an Outer-Ring Co-op game instead;
+     * with an unknown kind they leave the lobby.
+     */
+    const val GROWING_HARD_CHASE = "growing_hard_chase"
+
+    /** Capability: understands [GROWING_HARD_CHASE] lobbies and Chase decay rules. */
+    const val CAP_CHASE = "chase"
+
+    fun isGrowingHard(gameKind: String?): Boolean =
+        gameKind == GROWING_HARD || gameKind == GROWING_HARD_CHASE
 }

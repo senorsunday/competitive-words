@@ -21,6 +21,7 @@ object WireCodec {
     internal const val MAX_CUSTOM_BONUSES = 10_000
     internal const val MAX_CUSTOM_TILES = 512
     internal const val MAX_LEX_REFS = 32
+    internal const val MAX_CAPABILITIES = 16
     internal const val MAX_MAP_ENTRIES = 10_000
 
     fun encode(msg: PeerMessage): ByteArray {
@@ -32,6 +33,7 @@ object WireCodec {
                 root.put("name", msg.displayName)
                 root.put("checksums", JSONObject(msg.lexiconChecksums))
                 msg.gameKind?.let { root.put("game", it) }
+                if (msg.capabilities.isNotEmpty()) root.put("caps", JSONArray(msg.capabilities.sorted()))
             }
             is PeerMessage.RulesetSync -> {
                 root.put("t", "ruleset")
@@ -231,7 +233,12 @@ object WireCodec {
                 peerId = root.getString("peerId").take(128),
                 displayName = Ruleset.sanitizeName(root.getString("name")).take(64).ifBlank { "Player" },
                 lexiconChecksums = decodeStringMap(root.getJSONObject("checksums"), maxEntries = MAX_LEX_REFS),
-                gameKind = root.optString("game", "").take(32).ifBlank { null }
+                gameKind = root.optString("game", "").take(32).ifBlank { null },
+                capabilities = root.optJSONArray("caps")?.let { arr ->
+                    (0 until minOf(arr.length(), MAX_CAPABILITIES)).mapNotNull { i ->
+                        arr.optString(i, "").take(32).ifBlank { null }
+                    }.toSet()
+                } ?: emptySet()
             )
             "ruleset" -> PeerMessage.RulesetSync(
                 matchId = root.getString("matchId"),
@@ -360,7 +367,7 @@ object WireCodec {
                     // bit 0 = Co-op (1), bit 1 = Chase (2), yielding 0..3. Real board sizes stay within 5..51.
                     boardSizeOverride = if (root.has("bSize")) {
                         root.getInt("bSize").let {
-                            if (gameKind == SameRoomGame.GROWING_HARD) it.coerceIn(0, 3) else it.coerceIn(5, 51)
+                            if (SameRoomGame.isGrowingHard(gameKind)) it.coerceIn(0, 3) else it.coerceIn(5, 51)
                         }
                     } else null,
                     maxPlayers = root.optInt("maxP", 4).coerceIn(2, MAX_SEATS),

@@ -2473,7 +2473,7 @@
     <string name="wasm_host_download_ok">WebAssembly build downloaded and verified (%1$s).</string>
     <string name="wasm_host_download_failed">WebAssembly download failed: %1$s</string>
     <string name="wasm_host_deleted">Downloaded WebAssembly build removed.</string>
-    <string name="wasm_host_lobby_also_available">Full WebAssembly app also available at %1$s/wasm/</string>
+    <string name="wasm_host_lobby_also_available">Full WebAssembly app also available at %1$s</string>
     <string name="gb_chase_mode_badge">Hard • Chase</string>
     <string name="gb_hard_variant_outer">Outer Decay</string>
     <string name="gb_hard_variant_chase">Chase (Center)</string>
