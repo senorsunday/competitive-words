@@ -2493,5 +2493,27 @@
     <string name="settings_group_hearing">Audição</string>
     <string name="settings_group_touch">Toque e motricidade</string>
     <string name="settings_group_timing">Tempo e foco</string>
+    <string name="nav_tab_daily">Diário</string>
+    <string name="nav_tab_you">Você</string>
+    <string name="home_new_game">Novo jogo</string>
+    <string name="home_friends_title">Jogar com amigos</string>
+    <string name="home_friends_sub">Mesma sala, online ou passando o aparelho</string>
+    <string name="home_daily_puzzles_title">Quebra-cabeças diários</string>
+    <string name="home_daily_puzzles_sub">Uma jogada, Gridlock, Ponte, Limpar tabuleiro</string>
+    <string name="home_practice_title">Prática</string>
+    <string name="home_practice_sub">Modos solo para treinar</string>
+    <string name="home_search_words_cd">Pesquisar uma palavra</string>
+    <string name="section_state_expanded">Expandido</string>
+    <string name="section_state_collapsed">Recolhido</string>
+    <string name="new_game_mode_heading">Modo</string>
+    <string name="new_game_mode_classic">Clássico</string>
+    <string name="new_game_mode_classic_sub">O jogo padrão, com as suas regras</string>
+    <string name="new_game_rules_row">Regras e opções</string>
+    <string name="new_game_start_btn">Começar jogo</string>
+    <string name="new_game_setup_btn">Configurar %1$s</string>
+    <string name="lobby_other_ways_title">Outras formas de entrar</string>
+    <string name="lobby_other_ways_sub">Código QR, aproximar aparelhos, som ou retomar jogo partilhado</string>
+    <string name="lobby_more_connections">Mais formas de ligar (%1$d)</string>
+    <string name="lobby_fewer_connections">Mostrar menos formas de ligar</string>
 </resources>
 

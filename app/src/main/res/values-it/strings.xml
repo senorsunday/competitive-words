@@ -2493,5 +2493,27 @@
     <string name="settings_group_hearing">Udito</string>
     <string name="settings_group_touch">Tocco e motricità</string>
     <string name="settings_group_timing">Tempi e concentrazione</string>
+    <string name="nav_tab_daily">Giornaliero</string>
+    <string name="nav_tab_you">Tu</string>
+    <string name="home_new_game">Nuova partita</string>
+    <string name="home_friends_title">Gioca con gli amici</string>
+    <string name="home_friends_sub">Stessa stanza, online o passando il telefono</string>
+    <string name="home_daily_puzzles_title">Rompicapi del giorno</string>
+    <string name="home_daily_puzzles_sub">Una mossa, Gridlock, Ponte, Svuota tabellone</string>
+    <string name="home_practice_title">Allenamento</string>
+    <string name="home_practice_sub">Modalità in solitario per migliorare</string>
+    <string name="home_search_words_cd">Cerca una parola</string>
+    <string name="section_state_expanded">Espanso</string>
+    <string name="section_state_collapsed">Compresso</string>
+    <string name="new_game_mode_heading">Modalità</string>
+    <string name="new_game_mode_classic">Classica</string>
+    <string name="new_game_mode_classic_sub">La partita standard con le tue regole</string>
+    <string name="new_game_rules_row">Regole e opzioni</string>
+    <string name="new_game_start_btn">Inizia partita</string>
+    <string name="new_game_setup_btn">Configura %1$s</string>
+    <string name="lobby_other_ways_title">Altri modi per unirsi</string>
+    <string name="lobby_other_ways_sub">Codice QR, avvicina i telefoni, suono o riprendi una partita condivisa</string>
+    <string name="lobby_more_connections">Altri modi per connettersi (%1$d)</string>
+    <string name="lobby_fewer_connections">Mostra meno modi</string>
 </resources>
 

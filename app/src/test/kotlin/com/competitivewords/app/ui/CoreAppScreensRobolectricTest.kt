@@ -101,12 +101,19 @@ class CoreAppScreensRobolectricTest {
         }
         composeRule.waitForIdle()
 
+        // Play tab has one primary action: New game opens a sheet that holds skill, mode and rules
+        composeRule.onNodeWithTag("home_quick_play_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_new_game_button").assertExists().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("home_quick_play_button").assertExists().performScrollTo().performClick()
         composeRule.waitForIdle()
         assertTrue(quickPlayClicked)
         assertTrue(!settingsClicked)
+        composeRule.onNodeWithTag("home_new_game_sheet").assertDoesNotExist()
 
-        // In-Development Modes start collapsed behind an expanding toggle
+        // In-Development Modes start collapsed behind Labs inside the New game sheet
+        composeRule.onNodeWithTag("home_new_game_button").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("home_in_dev_modes_toggle").assertExists()
         composeRule.onNodeWithTag("home_special_card_theme_mode").assertDoesNotExist()
         composeRule.onNodeWithTag("home_in_dev_modes_toggle").performScrollTo().performClick()
@@ -418,12 +425,23 @@ class CoreAppScreensRobolectricTest {
         composeRule.onNodeWithText(app.getString(R.string.home_custom_rules_title)).assertDoesNotExist()
         composeRule.onNodeWithText(app.getString(R.string.preset_gallery_title)).assertDoesNotExist()
 
-        // Tools tab exposes 4 unique tools (Word Lookup, Practice, Guide, Dictionaries) without duplicating TopAppBar Display/Settings
-        composeRule.onNodeWithText(app.getString(R.string.nav_tab_tools)).performClick()
+        // Word lookup lives in the top bar on every tab; the old Tools tab is gone
+        composeRule.onNodeWithTag("home_word_lookup_button").assertExists()
+        composeRule.onNodeWithText(app.getString(R.string.nav_tab_tools)).assertDoesNotExist()
+
+        // Practice tools sit in the Daily tab's Practice group, collapsed until opened
+        composeRule.onNodeWithText(app.getString(R.string.nav_tab_daily)).performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("tools_word_lookup_tile").assertExists()
-        composeRule.onNodeWithTag("tools_practice_tools_tile").assertExists()
-        composeRule.onNodeWithTag("tools_dictionaries_tile").assertExists().performScrollTo().performClick()
+        composeRule.onNodeWithTag("home_practice_tools_btn").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_practice_section").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_practice_tools_btn").assertExists()
+
+        // You tab links to How to play and Dictionaries
+        composeRule.onNodeWithText(app.getString(R.string.nav_tab_you)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("you_guide_row").assertExists()
+        composeRule.onNodeWithTag("you_dictionaries_row").assertExists().performScrollTo().performClick()
         composeRule.waitForIdle()
         assertTrue(lexiconsOpened)
         composeRule.onNodeWithText(app.getString(R.string.home_display_size_title)).assertDoesNotExist()

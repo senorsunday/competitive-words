@@ -1,5 +1,6 @@
 package com.competitivewords.app.ui
 
+import androidx.compose.ui.semantics.stateDescription
 import android.widget.Toast
 import android.content.Intent
 import android.net.Uri
@@ -928,6 +929,12 @@ fun LobbyScreen(
                         }
                     } else {
                     if (!isFreeForAll) {
+                    ExpandableSection(
+                        title = tr(R.string.lobby_other_ways_title),
+                        summary = tr(R.string.lobby_other_ways_sub),
+                        testTag = "lobby_other_ways_section",
+                        icon = AppIcons.QrCode
+                    ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -994,6 +1001,7 @@ fun LobbyScreen(
                         Icon(AppIcons.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(tr(R.string.resume_transfer_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                     }
                     } // end !isFreeForAll turn-based transfer shortcuts
 
@@ -1197,12 +1205,22 @@ fun LobbyScreen(
                             ConnectionMode.SMS_MMS_RCS
                         )
                     }
+                    // Show the one or two usual connections; fold the rest (Tesler's law: the app
+                    // picks a sensible default, and rarer transports stay one tap away).
+                    val primarySubModes = subModes.filter {
+                        it == ConnectionMode.LAN_WIFI || it == ConnectionMode.NEARBY_OFFLINE ||
+                            it == ConnectionMode.FIREBASE_CLOUD || it == ConnectionMode.INTERNET_WEBRTC
+                    }
+                    val moreSubModes = subModes - primarySubModes.toSet()
+                    var showMoreSubModes by rememberSaveable(activeCategory) { mutableStateOf(false) }
+                    val moreExpanded = showMoreSubModes || uiState.connectionMode in moreSubModes
+                    val visibleSubModes = if (moreExpanded) subModes else primarySubModes
                     if (subModes.isNotEmpty()) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            for (mode in subModes) {
+                            for (mode in visibleSubModes) {
                                 val selected = uiState.connectionMode == mode
                                 val isCloudLocked = mode == ConnectionMode.FIREBASE_CLOUD && uiState.authenticatedUid.isBlank()
                                 val modeIcon = when (mode) {
@@ -1295,6 +1313,29 @@ fun LobbyScreen(
                                             )
                                         }
                                     }
+                                }
+                            }
+                            if (moreSubModes.isNotEmpty() && uiState.connectionMode !in moreSubModes) {
+                                TextButton(
+                                    onClick = { showMoreSubModes = !showMoreSubModes },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .semantics {
+                                            stateDescription = res.getString(
+                                                if (showMoreSubModes) R.string.section_state_expanded else R.string.section_state_collapsed
+                                            )
+                                        }
+                                        .testTag("lobby_more_connections_toggle")
+                                ) {
+                                    Text(
+                                        tr(if (showMoreSubModes) R.string.lobby_fewer_connections else R.string.lobby_more_connections, moreSubModes.size),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        if (showMoreSubModes) AppIcons.ExpandLess else AppIcons.ExpandMore,
+                                        contentDescription = null
+                                    )
                                 }
                             }
                         }

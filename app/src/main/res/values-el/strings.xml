@@ -2491,5 +2491,27 @@
     <string name="settings_group_hearing">Ακοή</string>
     <string name="settings_group_touch">Αφή και κίνηση</string>
     <string name="settings_group_timing">Χρόνος και εστίαση</string>
+    <string name="nav_tab_daily">Ημερήσια</string>
+    <string name="nav_tab_you">Εσύ</string>
+    <string name="home_new_game">Νέο παιχνίδι</string>
+    <string name="home_friends_title">Παίξε με φίλους</string>
+    <string name="home_friends_sub">Ίδιο δωμάτιο, online ή μία συσκευή</string>
+    <string name="home_daily_puzzles_title">Ημερήσιοι γρίφοι</string>
+    <string name="home_daily_puzzles_sub">Γρίφος μίας κίνησης, Gridlock, Γέφυρα, Καθάρισμα</string>
+    <string name="home_practice_title">Εξάσκηση</string>
+    <string name="home_practice_sub">Ατομικές λειτουργίες για εξάσκηση</string>
+    <string name="home_search_words_cd">Αναζήτηση λέξης</string>
+    <string name="section_state_expanded">Αναπτυγμένο</string>
+    <string name="section_state_collapsed">Συμπτυγμένο</string>
+    <string name="new_game_mode_heading">Λειτουργία</string>
+    <string name="new_game_mode_classic">Κλασικό</string>
+    <string name="new_game_mode_classic_sub">Το κλασικό παιχνίδι με τους κανόνες σου</string>
+    <string name="new_game_rules_row">Κανόνες και επιλογές</string>
+    <string name="new_game_start_btn">Έναρξη παιχνιδιού</string>
+    <string name="new_game_setup_btn">Ρύθμιση: %1$s</string>
+    <string name="lobby_other_ways_title">Άλλοι τρόποι συμμετοχής</string>
+    <string name="lobby_other_ways_sub">Κωδικός QR, άγγιγμα, ήχος ή συνέχιση κοινού παιχνιδιού</string>
+    <string name="lobby_more_connections">Περισσότεροι τρόποι σύνδεσης (%1$d)</string>
+    <string name="lobby_fewer_connections">Λιγότεροι τρόποι σύνδεσης</string>
 </resources>
 
