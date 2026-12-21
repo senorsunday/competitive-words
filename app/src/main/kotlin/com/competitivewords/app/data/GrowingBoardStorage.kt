@@ -637,7 +637,11 @@ class GrowingBoardStorage(rootDir: File) {
         }
         val file = safeSlotFile(session.slotKey) ?: return false
         val tmp = safeSlotFile(session.slotKey, ".json.tmp") ?: return false
-        val bytes = encodeSessionJson(session, System.currentTimeMillis()).toString().toByteArray(Charsets.UTF_8)
+        // Stay ahead of a stale legacy copy that couldn't be deleted, even if the clock moved back, so
+        // this save remains the one Resume opens.
+        val staleLegacySavedAt = legacyChaseFile(session.slotKey)?.takeIf { it.isFile }?.let { savedAtOf(it) }
+        val savedAt = maxOf(System.currentTimeMillis(), (staleLegacySavedAt ?: Long.MIN_VALUE) + 1)
+        val bytes = encodeSessionJson(session, savedAt).toString().toByteArray(Charsets.UTF_8)
         // loadSession refuses files over this size, so writing one would replace a loadable save with one
         // that can't be resumed.
         if (bytes.size > MAX_SLOT_FILE_BYTES) {
