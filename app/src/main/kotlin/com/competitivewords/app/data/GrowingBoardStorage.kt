@@ -677,10 +677,12 @@ class GrowingBoardStorage(rootDir: File) {
     /** Deletes a slot; true when it is gone afterwards (an absent slot counts as deleted). */
     fun deleteSlot(slotKey: String): Boolean {
         val file = safeSlotFile(slotKey) ?: return true
-        file.delete()
+        // Remove the legacy Chase copy first. If that fails, keep the current copy too, so a failed
+        // delete leaves the same game in place instead of promoting an older checkpoint.
         val legacy = legacyChaseFile(slotKey)
-        legacy?.delete()
-        return !file.exists() && legacy?.exists() != true
+        if (legacy != null && legacy.exists() && !legacy.delete()) return false
+        file.delete()
+        return !file.exists()
     }
 
     /** Deletes every slot; true only when none remain. */

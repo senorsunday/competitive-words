@@ -211,37 +211,43 @@ internal class WebHostLifecycleCoordinator(
             staticAssetProvider = staticAssetProvider,
             serveStaticAtRoot = true
         )
-        var ownerCurrent = false
+        val bindAddress = LocalWebHostServer.resolvePreferredLanBindAddress()
+        // Publish and start in one locked step: a concurrent start() then sees this companion already
+        // running and re-reports it instead of replacing it, and a stop() either runs first (so this one
+        // is never started) or detaches a companion whose startup is already submitted.
+        var started = false
         val previous = synchronized(this) {
-            ownerCurrent = server === owner
-            if (ownerCurrent) {
-                wasmAppUrls = emptyList()
-                wasmAppServer.also { wasmAppServer = created }
-            } else null
+            if (server !== owner) return@synchronized null
+            val replaced = wasmAppServer
+            wasmAppUrls = emptyList()
+            wasmAppServer = created
+            started = runCatching {
+                created.start(
+                    preferredPort = LocalWebHostServer.DEFAULT_WASM_APP_PORT,
+                    bindAddress = bindAddress,
+                    onStarted = { _, urls ->
+                        // Deliver under the lock: a stop() that runs after this sees the URLs and clears
+                        // them, and one that ran before leaves this server detached, so it's closed instead.
+                        val current = synchronized(this) {
+                            (wasmAppServer === created && server === owner).also { live ->
+                                if (live) {
+                                    wasmAppUrls = urls
+                                    onWasmAppLive(urls)
+                                }
+                            }
+                        }
+                        if (!current) stopWasmAppServer(created)
+                    },
+                    onError = { stopWasmAppServer(created) }
+                )
+            }.onFailure {
+                android.util.Log.w("WebHostLifecycle", "Could not start the WASM app server", it)
+            }.isSuccess
+            replaced
         }
         previous?.close()
-        if (!ownerCurrent) {
-            created.close()
-            return
-        }
-        created.start(
-            preferredPort = LocalWebHostServer.DEFAULT_WASM_APP_PORT,
-            bindAddress = LocalWebHostServer.resolvePreferredLanBindAddress(),
-            onStarted = { _, urls ->
-                // Deliver under the lock: a stop() that runs after this sees the URLs and clears them,
-                // and one that ran before leaves this server detached, so it's closed instead.
-                val current = synchronized(this) {
-                    (wasmAppServer === created && server === owner).also { live ->
-                        if (live) {
-                            wasmAppUrls = urls
-                            onWasmAppLive(urls)
-                        }
-                    }
-                }
-                if (!current) stopWasmAppServer(created)
-            },
-            onError = { stopWasmAppServer(created) }
-        )
+        // Not started (owner gone or startup refused): drop it without touching match hosting.
+        if (!started) stopWasmAppServer(created)
     }
 
     /** Stops the WASM app server; with [only], only if that instance is still the current one. */

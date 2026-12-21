@@ -64,7 +64,7 @@ internal class GrowingHardSameRoomCoordinator(
 
     // Peers whose hello on their current connection announced CAP_CHASE. A Chase session goes only to
     // these, so an older build that reconnects under a seated player's id gets nothing before its hello
-    // is checked. Cleared when the peer disconnects.
+    // is checked. Cleared when a connection opens and when the peer has no connection left.
     private val chaseCapablePeers: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** True when [peerId] holds a seat in [session] and, in a Chase room, has announced Chase support. */
@@ -575,6 +575,8 @@ internal class GrowingHardSameRoomCoordinator(
     private fun attachPeerCallbacks(transport: PeerTransport, isHost: Boolean) {
         transport.setConnectionListener { peerId, connected ->
             if (connected) {
+                // A new connection proves nothing until its own hello announces CAP_CHASE.
+                chaseCapablePeers.remove(peerId)
                 transport.sendToPeer(
                     peerId,
                     PeerMessage.LobbyHello(
@@ -596,7 +598,9 @@ internal class GrowingHardSameRoomCoordinator(
                     }
                 }
             } else {
-                chaseCapablePeers.remove(peerId)
+                // Transports drop the old session before this callback, so a replacement connection
+                // may already be registered and have announced Chase. Leave its record alone.
+                if (peerId !in transport.connectedPeerIds()) chaseCapablePeers.remove(peerId)
                 if (isHost) {
                     val activeMatch = currentSessionProvider()
                     if (activeMatch == null) {
