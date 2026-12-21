@@ -16,8 +16,43 @@ env:
   NODE_OPTIONS: --no-deprecation
 
 jobs:
+  # A push to a branch that already has an open pull request is built by the
+  # pull_request run, so the push run skips everything else to avoid building twice.
+  # Pushes to the default branch, tags, manual runs and PR runs always build.
+  pr-dedupe:
+    name: Skip push builds already covered by a PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+
+    steps:
+      - name: Look for an open pull request from this branch
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          BRANCH: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          skip=false
+          if [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" = "branch" ] && [ "$BRANCH" != "$DEFAULT_BRANCH" ]; then
+            open_prs=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" \
+              -f state=open -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" --jq 'length')
+            if [ "${open_prs:-0}" -gt 0 ]; then
+              skip=true
+              echo "::notice::Branch '$BRANCH' has an open pull request; its pull_request run covers this commit."
+            fi
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
   core-unit-tests:
     name: Core Engine Unit Tests
+    needs: pr-dedupe
+    if: needs.pr-dedupe.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -53,6 +88,8 @@ jobs:
 
   wasm-web-build:
     name: Kotlin/Wasm Web Build
+    needs: pr-dedupe
+    if: needs.pr-dedupe.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -91,6 +128,8 @@ jobs:
 
   build-and-test:
     name: Android Build & App Tests
+    needs: pr-dedupe
+    if: needs.pr-dedupe.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -257,6 +296,8 @@ jobs:
 
   signaling-server-ci:
     name: Signaling Server Go Tests & Build
+    needs: pr-dedupe
+    if: needs.pr-dedupe.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -281,6 +322,8 @@ jobs:
 
   firestore-rules-ci:
     name: Firestore Security Rules Tests
+    needs: pr-dedupe
+    if: needs.pr-dedupe.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -309,6 +352,8 @@ jobs:
 
   release-readiness-check:
     name: Release Readiness & Placeholder Guard
+    needs: pr-dedupe
+    if: needs.pr-dedupe.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
