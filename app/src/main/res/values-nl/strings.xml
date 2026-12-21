@@ -2513,5 +2513,8 @@
     <string name="lobby_other_ways_sub">QR-code, telefoons tegen elkaar, geluid of gedeeld spel hervatten</string>
     <string name="lobby_more_connections">Meer verbindingsopties (%1$d)</string>
     <string name="lobby_fewer_connections">Minder verbindingsopties tonen</string>
+    <string name="match_menu_group_game">Dit spel</string>
+    <string name="match_menu_group_connection">Verbinding</string>
+    <string name="match_menu_group_help">Hulp</string>
 </resources>
 

@@ -2515,5 +2515,8 @@
     <string name="lobby_other_ways_sub">Código QR, acercar móviles, sonido o reanudar una partida compartida</string>
     <string name="lobby_more_connections">Más formas de conectar (%1$d)</string>
     <string name="lobby_fewer_connections">Mostrar menos formas de conectar</string>
+    <string name="match_menu_group_game">Esta partida</string>
+    <string name="match_menu_group_connection">Conexión</string>
+    <string name="match_menu_group_help">Ayuda</string>
 </resources>
 

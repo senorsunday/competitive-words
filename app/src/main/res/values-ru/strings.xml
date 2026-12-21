@@ -2517,5 +2517,8 @@
     <string name="lobby_other_ways_sub">QR-код, касание телефонов, звук или продолжение общей игры</string>
     <string name="lobby_more_connections">Другие способы подключения (%1$d)</string>
     <string name="lobby_fewer_connections">Показать меньше способов</string>
+    <string name="match_menu_group_game">Эта игра</string>
+    <string name="match_menu_group_connection">Подключение</string>
+    <string name="match_menu_group_help">Справка</string>
 </resources>
 

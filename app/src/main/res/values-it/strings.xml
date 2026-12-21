@@ -2515,5 +2515,8 @@
     <string name="lobby_other_ways_sub">Codice QR, avvicina i telefoni, suono o riprendi una partita condivisa</string>
     <string name="lobby_more_connections">Altri modi per connettersi (%1$d)</string>
     <string name="lobby_fewer_connections">Mostra meno modi</string>
+    <string name="match_menu_group_game">Questa partita</string>
+    <string name="match_menu_group_connection">Connessione</string>
+    <string name="match_menu_group_help">Aiuto</string>
 </resources>
 

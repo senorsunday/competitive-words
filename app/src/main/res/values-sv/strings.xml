@@ -2513,5 +2513,8 @@
     <string name="lobby_other_ways_sub">QR-kod, nudda telefoner, ljud eller fortsätt ett delat spel</string>
     <string name="lobby_more_connections">Fler sätt att ansluta (%1$d)</string>
     <string name="lobby_fewer_connections">Visa färre sätt att ansluta</string>
+    <string name="match_menu_group_game">Det här spelet</string>
+    <string name="match_menu_group_connection">Anslutning</string>
+    <string name="match_menu_group_help">Hjälp</string>
 </resources>
 

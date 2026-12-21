@@ -2517,5 +2517,8 @@
     <string name="lobby_other_ways_sub">QR-код, дотик телефонів, звук або продовження спільної гри</string>
     <string name="lobby_more_connections">Інші способи підключення (%1$d)</string>
     <string name="lobby_fewer_connections">Показати менше способів</string>
+    <string name="match_menu_group_game">Ця гра</string>
+    <string name="match_menu_group_connection">Підключення</string>
+    <string name="match_menu_group_help">Довідка</string>
 </resources>
 

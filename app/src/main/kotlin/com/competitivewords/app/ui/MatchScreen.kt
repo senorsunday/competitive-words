@@ -1441,6 +1441,42 @@ fun MatchScreen(
                                 expanded = showMatchOverflowMenu,
                                 onDismissRequest = { showMatchOverflowMenu = false }
                             ) {
+                                // Grouped menu (common region): this game, connection, then help.
+                                val hasConnectionItems = (match.status != MatchStatus.FINISHED &&
+                                    uiState.connectionMode == ConnectionMode.PASS_AND_PLAY &&
+                                    match.seats.count { it.kind == PlayerKind.HUMAN } >= 2) ||
+                                    (match.status == MatchStatus.FINISHED && uiState.connectionMode != ConnectionMode.UHF_RADIO) ||
+                                    (match.status == MatchStatus.IN_PROGRESS && match.seats.count { it.kind == PlayerKind.HUMAN } >= 2)
+                                val hasGameItems = !match.ruleset.overrideLock || board.width > 15 || board.height > 15
+                                if (hasGameItems) MatchMenuGroupHeader(tr(R.string.match_menu_group_game))
+                                if (!match.ruleset.overrideLock) {
+                                    DropdownMenuItem(
+                                        text = { Text(tr(R.string.match_words_btn)) },
+                                        leadingIcon = { Icon(AppIcons.Rule, contentDescription = null) },
+                                        onClick = {
+                                            showMatchOverflowMenu = false
+                                            showOverrideDialog = true
+                                        }
+                                    )
+                                }
+                                if (board.width > 15 || board.height > 15) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (showMinimap) tr(R.string.match_a11y_hide_map) else tr(R.string.match_a11y_show_map)
+                                            )
+                                        },
+                                        leadingIcon = { Icon(AppIcons.Map, contentDescription = null) },
+                                        onClick = {
+                                            showMatchOverflowMenu = false
+                                            showMinimap = !showMinimap
+                                        }
+                                    )
+                                }
+                                if (hasConnectionItems) {
+                                    if (hasGameItems) HorizontalDivider()
+                                    MatchMenuGroupHeader(tr(R.string.match_menu_group_connection))
+                                }
                                 // Remote multiplayer matches already show the top MatchSyncStatusPill with a 1-tap Change Sync Method button;
                                 // show Change Sync Method in overflow only when Pass & Play (pill hidden) so there is never a duplicate path.
                                 val showSyncInOverflow = match.status != MatchStatus.FINISHED &&
@@ -1487,30 +1523,8 @@ fun MatchScreen(
                                         }
                                     )
                                 }
-                                if (!match.ruleset.overrideLock) {
-                                    DropdownMenuItem(
-                                        text = { Text(tr(R.string.match_words_btn)) },
-                                        leadingIcon = { Icon(AppIcons.Rule, contentDescription = null) },
-                                        onClick = {
-                                            showMatchOverflowMenu = false
-                                            showOverrideDialog = true
-                                        }
-                                    )
-                                }
-                                if (board.width > 15 || board.height > 15) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                if (showMinimap) tr(R.string.match_a11y_hide_map) else tr(R.string.match_a11y_show_map)
-                                            )
-                                        },
-                                        leadingIcon = { Icon(AppIcons.Map, contentDescription = null) },
-                                        onClick = {
-                                            showMatchOverflowMenu = false
-                                            showMinimap = !showMinimap
-                                        }
-                                    )
-                                }
+                                HorizontalDivider()
+                                MatchMenuGroupHeader(tr(R.string.match_menu_group_help))
                                 DropdownMenuItem(
                                     text = { Text(tr(R.string.a11y_shortcuts_menu_item)) },
                                     leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
@@ -2680,4 +2694,16 @@ private fun shiftyColLabel(colIndex: Int): String {
     return sb.reverse().toString()
 }
 
-
+/** Small non-interactive label that names a group of items in the in-game menu. */
+@Composable
+private fun MatchMenuGroupHeader(label: String) {
+    Text(
+        label,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)
+            .semantics { heading() }
+    )
+}

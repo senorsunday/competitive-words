@@ -2513,5 +2513,8 @@
     <string name="lobby_other_ways_sub">Κωδικός QR, άγγιγμα, ήχος ή συνέχιση κοινού παιχνιδιού</string>
     <string name="lobby_more_connections">Περισσότεροι τρόποι σύνδεσης (%1$d)</string>
     <string name="lobby_fewer_connections">Λιγότεροι τρόποι σύνδεσης</string>
+    <string name="match_menu_group_game">Αυτό το παιχνίδι</string>
+    <string name="match_menu_group_connection">Σύνδεση</string>
+    <string name="match_menu_group_help">Βοήθεια</string>
 </resources>
 

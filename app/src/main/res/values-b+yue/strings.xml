@@ -2511,5 +2511,8 @@
     <string name="lobby_other_ways_sub">二維碼、碰一碰、聲波或者繼續共享遊戲</string>
     <string name="lobby_more_connections">更多連接方式（%1$d）</string>
     <string name="lobby_fewer_connections">收起更多連接方式</string>
+    <string name="match_menu_group_game">呢局</string>
+    <string name="match_menu_group_connection">連接</string>
+    <string name="match_menu_group_help">幫助</string>
 </resources>
 

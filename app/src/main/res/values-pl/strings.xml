@@ -2517,5 +2517,8 @@
     <string name="lobby_other_ways_sub">Kod QR, zbliżenie telefonów, dźwięk lub wznowienie wspólnej gry</string>
     <string name="lobby_more_connections">Więcej sposobów połączenia (%1$d)</string>
     <string name="lobby_fewer_connections">Pokaż mniej sposobów połączenia</string>
+    <string name="match_menu_group_game">Ta gra</string>
+    <string name="match_menu_group_connection">Połączenie</string>
+    <string name="match_menu_group_help">Pomoc</string>
 </resources>
 

@@ -2511,5 +2511,8 @@
     <string name="lobby_other_ways_sub">二维码、碰一碰、声波或继续共享的游戏</string>
     <string name="lobby_more_connections">更多连接方式（%1$d）</string>
     <string name="lobby_fewer_connections">收起更多连接方式</string>
+    <string name="match_menu_group_game">本局</string>
+    <string name="match_menu_group_connection">连接</string>
+    <string name="match_menu_group_help">帮助</string>
 </resources>
 

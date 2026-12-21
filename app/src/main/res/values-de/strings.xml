@@ -2513,5 +2513,8 @@
     <string name="lobby_other_ways_sub">QR-Code, Handys antippen, Ton oder geteiltes Spiel fortsetzen</string>
     <string name="lobby_more_connections">Weitere Verbindungswege (%1$d)</string>
     <string name="lobby_fewer_connections">Weniger Verbindungswege zeigen</string>
+    <string name="match_menu_group_game">Dieses Spiel</string>
+    <string name="match_menu_group_connection">Verbindung</string>
+    <string name="match_menu_group_help">Hilfe</string>
 </resources>
 

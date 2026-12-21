@@ -2515,5 +2515,8 @@
     <string name="lobby_other_ways_sub">Código QR, aproximar aparelhos, som ou retomar jogo partilhado</string>
     <string name="lobby_more_connections">Mais formas de ligar (%1$d)</string>
     <string name="lobby_fewer_connections">Mostrar menos formas de ligar</string>
+    <string name="match_menu_group_game">Este jogo</string>
+    <string name="match_menu_group_connection">Ligação</string>
+    <string name="match_menu_group_help">Ajuda</string>
 </resources>
 

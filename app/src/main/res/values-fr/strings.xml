@@ -2515,5 +2515,8 @@
     <string name="lobby_other_ways_sub">Code QR, contact NFC, son ou reprise d’une partie partagée</string>
     <string name="lobby_more_connections">Autres connexions (%1$d)</string>
     <string name="lobby_fewer_connections">Afficher moins de connexions</string>
+    <string name="match_menu_group_game">Cette partie</string>
+    <string name="match_menu_group_connection">Connexion</string>
+    <string name="match_menu_group_help">Aide</string>
 </resources>
 

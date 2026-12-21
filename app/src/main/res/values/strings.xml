@@ -2523,6 +2523,9 @@
     <string name="lobby_other_ways_sub">QR code, tap phones, sound, or resume a shared game</string>
     <string name="lobby_more_connections">More ways to connect (%1$d)</string>
     <string name="lobby_fewer_connections">Show fewer ways to connect</string>
+    <string name="match_menu_group_game">This game</string>
+    <string name="match_menu_group_connection">Connection</string>
+    <string name="match_menu_group_help">Help</string>
 </resources>
 
 
