@@ -298,8 +298,54 @@ fun HomeScreen(
                 }
             }
 
+            // Continue: every game you can pick up again, whatever its mode, one tap from Home.
+            // Standard games come first (human opponents pinned), then saved Growing Boards and
+            // any Item Mode or Free-for-All game still open in this session.
+            val otherResumables = buildList {
+                uiState.savedGrowingBoardSlots.forEach { slot ->
+                    val modeLabel = when (slot.mode) {
+                        com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.SOLO -> tr(R.string.gb_mode_solo_title)
+                        com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE -> tr(R.string.gb_mode_coop_title)
+                        com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COMPETITIVE -> tr(R.string.gb_mode_comp_title)
+                    }
+                    add(
+                        HomeResumable(
+                            key = "gb_${slot.slotKey}",
+                            icon = AppIcons.TrendingUp,
+                            title = "${tr(R.string.gb_home_title)} · $modeLabel",
+                            subtitle = "${slot.boardSize}×${slot.boardSize} · ${tr(R.string.gb_hud_score, slot.scoreSummary)} · ${tr(R.string.saved_games_turn_label, slot.turnNumber)}",
+                            onResume = {
+                                viewModel.resumeGrowingBoardSlot(slot.slotKey)
+                                onOpenGrowingBoard()
+                            }
+                        )
+                    )
+                }
+                uiState.itemModeSession?.takeIf { !it.isFinished }?.let { session ->
+                    add(
+                        HomeResumable(
+                            key = "item",
+                            icon = AppIcons.AutoAwesome,
+                            title = tr(R.string.item_home_title),
+                            subtitle = tr(R.string.saved_games_turn_label, session.turnNumber),
+                            onResume = onOpenItemMode
+                        )
+                    )
+                }
+                uiState.freeForAllSession?.takeIf { !it.isFinished }?.let { session ->
+                    add(
+                        HomeResumable(
+                            key = "ffa",
+                            icon = AppIcons.Bolt,
+                            title = tr(R.string.ffa_home_title),
+                            subtitle = tr(R.string.gb_hud_score, session.totalCombinedScore()),
+                            onResume = onOpenFreeForAll
+                        )
+                    )
+                }
+            }
             // Multi-Slot In-Progress Games Discovery Section (Issue #56 — Human multiplayer pinned first)
-            if (savedMatches.isNotEmpty()) {
+            if (savedMatches.isNotEmpty() || otherResumables.isNotEmpty()) {
                 val humanCount = savedMatches.count { it.hasHumanOpponent(localPlayerId) }
                 val visibleMatches = if (showAllSavedMatches || savedMatches.size <= 3) {
                     savedMatches
@@ -323,13 +369,13 @@ fun HomeScreen(
                                 modifier = Modifier.size(22.dp)
                             )
                             Text(
-                                tr(R.string.saved_games_section_title, savedMatches.size),
+                                tr(R.string.saved_games_section_title, savedMatches.size + otherResumables.size),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.semantics { heading() }
                             )
                         }
-                        Surface(
+                        if (savedMatches.isNotEmpty()) Surface(
                             color = if (savedMatches.size >= LocalStorageRepository.MAX_SAVED_IN_PROGRESS_MATCHES) {
                                 MaterialTheme.colorScheme.errorContainer
                             } else {
@@ -473,6 +519,8 @@ fun HomeScreen(
                             }
                         }
                     }
+
+                    otherResumables.forEach { game -> HomeResumableRow(game) }
 
                     if (savedMatches.size > maxOf(3, humanCount)) {
                         TextButton(
