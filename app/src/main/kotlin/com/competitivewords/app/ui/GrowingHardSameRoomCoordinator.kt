@@ -65,7 +65,10 @@ internal class GrowingHardSameRoomCoordinator(
     // Peers whose hello on their current connection announced CAP_CHASE. A Chase session goes only to
     // these, so an older build that reconnects under a seated player's id gets nothing before its hello
     // is checked. Cleared when a connection opens and when the peer has no connection left.
+    // Every change to it holds [chaseCapabilityLock], so a disconnect's "no connection left" check and its
+    // removal can't straddle a replacement connection's hello.
     private val chaseCapablePeers: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val chaseCapabilityLock = Any()
 
     /** True when [peerId] holds a seat in [session] and, in a Chase room, has announced Chase support. */
     private fun mayReceiveSession(peerId: String, session: GrowingBoardSession): Boolean =
@@ -554,7 +557,7 @@ internal class GrowingHardSameRoomCoordinator(
         activePeerTransport = null
         webHostLifecycle.stop()
         webTokenToPlayerId.clear()
-        chaseCapablePeers.clear()
+        synchronized(chaseCapabilityLock) { chaseCapablePeers.clear() }
 
         val keptTransport = if (preserveTransport) state.transport else FfaSameRoomTransport.LAN_WIFI
         val keptPinReq = state.webHostRequirePin
@@ -576,7 +579,7 @@ internal class GrowingHardSameRoomCoordinator(
         transport.setConnectionListener { peerId, connected ->
             if (connected) {
                 // A new connection proves nothing until its own hello announces CAP_CHASE.
-                chaseCapablePeers.remove(peerId)
+                synchronized(chaseCapabilityLock) { chaseCapablePeers.remove(peerId) }
                 transport.sendToPeer(
                     peerId,
                     PeerMessage.LobbyHello(
@@ -600,7 +603,11 @@ internal class GrowingHardSameRoomCoordinator(
             } else {
                 // Transports drop the old session before this callback, so a replacement connection
                 // may already be registered and have announced Chase. Leave its record alone.
-                if (peerId !in transport.connectedPeerIds()) chaseCapablePeers.remove(peerId)
+                // A replacement registers with the transport before its hello, and its hello's update takes
+                // the same lock, so it either shows up in this check or lands after the removal.
+                synchronized(chaseCapabilityLock) {
+                    if (peerId !in transport.connectedPeerIds()) chaseCapablePeers.remove(peerId)
+                }
                 if (isHost) {
                     val activeMatch = currentSessionProvider()
                     if (activeMatch == null) {
@@ -625,10 +632,12 @@ internal class GrowingHardSameRoomCoordinator(
                         // Only guests of this game join (FFA and Growing Hard share discovery). A
                         // transport's own unlabeled hello is followed by the coordinator's labeled one.
                         if (message.gameKind != SameRoomGame.GROWING_HARD) return@setMessageListener
-                        if (SameRoomGame.CAP_CHASE in message.capabilities) {
-                            chaseCapablePeers.add(senderId)
-                        } else {
-                            chaseCapablePeers.remove(senderId)
+                        synchronized(chaseCapabilityLock) {
+                            if (SameRoomGame.CAP_CHASE in message.capabilities) {
+                                chaseCapablePeers.add(senderId)
+                            } else {
+                                chaseCapablePeers.remove(senderId)
+                            }
                         }
                         // Builds from before Chase don't announce CAP_CHASE and would play a Chase room
                         // under Outer-Ring rules. Don't seat them; the lobby they receive has a game
