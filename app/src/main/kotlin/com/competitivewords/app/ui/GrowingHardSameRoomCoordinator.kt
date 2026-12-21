@@ -62,6 +62,16 @@ internal class GrowingHardSameRoomCoordinator(
     private val webHostLifecycle = WebHostLifecycleCoordinator(application)
     private val webTokenToPlayerId = ConcurrentHashMap<String, String>()
 
+    // Peers whose hello on their current connection announced CAP_CHASE. A Chase session goes only to
+    // these, so an older build that reconnects under a seated player's id gets nothing before its hello
+    // is checked. Cleared when the peer disconnects.
+    private val chaseCapablePeers: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** True when [peerId] holds a seat in [session] and, in a Chase room, has announced Chase support. */
+    private fun mayReceiveSession(peerId: String, session: GrowingBoardSession): Boolean =
+        session.seats.any { it.playerId == peerId } &&
+            (resolvedDecayStyle() != GrowingBoardEngine.DecayStyle.CHASE || peerId in chaseCapablePeers)
+
     @Volatile private var state: FfaSameRoomState = FfaSameRoomState(growingBoard = true, boardSizeOverride = 0)
 
     // Set while a match is being created from a captured roster: new players are turned away (the
@@ -499,7 +509,7 @@ internal class GrowingHardSameRoomCoordinator(
             // Only seated players get the session (it holds every rack); a connected peer that was
             // refused, such as a pre-Chase build in a Chase room, never receives match data.
             for (peerId in transport.connectedPeerIds()) {
-                if (session.seats.any { it.playerId == peerId }) sendSnapshotToPeer(peerId, session)
+                if (mayReceiveSession(peerId, session)) sendSnapshotToPeer(peerId, session)
             }
         }
     }
@@ -544,6 +554,7 @@ internal class GrowingHardSameRoomCoordinator(
         activePeerTransport = null
         webHostLifecycle.stop()
         webTokenToPlayerId.clear()
+        chaseCapablePeers.clear()
 
         val keptTransport = if (preserveTransport) state.transport else FfaSameRoomTransport.LAN_WIFI
         val keptPinReq = state.webHostRequirePin
@@ -577,12 +588,15 @@ internal class GrowingHardSameRoomCoordinator(
                 if (isHost) {
                     val existingSession = currentSessionProvider()
                     if (existingSession != null && existingSession.seats.any { it.playerId == peerId }) {
-                        sendSnapshotToPeer(peerId, existingSession)
+                        // In a Chase room the snapshot waits for this connection's hello, which proves
+                        // the build plays Chase; the hello handler sends it.
+                        if (mayReceiveSession(peerId, existingSession)) sendSnapshotToPeer(peerId, existingSession)
                     } else {
                         broadcastLobbySync()
                     }
                 }
             } else {
+                chaseCapablePeers.remove(peerId)
                 if (isHost) {
                     val activeMatch = currentSessionProvider()
                     if (activeMatch == null) {
@@ -607,6 +621,11 @@ internal class GrowingHardSameRoomCoordinator(
                         // Only guests of this game join (FFA and Growing Hard share discovery). A
                         // transport's own unlabeled hello is followed by the coordinator's labeled one.
                         if (message.gameKind != SameRoomGame.GROWING_HARD) return@setMessageListener
+                        if (SameRoomGame.CAP_CHASE in message.capabilities) {
+                            chaseCapablePeers.add(senderId)
+                        } else {
+                            chaseCapablePeers.remove(senderId)
+                        }
                         // Builds from before Chase don't announce CAP_CHASE and would play a Chase room
                         // under Outer-Ring rules. Don't seat them; the lobby they receive has a game
                         // kind they don't know, so they leave it.
@@ -619,7 +638,7 @@ internal class GrowingHardSameRoomCoordinator(
                         val cleanName = Ruleset.sanitizeName(message.displayName).take(24).ifBlank { "Player" }
                         val activeMatch = currentSessionProvider()
                         if (activeMatch != null) {
-                            if (activeMatch.seats.any { it.playerId == senderId }) {
+                            if (mayReceiveSession(senderId, activeMatch)) {
                                 sendSnapshotToPeer(senderId, activeMatch)
                             }
                             return@setMessageListener

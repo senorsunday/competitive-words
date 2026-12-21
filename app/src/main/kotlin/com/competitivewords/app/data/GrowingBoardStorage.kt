@@ -596,6 +596,18 @@ class GrowingBoardStorage(rootDir: File) {
         return !legacy.exists()
     }
 
+    /**
+     * The copy of [slotKey] that Resume should open: the newest by `savedAt`, the same one the saved-game
+     * list shows. A legacy Chase copy only wins when it is newer, so a failed cleanup of an older one
+     * can't resume stale progress.
+     */
+    private fun newestSlotFile(slotKey: String): File? {
+        val file = safeSlotFile(slotKey) ?: return null
+        val legacy = legacyChaseFile(slotKey)?.takeIf { it.isFile } ?: return file
+        if (!file.isFile) return legacy
+        return if (savedAtOf(file) >= savedAtOf(legacy)) file else legacy
+    }
+
     private fun safeSlotFile(slotKey: String, suffix: String = ".json"): File? {
         if (!SLOT_KEY_REGEX.matches(slotKey)) return null
         val canonicalRoot = dirForSlot(slotKey).canonicalFile
@@ -617,8 +629,12 @@ class GrowingBoardStorage(rootDir: File) {
         if (session.isFinished) {
             return deleteSlot(session.slotKey)
         }
-        // Never leave a second copy of a Chase slot behind in the folder older builds read.
-        if (!migrateChaseSlot(session.slotKey)) return false
+        // If a newer Chase copy is stuck in the legacy folder, writing here would hide it behind an
+        // older game. A stale legacy copy that only failed to delete doesn't block saving: this write
+        // stays the newest, so Resume and the saved-game list keep agreeing.
+        if (!migrateChaseSlot(session.slotKey) && newestSlotFile(session.slotKey) == legacyChaseFile(session.slotKey)) {
+            return false
+        }
         val file = safeSlotFile(session.slotKey) ?: return false
         val tmp = safeSlotFile(session.slotKey, ".json.tmp") ?: return false
         val bytes = encodeSessionJson(session, System.currentTimeMillis()).toString().toByteArray(Charsets.UTF_8)
@@ -671,9 +687,9 @@ class GrowingBoardStorage(rootDir: File) {
     }
 
     fun loadSession(slotKey: String): GrowingBoardSession? {
-        // If a Chase save couldn't be moved yet, read it where it is rather than lose it.
-        val file = if (!migrateChaseSlot(slotKey)) legacyChaseFile(slotKey) ?: return null
-            else safeSlotFile(slotKey) ?: return null
+        // If a Chase save couldn't be moved yet, read whichever copy is newest rather than lose it.
+        migrateChaseSlot(slotKey)
+        val file = newestSlotFile(slotKey) ?: return null
         if (!file.exists() || !file.isFile || file.length() > MAX_SLOT_FILE_BYTES) return null
         return runCatching {
             decodeSessionJson(JSONObject(file.readText()))
@@ -685,7 +701,8 @@ class GrowingBoardStorage(rootDir: File) {
         val accept = java.io.FileFilter { f ->
             f.isFile && f.name.endsWith(".json") && f.length() <= MAX_SLOT_FILE_BYTES
         }
-        val files: List<File> = slotsDir.listFiles(accept).orEmpty().toList() + chaseSlotsDir.listFiles(accept).orEmpty().toList()
+        // Chase folder first, so on a savedAt tie the stable sort below shows the copy Resume opens.
+        val files: List<File> = chaseSlotsDir.listFiles(accept).orEmpty().toList() + slotsDir.listFiles(accept).orEmpty().toList()
         if (files.isEmpty()) return emptyList()
         return files.mapNotNull { file ->
             runCatching {

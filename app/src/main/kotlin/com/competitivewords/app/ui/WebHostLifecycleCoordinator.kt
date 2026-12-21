@@ -194,8 +194,14 @@ internal class WebHostLifecycleCoordinator(
     ) {
         val running = wasmAppServer
         if (running != null && running.isRunning) {
-            val urls = wasmAppUrls.ifEmpty { LocalWebHostServer.buildReachableUrls(running.port, running.scheme) }
-            onWasmAppLive(urls)
+            // Re-report under the lock, and only while both servers are still current, so a stop()
+            // racing this can't leave the UI pointing at a closed companion.
+            synchronized(this) {
+                if (wasmAppServer === running && server === owner && running.isRunning) {
+                    val urls = wasmAppUrls.ifEmpty { LocalWebHostServer.buildReachableUrls(running.port, running.scheme) }
+                    onWasmAppLive(urls)
+                }
+            }
             return
         }
         val created = LocalWebHostServer(
