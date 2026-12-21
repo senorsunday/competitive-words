@@ -2494,8 +2494,6 @@
     <string name="nav_tab_daily">Täglich</string>
     <string name="nav_tab_you">Du</string>
     <string name="home_new_game">Neues Spiel</string>
-    <string name="home_friends_title">Mit Freunden spielen</string>
-    <string name="home_friends_sub">Gleicher Raum, online oder Gerät weitergeben</string>
     <string name="home_daily_puzzles_title">Tägliche Rätsel</string>
     <string name="home_daily_puzzles_sub">Ein-Zug-Rätsel, Gridlock, Brücke, Brett leeren</string>
     <string name="home_practice_title">Training</string>
@@ -2504,8 +2502,8 @@
     <string name="section_state_expanded">Ausgeklappt</string>
     <string name="section_state_collapsed">Eingeklappt</string>
     <string name="new_game_mode_heading">Modus</string>
-    <string name="new_game_mode_classic">Klassisch</string>
-    <string name="new_game_mode_classic_sub">Das Standardspiel mit deinen Regeln</string>
+    <string name="new_game_mode_standard">Standard</string>
+    <string name="new_game_mode_standard_sub">Das übliche Spiel mit deinen Regeln</string>
     <string name="new_game_rules_row">Regeln und Optionen</string>
     <string name="new_game_start_btn">Spiel starten</string>
     <string name="new_game_setup_btn">%1$s einrichten</string>
@@ -2516,5 +2514,6 @@
     <string name="match_menu_group_game">Dieses Spiel</string>
     <string name="match_menu_group_connection">Verbindung</string>
     <string name="match_menu_group_help">Hilfe</string>
+    <string name="quick_play_more_options">Weitere Optionen</string>
 </resources>
 

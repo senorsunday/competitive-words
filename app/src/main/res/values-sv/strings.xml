@@ -2494,8 +2494,6 @@
     <string name="nav_tab_daily">Dagligt</string>
     <string name="nav_tab_you">Du</string>
     <string name="home_new_game">Nytt spel</string>
-    <string name="home_friends_title">Spela med vänner</string>
-    <string name="home_friends_sub">Samma rum, online eller skicka runt</string>
     <string name="home_daily_puzzles_title">Dagliga pussel</string>
     <string name="home_daily_puzzles_sub">Ett drag, Gridlock, Bro, Töm brädet</string>
     <string name="home_practice_title">Träning</string>
@@ -2504,8 +2502,8 @@
     <string name="section_state_expanded">Expanderad</string>
     <string name="section_state_collapsed">Minimerad</string>
     <string name="new_game_mode_heading">Läge</string>
-    <string name="new_game_mode_classic">Klassiskt</string>
-    <string name="new_game_mode_classic_sub">Standardspelet med dina regler</string>
+    <string name="new_game_mode_standard">Standard</string>
+    <string name="new_game_mode_standard_sub">Det vanliga spelet med dina regler</string>
     <string name="new_game_rules_row">Regler och alternativ</string>
     <string name="new_game_start_btn">Starta spelet</string>
     <string name="new_game_setup_btn">Ställ in %1$s</string>
@@ -2516,5 +2514,6 @@
     <string name="match_menu_group_game">Det här spelet</string>
     <string name="match_menu_group_connection">Anslutning</string>
     <string name="match_menu_group_help">Hjälp</string>
+    <string name="quick_play_more_options">Fler alternativ</string>
 </resources>
 

@@ -2494,8 +2494,6 @@
     <string name="nav_tab_daily">Dagelijks</string>
     <string name="nav_tab_you">Jij</string>
     <string name="home_new_game">Nieuw spel</string>
-    <string name="home_friends_title">Spelen met vrienden</string>
-    <string name="home_friends_sub">Zelfde ruimte, online of doorgeven</string>
     <string name="home_daily_puzzles_title">Dagelijkse puzzels</string>
     <string name="home_daily_puzzles_sub">Eén zet, Gridlock, Brug, Bord leeg</string>
     <string name="home_practice_title">Oefenen</string>
@@ -2504,8 +2502,8 @@
     <string name="section_state_expanded">Uitgevouwen</string>
     <string name="section_state_collapsed">Ingevouwen</string>
     <string name="new_game_mode_heading">Modus</string>
-    <string name="new_game_mode_classic">Klassiek</string>
-    <string name="new_game_mode_classic_sub">Het standaardspel met jouw regels</string>
+    <string name="new_game_mode_standard">Standaard</string>
+    <string name="new_game_mode_standard_sub">Het gewone spel met jouw regels</string>
     <string name="new_game_rules_row">Regels en opties</string>
     <string name="new_game_start_btn">Spel starten</string>
     <string name="new_game_setup_btn">%1$s instellen</string>
@@ -2516,5 +2514,6 @@
     <string name="match_menu_group_game">Dit spel</string>
     <string name="match_menu_group_connection">Verbinding</string>
     <string name="match_menu_group_help">Hulp</string>
+    <string name="quick_play_more_options">Meer opties</string>
 </resources>
 

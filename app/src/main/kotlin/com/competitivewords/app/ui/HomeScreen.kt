@@ -489,37 +489,52 @@ fun HomeScreen(
             }
 
             // One primary action (Von Restorff): New game opens a sheet with skill, mode and rules.
-            Button(
-                onClick = { showNewGameSheet = true },
-                shape = RoundedCornerShape(20.dp),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 72.dp)
-                    .testTag("home_new_game_button")
+            // The tabletop banner art stays on top so Home keeps its look.
+            ElevatedCard(
+                colors = CardDefaults.elevatedCardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                ),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(28.dp))
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        tr(R.string.home_new_game),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        quickPlaySummaryText(uiState, viewModel),
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                HomeHeroBannerHeader(
+                    displayName = uiState.profile.displayName,
+                    activeRulesetName = uiState.activeRuleset.name,
+                    tileTheme = tileTheme
+                )
+                Box(Modifier.padding(12.dp)) {
+                    Button(
+                        onClick = { showNewGameSheet = true },
+                        shape = RoundedCornerShape(20.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 72.dp)
+                            .testTag("home_new_game_button")
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(28.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                tr(R.string.home_new_game),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                quickPlaySummaryText(uiState, viewModel),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
 
-            // Friends: same room, online, nearby or pass and play all start from one place.
+            // Multiplayer and bots: named like the screen it opens.
             ModeLauncherCard(
                 icon = AppIcons.Groups,
-                title = tr(R.string.home_friends_title),
-                subtitle = tr(R.string.home_friends_sub),
+                title = tr(R.string.home_play_friends_title),
+                subtitle = tr(R.string.home_play_friends_sub),
                 accentColor = MaterialTheme.colorScheme.primary,
                 onAccentColor = MaterialTheme.colorScheme.onPrimary,
                 containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
@@ -1700,7 +1715,7 @@ fun MyRulesSection() {
             uiState = uiState,
             viewModel = viewModel,
             onDismiss = { showNewGameSheet = false },
-            onStartClassic = {
+            onStartStandard = {
                 showNewGameSheet = false
                 launchNewGame { onStartQuickPlay() }
             },

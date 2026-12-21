@@ -2498,8 +2498,6 @@
     <string name="nav_tab_daily">Ежедневно</string>
     <string name="nav_tab_you">Вы</string>
     <string name="home_new_game">Новая игра</string>
-    <string name="home_friends_title">Играть с друзьями</string>
-    <string name="home_friends_sub">В одной комнате, онлайн или по очереди</string>
     <string name="home_daily_puzzles_title">Ежедневные головоломки</string>
     <string name="home_daily_puzzles_sub">Один ход, Gridlock, Мост, Очистка доски</string>
     <string name="home_practice_title">Тренировка</string>
@@ -2508,8 +2506,8 @@
     <string name="section_state_expanded">Развернуто</string>
     <string name="section_state_collapsed">Свернуто</string>
     <string name="new_game_mode_heading">Режим</string>
-    <string name="new_game_mode_classic">Классика</string>
-    <string name="new_game_mode_classic_sub">Обычная игра по вашим правилам</string>
+    <string name="new_game_mode_standard">Стандартный</string>
+    <string name="new_game_mode_standard_sub">Обычная игра по вашим правилам</string>
     <string name="new_game_rules_row">Правила и параметры</string>
     <string name="new_game_start_btn">Начать игру</string>
     <string name="new_game_setup_btn">Настроить: %1$s</string>
@@ -2520,5 +2518,6 @@
     <string name="match_menu_group_game">Эта игра</string>
     <string name="match_menu_group_connection">Подключение</string>
     <string name="match_menu_group_help">Справка</string>
+    <string name="quick_play_more_options">Больше параметров</string>
 </resources>
 

@@ -2498,8 +2498,6 @@
     <string name="nav_tab_daily">Щодня</string>
     <string name="nav_tab_you">Ви</string>
     <string name="home_new_game">Нова гра</string>
-    <string name="home_friends_title">Грати з друзями</string>
-    <string name="home_friends_sub">В одній кімнаті, онлайн або по черзі</string>
     <string name="home_daily_puzzles_title">Щоденні головоломки</string>
     <string name="home_daily_puzzles_sub">Один хід, Gridlock, Міст, Очищення дошки</string>
     <string name="home_practice_title">Тренування</string>
@@ -2508,8 +2506,8 @@
     <string name="section_state_expanded">Розгорнуто</string>
     <string name="section_state_collapsed">Згорнуто</string>
     <string name="new_game_mode_heading">Режим</string>
-    <string name="new_game_mode_classic">Класика</string>
-    <string name="new_game_mode_classic_sub">Звичайна гра за вашими правилами</string>
+    <string name="new_game_mode_standard">Стандартний</string>
+    <string name="new_game_mode_standard_sub">Звичайна гра за вашими правилами</string>
     <string name="new_game_rules_row">Правила та параметри</string>
     <string name="new_game_start_btn">Почати гру</string>
     <string name="new_game_setup_btn">Налаштувати: %1$s</string>
@@ -2520,5 +2518,6 @@
     <string name="match_menu_group_game">Ця гра</string>
     <string name="match_menu_group_connection">Підключення</string>
     <string name="match_menu_group_help">Довідка</string>
+    <string name="quick_play_more_options">Більше параметрів</string>
 </resources>
 

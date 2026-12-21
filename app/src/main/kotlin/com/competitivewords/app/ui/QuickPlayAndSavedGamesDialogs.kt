@@ -13,6 +13,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,7 +60,7 @@ internal fun quickPlaySummaryText(
  * Interactive dialog for customizing & persisting Quick Play defaults (Issue #53),
  * including one-tap Reset to Defaults.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun QuickPlayCustomizeDialog(
     uiState: AppUiState,
@@ -96,7 +100,7 @@ internal fun QuickPlayCustomizeDialog(
             ) {
                 Icon(AppIcons.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Text(
-                    tr(R.string.quick_play_customize_title),
+                    tr(R.string.new_game_rules_row),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -108,154 +112,106 @@ internal fun QuickPlayCustomizeDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Ruleset / Preset
-                Text(
-                    tr(R.string.quick_play_ruleset_label),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
+                // One control per question, each sized to its choices (Hick's law):
+                // long lists become dropdowns, short exclusive sets become segmented rows.
+                val defaultLabel = tr(R.string.quick_play_default_option)
+                QuickPlayDropdown(
+                    label = tr(R.string.quick_play_ruleset_label),
+                    options = availableRulesets.map { it.id },
+                    selected = draft.rulesetId,
+                    optionLabel = { id ->
+                        availableRulesets.firstOrNull { it.id == id }
+                            ?.let { rs -> if (rs.name.contains("${rs.boardWidth}×")) rs.name else "${rs.name} (${rs.boardWidth}×${rs.boardHeight})" }
+                            ?: defaultLabel
+                    },
+                    onSelect = { draft = draft.copy(rulesetId = it) },
+                    testTag = "quick_play_ruleset_dropdown"
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                QuickPlayDropdown(
+                    label = tr(R.string.quick_play_language_label),
+                    options = listOf("") + availableLanguages,
+                    selected = availableLanguages.firstOrNull { it.equals(draft.languageCode, ignoreCase = true) } ?: "",
+                    optionLabel = { code -> if (code.isBlank()) defaultLabel else AppLocalization.nativeLanguageName(code) },
+                    onSelect = { draft = draft.copy(languageCode = it) },
+                    testTag = "quick_play_language_dropdown"
+                )
+                QuickPlaySegmented(
+                    label = tr(R.string.quick_play_opponents_label),
+                    options = listOf(1, 2, 3),
+                    selected = draft.opponentCount,
+                    optionLabel = { it.toString() },
+                    onSelect = { draft = draft.copy(opponentCount = it) },
+                    testTagPrefix = "quick_play_bots"
+                )
+
+                // Rarely changed options stay folded until asked for.
+                var showMore by rememberSaveable { mutableStateOf(false) }
+                TextButton(
+                    onClick = { showMore = !showMore },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .semantics {
+                            stateDescription = res.getString(
+                                if (showMore) R.string.section_state_expanded else R.string.section_state_collapsed
+                            )
+                        }
+                        .testTag("quick_play_more_options_toggle")
                 ) {
-                    availableRulesets.forEach { rs ->
-                        FilterChip(
-                            selected = draft.rulesetId == rs.id,
-                            onClick = { draft = draft.copy(rulesetId = rs.id) },
-                            label = { Text(rs.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    Text(tr(R.string.quick_play_more_options))
+                    Spacer(Modifier.width(4.dp))
+                    Icon(if (showMore) AppIcons.ExpandLess else AppIcons.ExpandMore, contentDescription = null)
+                }
+                if (showMore) {
+                    // Exact level (1 to 12) for players who want finer steps than the four bands.
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            tr(R.string.home_computer_skill_heading, AppLocalization.aiLevelLabel(res, draft.aiTier)),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Slider(
+                            value = draft.aiTier.toFloat(),
+                            onValueChange = { draft = draft.copy(aiTier = it.roundToInt().coerceIn(AiDifficulty.MIN_LEVEL, AiDifficulty.MAX_LEVEL)) },
+                            valueRange = AiDifficulty.MIN_LEVEL.toFloat()..AiDifficulty.MAX_LEVEL.toFloat(),
+                            steps = AiDifficulty.MAX_LEVEL - AiDifficulty.MIN_LEVEL - 1
                         )
                     }
-                }
-
-                // Dictionary Language
-                Text(
-                    tr(R.string.quick_play_language_label),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    FilterChip(
-                        selected = draft.languageCode.isBlank(),
-                        onClick = { draft = draft.copy(languageCode = "") },
-                        label = { Text(tr(R.string.quick_play_default_option)) }
+                    QuickPlayDropdown(
+                        label = tr(R.string.quick_play_ai_style_label),
+                        options = AiStyle.values().toList(),
+                        selected = draft.aiStyle,
+                        optionLabel = { AppLocalization.aiStyleName(res, it) },
+                        onSelect = { draft = draft.copy(aiStyle = it) },
+                        testTag = "quick_play_ai_style_dropdown"
                     )
-                    availableLanguages.forEach { code ->
-                        FilterChip(
-                            selected = draft.languageCode.equals(code, ignoreCase = true),
-                            onClick = { draft = draft.copy(languageCode = code) },
-                            label = { Text(AppLocalization.nativeLanguageName(code)) }
-                        )
-                    }
-                }
-
-                // Number of AI Opponents (1..3)
-                Text(
-                    tr(R.string.quick_play_opponents_label),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    for (count in 1..3) {
-                        FilterChip(
-                            selected = draft.opponentCount == count,
-                            onClick = { draft = draft.copy(opponentCount = count) },
-                            label = { Text(tr(R.string.quick_play_bots_count, count)) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                // AI Difficulty Level (1..12)
-                Text(
-                    tr(R.string.home_computer_skill_heading, AppLocalization.aiLevelLabel(res, draft.aiTier)),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Slider(
-                    value = draft.aiTier.toFloat(),
-                    onValueChange = { draft = draft.copy(aiTier = it.roundToInt().coerceIn(AiDifficulty.MIN_LEVEL, AiDifficulty.MAX_LEVEL)) },
-                    valueRange = AiDifficulty.MIN_LEVEL.toFloat()..AiDifficulty.MAX_LEVEL.toFloat(),
-                    steps = AiDifficulty.MAX_LEVEL - AiDifficulty.MIN_LEVEL - 1
-                )
-
-                // AI Play Style
-                Text(
-                    tr(R.string.quick_play_ai_style_label),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    AiStyle.values().forEach { style ->
-                        FilterChip(
-                            selected = draft.aiStyle == style,
-                            onClick = { draft = draft.copy(aiStyle = style) },
-                            label = { Text(AppLocalization.aiStyleName(res, style)) }
-                        )
-                    }
-                }
-
-                // Board Size Override
-                Text(
-                    tr(R.string.quick_play_board_size_label),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                val sizeOptions = listOf(0, 9, 11, 15, 21)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    sizeOptions.forEach { sz ->
-                        FilterChip(
-                            selected = draft.boardSizeOverride == sz,
-                            onClick = { draft = draft.copy(boardSizeOverride = sz) },
-                            label = {
-                                Text(
-                                    if (sz == 0) tr(R.string.quick_play_default_option) else "${sz}×${sz}"
-                                )
+                    QuickPlayDropdown(
+                        label = tr(R.string.quick_play_board_size_label),
+                        options = listOf(0, 9, 11, 15, 21),
+                        selected = draft.boardSizeOverride,
+                        optionLabel = { sz -> if (sz == 0) defaultLabel else "${sz}×${sz}" },
+                        onSelect = { draft = draft.copy(boardSizeOverride = it) },
+                        testTag = "quick_play_board_size_dropdown"
+                    )
+                    val timerOptions = listOf<Pair<MatchClockMode?, Int>>(
+                        null to 0,
+                        MatchClockMode.NONE to 0,
+                        MatchClockMode.PER_TURN to 60,
+                        MatchClockMode.CHESS_CLOCK to 600
+                    )
+                    QuickPlayDropdown(
+                        label = tr(R.string.quick_play_timer_label),
+                        options = timerOptions,
+                        selected = timerOptions.firstOrNull { it.first == draft.clockModeOverride } ?: timerOptions.first(),
+                        optionLabel = { (mode, _) ->
+                            when (mode) {
+                                null -> defaultLabel
+                                MatchClockMode.PER_TURN -> "${AppLocalization.clockModeLabel(res, mode)} (60s)"
+                                MatchClockMode.CHESS_CLOCK -> "${AppLocalization.clockModeLabel(res, mode)} (10m)"
+                                else -> AppLocalization.clockModeLabel(res, mode)
                             }
-                        )
-                    }
-                }
-
-                // Timer Override
-                Text(
-                    tr(R.string.quick_play_timer_label),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    FilterChip(
-                        selected = draft.clockModeOverride == null,
-                        onClick = { draft = draft.copy(clockModeOverride = null, clockSecondsOverride = 0) },
-                        label = { Text(tr(R.string.quick_play_default_option)) }
-                    )
-                    FilterChip(
-                        selected = draft.clockModeOverride == MatchClockMode.NONE,
-                        onClick = { draft = draft.copy(clockModeOverride = MatchClockMode.NONE, clockSecondsOverride = 0) },
-                        label = { Text(AppLocalization.clockModeLabel(res, MatchClockMode.NONE)) }
-                    )
-                    FilterChip(
-                        selected = draft.clockModeOverride == MatchClockMode.PER_TURN,
-                        onClick = { draft = draft.copy(clockModeOverride = MatchClockMode.PER_TURN, clockSecondsOverride = 60) },
-                        label = { Text("${AppLocalization.clockModeLabel(res, MatchClockMode.PER_TURN)} (60s)") }
-                    )
-                    FilterChip(
-                        selected = draft.clockModeOverride == MatchClockMode.CHESS_CLOCK,
-                        onClick = { draft = draft.copy(clockModeOverride = MatchClockMode.CHESS_CLOCK, clockSecondsOverride = 600) },
-                        label = { Text("${AppLocalization.clockModeLabel(res, MatchClockMode.CHESS_CLOCK)} (10m)") }
+                        },
+                        onSelect = { (mode, secs) -> draft = draft.copy(clockModeOverride = mode, clockSecondsOverride = secs) },
+                        testTag = "quick_play_timer_dropdown"
                     )
                 }
 
@@ -289,6 +245,86 @@ internal fun QuickPlayCustomizeDialog(
                     Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(tr(R.string.quick_play_save_btn))
+                }
+            }
+        }
+    }
+}
+
+/** A labelled, read-only dropdown for one choice out of a long list. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun <T> QuickPlayDropdown(
+    label: String,
+    options: List<T>,
+    selected: T,
+    optionLabel: @Composable (T) -> String,
+    onSelect: (T) -> Unit,
+    testTag: String
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val labels = options.map { optionLabel(it) }
+    val selectedLabel = labels.getOrNull(options.indexOf(selected)) ?: labels.firstOrNull().orEmpty()
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        modifier = Modifier.fillMaxWidth().testTag(testTag)
+    ) {
+        OutlinedTextField(
+            value = selectedLabel,
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEachIndexed { index, option ->
+                DropdownMenuItem(
+                    text = { Text(labels[index]) },
+                    onClick = {
+                        onSelect(option)
+                        expanded = false
+                    },
+                    leadingIcon = if (option == selected) {
+                        { Icon(Icons.Default.Check, contentDescription = null) }
+                    } else {
+                        null
+                    },
+                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
+                )
+            }
+        }
+    }
+}
+
+/** A labelled segmented row for a short set of mutually exclusive choices. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun <T> QuickPlaySegmented(
+    label: String,
+    options: List<T>,
+    selected: T,
+    optionLabel: (T) -> String,
+    onSelect: (T) -> Unit,
+    testTagPrefix: String
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            options.forEachIndexed { index, option ->
+                SegmentedButton(
+                    selected = option == selected,
+                    onClick = { onSelect(option) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("${testTagPrefix}_${optionLabel(option)}")
+                ) {
+                    Text(optionLabel(option))
                 }
             }
         }

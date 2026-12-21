@@ -2496,8 +2496,6 @@
     <string name="nav_tab_daily">Diario</string>
     <string name="nav_tab_you">Tú</string>
     <string name="home_new_game">Nueva partida</string>
-    <string name="home_friends_title">Jugar con amigos</string>
-    <string name="home_friends_sub">En la misma sala, en línea o pasando el móvil</string>
     <string name="home_daily_puzzles_title">Rompecabezas diarios</string>
     <string name="home_daily_puzzles_sub">Un movimiento, Gridlock, Puente, Vaciar tablero</string>
     <string name="home_practice_title">Práctica</string>
@@ -2506,8 +2504,8 @@
     <string name="section_state_expanded">Desplegado</string>
     <string name="section_state_collapsed">Plegado</string>
     <string name="new_game_mode_heading">Modo</string>
-    <string name="new_game_mode_classic">Clásico</string>
-    <string name="new_game_mode_classic_sub">La partida estándar con tus reglas</string>
+    <string name="new_game_mode_standard">Estándar</string>
+    <string name="new_game_mode_standard_sub">La partida de siempre con tus reglas</string>
     <string name="new_game_rules_row">Reglas y opciones</string>
     <string name="new_game_start_btn">Empezar partida</string>
     <string name="new_game_setup_btn">Configurar %1$s</string>
@@ -2518,5 +2516,6 @@
     <string name="match_menu_group_game">Esta partida</string>
     <string name="match_menu_group_connection">Conexión</string>
     <string name="match_menu_group_help">Ayuda</string>
+    <string name="quick_play_more_options">Más opciones</string>
 </resources>
 

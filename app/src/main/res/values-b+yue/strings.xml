@@ -2492,8 +2492,6 @@
     <string name="nav_tab_daily">每日</string>
     <string name="nav_tab_you">我</string>
     <string name="home_new_game">新遊戲</string>
-    <string name="home_friends_title">同朋友玩</string>
-    <string name="home_friends_sub">同一間房、網上或者輪流用一部機</string>
     <string name="home_daily_puzzles_title">每日謎題</string>
     <string name="home_daily_puzzles_sub">一步謎題、Gridlock、橋樑、清盤</string>
     <string name="home_practice_title">練習</string>
@@ -2502,8 +2500,8 @@
     <string name="section_state_expanded">已展開</string>
     <string name="section_state_collapsed">已收起</string>
     <string name="new_game_mode_heading">模式</string>
-    <string name="new_game_mode_classic">經典</string>
-    <string name="new_game_mode_classic_sub">用你嘅規則玩標準遊戲</string>
+    <string name="new_game_mode_standard">標準</string>
+    <string name="new_game_mode_standard_sub">用你嘅規則玩平常嘅遊戲</string>
     <string name="new_game_rules_row">規則同選項</string>
     <string name="new_game_start_btn">開始遊戲</string>
     <string name="new_game_setup_btn">設定%1$s</string>
@@ -2514,5 +2512,6 @@
     <string name="match_menu_group_game">呢局</string>
     <string name="match_menu_group_connection">連接</string>
     <string name="match_menu_group_help">幫助</string>
+    <string name="quick_play_more_options">更多選項</string>
 </resources>
 

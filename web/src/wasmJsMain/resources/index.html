@@ -50,7 +50,7 @@
       </nav>
 
       <main class="home-main">
-        <!-- TAB: PLAY — games in progress, one New game button, Play with friends -->
+        <!-- TAB: PLAY — games in progress, one New game button, Multiplayer & Bots -->
         <section id="home-tab-play" class="home-tab-panel home-centered-panel" aria-label="Play">
           <div id="home-resume-section" class="home-section hidden">
             <div class="section-header-row">
@@ -69,19 +69,49 @@
             </div>
           </div>
 
-          <button id="btn-home-new-game" type="button" class="new-game-cta" aria-haspopup="dialog" aria-controls="modal-new-game">
-            <span class="new-game-cta-icon" aria-hidden="true">▶</span>
-            <span class="new-game-cta-copy">
-              <span class="new-game-cta-title">New game</span>
-              <span id="home-new-game-summary" class="new-game-cta-sub">Standard (15×15) • English • Level 5</span>
-            </span>
-          </button>
+          <article class="m3-card m3-card-elevated hero-quickplay-card">
+            <div class="memphis-hero-banner home-hero-banner" aria-hidden="true">
+              <svg class="memphis-wave" viewBox="0 0 600 120" preserveAspectRatio="none">
+                <path d="M0,78 C110,36 220,110 340,62 C445,20 530,86 600,44 L600,120 L0,120 Z" fill="currentColor" opacity="0.14"/>
+                <circle cx="520" cy="28" r="32" fill="currentColor" opacity="0.10"/>
+              </svg>
+              <div class="memphis-hero-copy">
+                <span id="home-hero-welcome" class="memphis-eyebrow">WELCOME BACK</span>
+                <h2 id="home-hero-ruleset">Standard</h2>
+                <p>Play solo against 12 AI tiers, pass &amp; play, or host a live room.</p>
+              </div>
+              <div class="memphis-hero-art">
+                <div class="memphis-mini-board">
+                  <span class="mm-cell mm-tw">3W</span><span class="mm-cell"></span><span class="mm-cell mm-dl">2L</span><span class="mm-cell"></span>
+                  <span class="mm-cell"></span><span class="mm-cell mm-dw">2W</span><span class="mm-cell"></span><span class="mm-cell mm-tl">3L</span>
+                  <span class="mm-cell mm-dl">2L</span><span class="mm-cell"></span><span class="mm-cell mm-start">◎</span><span class="mm-cell"></span>
+                  <span class="mm-cell"></span><span class="mm-cell mm-tl">3L</span><span class="mm-cell"></span><span class="mm-cell mm-tw">3W</span>
+                </div>
+                <div class="memphis-mini-rack">
+                  <span class="mm-tile">P<b>3</b></span>
+                  <span class="mm-tile">L<b>1</b></span>
+                  <span class="mm-tile">A<b>1</b></span>
+                  <span class="mm-tile">Y<b>4</b></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="hero-quickplay-body">
+              <button id="btn-home-new-game" type="button" class="new-game-cta" aria-haspopup="dialog" aria-controls="modal-new-game">
+                <span class="new-game-cta-icon" aria-hidden="true">▶</span>
+                <span class="new-game-cta-copy">
+                  <span class="new-game-cta-title">New game</span>
+                  <span id="home-new-game-summary" class="new-game-cta-sub">Standard (15×15) • English • Level 5</span>
+                </span>
+              </button>
+            </div>
+          </article>
 
           <button id="btn-home-play-friends" type="button" class="mode-launcher-card accent-primary">
             <span class="launcher-icon" aria-hidden="true">👥</span>
             <span class="launcher-copy">
-              <span class="launcher-title">Play with friends</span>
-              <span class="launcher-sub">Online room, same browser, or a direct connection code</span>
+              <span class="launcher-title">Multiplayer &amp; Bots</span>
+              <span class="launcher-sub">Friends, bots, P2P, or online</span>
             </span>
             <span class="launcher-chevron" aria-hidden="true">›</span>
           </button>
@@ -276,6 +306,17 @@
         <button class="btn btn-icon modal-close" data-close="modal-new-game" type="button" aria-label="Close">✕</button>
       </div>
       <div class="modal-body new-game-sheet-body">
+        <h3 class="new-game-section-title">Standard</h3>
+        <p class="section-sub">The usual game, played on your rules.</p>
+        <div class="new-game-rules-row">
+          <span class="home-link-copy">
+            <span class="home-link-title">Rules</span>
+            <span id="quick-play-summary" class="home-link-sub">Standard • 15×15 • English • Level 5</span>
+          </span>
+          <button id="btn-quick-customize" type="button" class="btn btn-tonal btn-sm" aria-label="Change rules and options">Change</button>
+        </div>
+
+        <!-- Computer skill sits with the rules: Standard on the web always has one bot. -->
         <div class="skill-band-block">
           <h3 id="home-skill-heading" class="skill-band-heading">Computer Skill: Level 5 — Intermediate</h3>
           <div id="home-skill-segmented" class="m3-segmented-4" role="group" aria-labelledby="home-skill-heading">
@@ -285,14 +326,6 @@
             <button type="button" class="m3-seg-btn" data-ai-band="EXPERT" data-ai-level="11" aria-pressed="false">Expert</button>
           </div>
           <div id="home-skill-summary" class="skill-band-summary">Balanced vocabulary and bonus-square awareness.</div>
-        </div>
-
-        <div class="new-game-rules-row">
-          <span class="home-link-copy">
-            <span class="home-link-title">Rules and options</span>
-            <span id="quick-play-summary" class="home-link-sub">Standard • 15×15 • English • Level 5</span>
-          </span>
-          <button id="btn-quick-customize" type="button" class="btn btn-tonal btn-sm" aria-label="Change rules and options">Change</button>
         </div>
 
         <button id="btn-quick-play" type="button" class="btn btn-primary btn-full btn-quickplay-cta">

@@ -2504,8 +2504,6 @@
     <string name="nav_tab_daily">Daily</string>
     <string name="nav_tab_you">You</string>
     <string name="home_new_game">New game</string>
-    <string name="home_friends_title">Play with friends</string>
-    <string name="home_friends_sub">Same room, online, or pass and play</string>
     <string name="home_daily_puzzles_title">Daily puzzles</string>
     <string name="home_daily_puzzles_sub">One-move puzzle, Gridlock, Bridge, Board clear</string>
     <string name="home_practice_title">Practice</string>
@@ -2514,8 +2512,8 @@
     <string name="section_state_expanded">Expanded</string>
     <string name="section_state_collapsed">Collapsed</string>
     <string name="new_game_mode_heading">Mode</string>
-    <string name="new_game_mode_classic">Classic</string>
-    <string name="new_game_mode_classic_sub">The standard game, played on your rules</string>
+    <string name="new_game_mode_standard">Standard</string>
+    <string name="new_game_mode_standard_sub">The usual game, played on your rules</string>
     <string name="new_game_rules_row">Rules and options</string>
     <string name="new_game_start_btn">Start game</string>
     <string name="new_game_setup_btn">Set up %1$s</string>
@@ -2526,6 +2524,7 @@
     <string name="match_menu_group_game">This game</string>
     <string name="match_menu_group_connection">Connection</string>
     <string name="match_menu_group_help">Help</string>
+    <string name="quick_play_more_options">More options</string>
 </resources>
 
 

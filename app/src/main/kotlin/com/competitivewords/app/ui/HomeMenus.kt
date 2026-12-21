@@ -33,6 +33,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -155,8 +158,15 @@ internal fun HomeNavRow(
     }
 }
 
-/** The modes offered in the New game sheet. Classic starts right away; the others open their setup. */
-internal enum class NewGameMode { CLASSIC, GROWING_BOARD, FREE_FOR_ALL, ITEM_MODE, SHIFTY }
+/** The modes offered in the New game sheet. Standard starts right away; the others open their setup. */
+private data class NewGameModeRow(
+    val mode: NewGameMode,
+    val icon: ImageVector,
+    val title: String,
+    val subtitle: String
+)
+
+enum class NewGameMode { STANDARD, GROWING_BOARD, FREE_FOR_ALL, ITEM_MODE, SHIFTY }
 
 internal val LabsModes: List<Pair<SpecialModeKind, Int>> = listOf(
     SpecialModeKind.THEME_MODE to R.string.mode_theme_title,
@@ -178,7 +188,7 @@ internal fun NewGameSheet(
     uiState: AppUiState,
     viewModel: AppViewModel,
     onDismiss: () -> Unit,
-    onStartClassic: () -> Unit,
+    onStartStandard: () -> Unit,
     onOpenGrowingBoard: () -> Unit,
     onOpenFreeForAll: () -> Unit,
     onOpenItemMode: () -> Unit,
@@ -188,10 +198,8 @@ internal fun NewGameSheet(
 ) {
     val res = LocalAppResources.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var mode by rememberSaveable { mutableStateOf(NewGameMode.CLASSIC) }
+    var mode by rememberSaveable { mutableStateOf(NewGameMode.STANDARD) }
     var labsExpanded by rememberSaveable { mutableStateOf(false) }
-    val currentAiTier = uiState.quickPlaySettings.aiTier
-    val activeBand = AiDifficulty.Band.of(currentAiTier)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -213,56 +221,7 @@ internal fun NewGameSheet(
                 modifier = Modifier.semantics { heading() }
             )
 
-            // Computer skill: four bands, one tap each
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    tr(R.string.home_computer_skill_heading, AppLocalization.aiLevelLabel(res, currentAiTier)),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.semantics { heading() }
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .selectableGroup()
-                ) {
-                    for (band in listOf(AiDifficulty.Band.EASY, AiDifficulty.Band.MEDIUM, AiDifficulty.Band.HARD, AiDifficulty.Band.EXPERT)) {
-                        val selected = activeBand == band
-                        Surface(
-                            color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                            border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .selectable(selected = selected, role = Role.RadioButton) {
-                                    viewModel.setQuickAiDifficulty(band.presetLevel)
-                                }
-                                .testTag("new_game_skill_${band.name.lowercase()}")
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp)) {
-                                Text(
-                                    AppLocalization.aiBandLabel(res, band),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-                Text(
-                    AppLocalization.aiLevelSummary(res, currentAiTier),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            // Mode: Classic is the default; the others open their own setup screen.
+            // Mode: Standard is the default; the others open their own setup screen.
             Column(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.selectableGroup()
@@ -276,13 +235,13 @@ internal fun NewGameSheet(
                 val unlockedItems = uiState.itemModeProgress.unlockedItems().size
                 val totalItems = com.competitivewords.core.engine.ItemType.entries.size
                 val modeRows = listOf(
-                    Triple(NewGameMode.CLASSIC, tr(R.string.new_game_mode_classic), tr(R.string.new_game_mode_classic_sub)),
-                    Triple(NewGameMode.GROWING_BOARD, tr(R.string.gb_home_title), tr(R.string.gb_home_sub)),
-                    Triple(NewGameMode.FREE_FOR_ALL, tr(R.string.ffa_home_title), tr(R.string.ffa_home_sub)),
-                    Triple(NewGameMode.ITEM_MODE, tr(R.string.item_home_title), tr(R.string.item_home_sub, unlockedItems, totalItems)),
-                    Triple(NewGameMode.SHIFTY, tr(R.string.shifty_home_title), tr(R.string.shifty_home_sub))
+                    NewGameModeRow(NewGameMode.STANDARD, AppIcons.SportsEsports, tr(R.string.new_game_mode_standard), tr(R.string.new_game_mode_standard_sub)),
+                    NewGameModeRow(NewGameMode.GROWING_BOARD, AppIcons.TrendingUp, tr(R.string.gb_home_title), tr(R.string.gb_home_sub)),
+                    NewGameModeRow(NewGameMode.FREE_FOR_ALL, AppIcons.Bolt, tr(R.string.ffa_home_title), tr(R.string.ffa_home_sub)),
+                    NewGameModeRow(NewGameMode.ITEM_MODE, AppIcons.AutoAwesome, tr(R.string.item_home_title), tr(R.string.item_home_sub, unlockedItems, totalItems)),
+                    NewGameModeRow(NewGameMode.SHIFTY, AppIcons.SwapHoriz, tr(R.string.shifty_home_title), tr(R.string.shifty_home_sub))
                 )
-                for ((m, title, sub) in modeRows) {
+                for ((m, modeIcon, title, sub) in modeRows) {
                     val selected = mode == m
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -304,7 +263,14 @@ internal fun NewGameSheet(
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
                         ) {
                             RadioButton(selected = selected, onClick = null)
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                modeIcon,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                 Text(
@@ -380,26 +346,42 @@ internal fun NewGameSheet(
                 }
             }
 
-            // Rules and options: summary of the current setup; details open on demand
-            if (mode == NewGameMode.CLASSIC) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    HomeNavRow(
-                        icon = AppIcons.Tune,
-                        title = tr(R.string.new_game_rules_row),
-                        summary = quickPlaySummaryText(uiState, viewModel),
-                        testTag = "new_game_customize_row",
-                        onClick = onCustomize
+            // Rules and options sit at the bottom, next to Start. Only Standard starts from here;
+            // every other mode has its own setup page with its own bot and skill choices.
+            if (mode == NewGameMode.STANDARD) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        tr(R.string.new_game_rules_row),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.semantics { heading() }
                     )
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        HomeNavRow(
+                            icon = AppIcons.Tune,
+                            title = tr(R.string.quick_play_ruleset_label),
+                            summary = quickPlaySummaryText(uiState, viewModel),
+                            testTag = "new_game_customize_row",
+                            onClick = onCustomize
+                        )
+                    }
+                    // Computer skill only matters when at least one bot plays.
+                    if (uiState.quickPlaySettings.opponentCount > 0) {
+                        NewGameSkillPicker(
+                            aiTier = uiState.quickPlaySettings.aiTier,
+                            onSelectLevel = { viewModel.setQuickAiDifficulty(it) }
+                        )
+                    }
                 }
             }
 
             HorizontalDivider()
             val startLabel = when (mode) {
-                NewGameMode.CLASSIC -> tr(R.string.new_game_start_btn)
+                NewGameMode.STANDARD -> tr(R.string.new_game_start_btn)
                 NewGameMode.GROWING_BOARD -> tr(R.string.new_game_setup_btn, tr(R.string.gb_home_title))
                 NewGameMode.FREE_FOR_ALL -> tr(R.string.new_game_setup_btn, tr(R.string.ffa_home_title))
                 NewGameMode.ITEM_MODE -> tr(R.string.new_game_setup_btn, tr(R.string.item_home_title))
@@ -408,7 +390,7 @@ internal fun NewGameSheet(
             Button(
                 onClick = {
                     when (mode) {
-                        NewGameMode.CLASSIC -> onStartClassic()
+                        NewGameMode.STANDARD -> onStartStandard()
                         NewGameMode.GROWING_BOARD -> onOpenGrowingBoard()
                         NewGameMode.FREE_FOR_ALL -> onOpenFreeForAll()
                         NewGameMode.ITEM_MODE -> onOpenItemMode()
@@ -426,5 +408,43 @@ internal fun NewGameSheet(
             }
             Spacer(Modifier.size(8.dp))
         }
+    }
+}
+
+/**
+ * Computer skill as one segmented control: four mutually exclusive bands in a single row,
+ * with the chosen band's level and a one-line description under it.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun NewGameSkillPicker(aiTier: Int, onSelectLevel: (Int) -> Unit) {
+    val res = LocalAppResources.current
+    val activeBand = AiDifficulty.Band.of(aiTier)
+    val bands = listOf(AiDifficulty.Band.EASY, AiDifficulty.Band.MEDIUM, AiDifficulty.Band.HARD, AiDifficulty.Band.EXPERT)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            tr(R.string.home_computer_skill_heading, AppLocalization.aiLevelLabel(res, aiTier)),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold
+        )
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            bands.forEachIndexed { index, band ->
+                SegmentedButton(
+                    selected = activeBand == band,
+                    onClick = { onSelectLevel(band.presetLevel) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = bands.size),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("new_game_skill_${band.name.lowercase()}")
+                ) {
+                    Text(AppLocalization.aiBandLabel(res, band), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Text(
+            AppLocalization.aiLevelSummary(res, aiTier),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

@@ -1102,6 +1102,9 @@
     const band = aiBandForLevel(aiLevel);
     const aiProfile = (catalog.aiLevels || []).find((p) => p.level === aiLevel);
 
+    const heroRuleset = el('home-hero-ruleset');
+    if (heroRuleset) heroRuleset.textContent = activePreset?.name || 'Standard';
+
     const ctaLabel = el('quick-play-cta-label');
     if (ctaLabel) ctaLabel.textContent = `Start game vs Computer (${band.label})`;
 

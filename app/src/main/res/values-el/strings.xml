@@ -2494,8 +2494,6 @@
     <string name="nav_tab_daily">Ημερήσια</string>
     <string name="nav_tab_you">Εσύ</string>
     <string name="home_new_game">Νέο παιχνίδι</string>
-    <string name="home_friends_title">Παίξε με φίλους</string>
-    <string name="home_friends_sub">Ίδιο δωμάτιο, online ή μία συσκευή</string>
     <string name="home_daily_puzzles_title">Ημερήσιοι γρίφοι</string>
     <string name="home_daily_puzzles_sub">Γρίφος μίας κίνησης, Gridlock, Γέφυρα, Καθάρισμα</string>
     <string name="home_practice_title">Εξάσκηση</string>
@@ -2504,8 +2502,8 @@
     <string name="section_state_expanded">Αναπτυγμένο</string>
     <string name="section_state_collapsed">Συμπτυγμένο</string>
     <string name="new_game_mode_heading">Λειτουργία</string>
-    <string name="new_game_mode_classic">Κλασικό</string>
-    <string name="new_game_mode_classic_sub">Το κλασικό παιχνίδι με τους κανόνες σου</string>
+    <string name="new_game_mode_standard">Τυπικό</string>
+    <string name="new_game_mode_standard_sub">Το συνηθισμένο παιχνίδι με τους κανόνες σου</string>
     <string name="new_game_rules_row">Κανόνες και επιλογές</string>
     <string name="new_game_start_btn">Έναρξη παιχνιδιού</string>
     <string name="new_game_setup_btn">Ρύθμιση: %1$s</string>
@@ -2516,5 +2514,6 @@
     <string name="match_menu_group_game">Αυτό το παιχνίδι</string>
     <string name="match_menu_group_connection">Σύνδεση</string>
     <string name="match_menu_group_help">Βοήθεια</string>
+    <string name="quick_play_more_options">Περισσότερες επιλογές</string>
 </resources>
 

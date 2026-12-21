@@ -132,7 +132,7 @@ class DialogsAndSharedPanelsRobolectricTest {
         composeRule.waitForIdle()
 
         assertTrue(summary.isNotBlank())
-        composeRule.onNodeWithText(app.getString(R.string.quick_play_bots_count, 2)).performScrollTo().performClick()
+        composeRule.onNodeWithTag("quick_play_bots_2").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText(app.getString(R.string.quick_play_save_btn)).performClick()
         composeRule.waitForIdle()
