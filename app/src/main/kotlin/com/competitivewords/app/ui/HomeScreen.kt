@@ -298,7 +298,63 @@ fun HomeScreen(
                 }
             }
 
-            // Continue: every game you can pick up again, whatever its mode, one tap from Home.
+            // One primary action (Von Restorff): New game opens a sheet with skill, mode and rules.
+            // The tabletop banner art stays on top so Home keeps its look.
+            ElevatedCard(
+                colors = CardDefaults.elevatedCardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                HomeHeroBannerHeader(
+                    displayName = uiState.profile.displayName,
+                    activeRulesetName = uiState.activeRuleset.name,
+                    tileTheme = tileTheme
+                )
+                Box(Modifier.padding(12.dp)) {
+                    Button(
+                        onClick = { showNewGameSheet = true },
+                        shape = RoundedCornerShape(20.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 72.dp)
+                            .testTag("home_new_game_button")
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(28.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                tr(R.string.home_new_game),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                quickPlaySummaryText(uiState, viewModel),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Multiplayer and bots: named like the screen it opens.
+            ModeLauncherCard(
+                icon = AppIcons.Groups,
+                title = tr(R.string.home_play_friends_title),
+                subtitle = tr(R.string.home_play_friends_sub),
+                accentColor = MaterialTheme.colorScheme.primary,
+                onAccentColor = MaterialTheme.colorScheme.onPrimary,
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                highContrast = highContrast,
+                testTag = "home_multiplayer_card",
+                onClick = onOpenLobby
+            )
+
+            // Continue: every game you can pick up again, whatever its mode, one tap from Home. It sits below
+            // the main actions because the list can keep growing.
             // Standard games come first (human opponents pinned), then saved Growing Boards and
             // any Item Mode or Free-for-All game still open in this session.
             val otherResumables = buildList {
@@ -535,61 +591,6 @@ fun HomeScreen(
                     }
                 }
             }
-
-            // One primary action (Von Restorff): New game opens a sheet with skill, mode and rules.
-            // The tabletop banner art stays on top so Home keeps its look.
-            ElevatedCard(
-                colors = CardDefaults.elevatedCardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                HomeHeroBannerHeader(
-                    displayName = uiState.profile.displayName,
-                    activeRulesetName = uiState.activeRuleset.name,
-                    tileTheme = tileTheme
-                )
-                Box(Modifier.padding(12.dp)) {
-                    Button(
-                        onClick = { showNewGameSheet = true },
-                        shape = RoundedCornerShape(20.dp),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 72.dp)
-                            .testTag("home_new_game_button")
-                    ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(28.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                tr(R.string.home_new_game),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                quickPlaySummaryText(uiState, viewModel),
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Multiplayer and bots: named like the screen it opens.
-            ModeLauncherCard(
-                icon = AppIcons.Groups,
-                title = tr(R.string.home_play_friends_title),
-                subtitle = tr(R.string.home_play_friends_sub),
-                accentColor = MaterialTheme.colorScheme.primary,
-                onAccentColor = MaterialTheme.colorScheme.onPrimary,
-                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                highContrast = highContrast,
-                testTag = "home_multiplayer_card",
-                onClick = onOpenLobby
-            )
         }
     }
 

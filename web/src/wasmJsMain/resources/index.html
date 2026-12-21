@@ -50,25 +50,8 @@
       </nav>
 
       <main class="home-main">
-        <!-- TAB: PLAY — games in progress, one New game button, Multiplayer & Bots -->
+        <!-- TAB: PLAY — one New game button, Multiplayer & Bots, then games in progress -->
         <section id="home-tab-play" class="home-tab-panel home-centered-panel" aria-label="Play">
-          <div id="home-resume-section" class="home-section hidden">
-            <div class="section-header-row">
-              <h2 class="section-title">Continue</h2>
-            </div>
-            <div id="home-resume-card" class="m3-card m3-card-tonal resume-card" role="button" tabindex="0">
-              <div class="resume-card-copy">
-                <div class="resume-badges">
-                  <span id="home-resume-badge" class="pill pill-ruleset">Your Turn</span>
-                  <span id="home-resume-turn" class="muted-label">Turn 1</span>
-                </div>
-                <div id="home-resume-title" class="resume-title">Standard</div>
-                <div id="home-resume-scores" class="resume-scores"></div>
-              </div>
-              <button id="btn-home-resume" type="button" class="m3-tonal-icon-btn" aria-label="Continue game" title="Continue game">▶</button>
-            </div>
-          </div>
-
           <article class="m3-card m3-card-elevated hero-quickplay-card">
             <div class="memphis-hero-banner home-hero-banner" aria-hidden="true">
               <svg class="memphis-wave" viewBox="0 0 600 120" preserveAspectRatio="none">
@@ -115,6 +98,23 @@
             </span>
             <span class="launcher-chevron" aria-hidden="true">›</span>
           </button>
+
+          <div id="home-resume-section" class="home-section hidden">
+            <div class="section-header-row">
+              <h2 class="section-title">Continue</h2>
+            </div>
+            <div id="home-resume-card" class="m3-card m3-card-tonal resume-card" role="button" tabindex="0">
+              <div class="resume-card-copy">
+                <div class="resume-badges">
+                  <span id="home-resume-badge" class="pill pill-ruleset">Your Turn</span>
+                  <span id="home-resume-turn" class="muted-label">Turn 1</span>
+                </div>
+                <div id="home-resume-title" class="resume-title">Standard</div>
+                <div id="home-resume-scores" class="resume-scores"></div>
+              </div>
+              <button id="btn-home-resume" type="button" class="m3-tonal-icon-btn" aria-label="Continue game" title="Continue game">▶</button>
+            </div>
+          </div>
         </section>
 
         <!-- TAB: DAILY — today's challenge, then collapsible groups -->
