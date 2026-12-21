@@ -565,9 +565,10 @@ class GrowingBoardStorage(rootDir: File) {
     private fun legacyChaseFile(slotKey: String): File? =
         if (isChaseSlotKey(slotKey) && SLOT_KEY_REGEX.matches(slotKey)) File(slotsDir, "$slotKey.json") else null
 
+    // A copy that can't be parsed counts as the oldest, so it never wins over a loadable save.
     private fun savedAtOf(file: File): Long =
         runCatching { JSONObject(file.readText()).optLong("savedAt", file.lastModified()) }
-            .getOrDefault(file.lastModified())
+            .getOrDefault(Long.MIN_VALUE)
 
     /**
      * Moves one Chase save out of the legacy folder. When both folders hold the slot (a rolled-back
@@ -689,11 +690,19 @@ class GrowingBoardStorage(rootDir: File) {
 
     /** Deletes every slot; true only when none remain. */
     fun clearAllSlots(): Boolean {
-        slotsDir.listFiles()?.forEach { it.delete() }
-        // A Chase slot whose stale legacy copy survived keeps its Chase-folder copy too, so the failed
-        // clear can't leave the older checkpoint as the only one.
+        // Chase slots go through deleteSlot, which deletes the older copy first and stops if that fails,
+        // so a partial clear can't leave an older checkpoint as the only one. Everything else is deleted.
+        val chaseKeys = (slotsDir.listFiles().orEmpty().toList() + chaseSlotsDir.listFiles().orEmpty().toList())
+            .map { it.name }
+            .filter { it.endsWith(".json") && isChaseSlotKey(it.removeSuffix(".json")) }
+            .map { it.removeSuffix(".json") }
+            .toSet()
+        chaseKeys.forEach { deleteSlot(it) }
+        slotsDir.listFiles()?.forEach { f ->
+            if (f.name.removeSuffix(".json") !in chaseKeys) f.delete()
+        }
         chaseSlotsDir.listFiles()?.forEach { f ->
-            if (!File(slotsDir, f.name).exists()) f.delete()
+            if (f.name.removeSuffix(".json") !in chaseKeys) f.delete()
         }
         return slotsDir.listFiles().isNullOrEmpty() && chaseSlotsDir.listFiles().isNullOrEmpty()
     }
