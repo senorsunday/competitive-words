@@ -4951,3 +4951,111 @@ html[data-reduce-motion="true"] *::after {
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
 }
+
+/* ======================================================================= */
+/* Simplified menus: New game button & sheet, expanders, link rows          */
+/* (Play / Daily / You tabs, matching the Android HomeScreen structure)     */
+/* ======================================================================= */
+.new-game-cta {
+  width: 100%;
+  min-height: 76px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 20px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-family: var(--font-body);
+  text-align: left;
+  cursor: pointer;
+}
+.new-game-cta:hover { filter: brightness(1.06); }
+.new-game-cta-icon { font-size: 26px; line-height: 1; }
+.new-game-cta-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.new-game-cta-title { font-size: 1.25rem; font-weight: 800; }
+.new-game-cta-sub {
+  font-size: 0.85rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-expander { padding: 0; overflow: hidden; }
+.home-expander-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 16px;
+  cursor: pointer;
+  list-style: none;
+}
+.home-expander-head::-webkit-details-marker { display: none; }
+.home-expander-copy { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.home-expander-title { font-weight: 700; font-size: 1rem; color: var(--text); }
+.home-expander-sub { font-size: 0.85rem; color: var(--text-muted); }
+.home-expander-chevron { transition: transform 0.15s ease; color: var(--text-muted); }
+.home-expander[open] > .home-expander-head .home-expander-chevron { transform: rotate(180deg); }
+.home-expander-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 14px 14px;
+}
+
+.home-link-list { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.home-link-row {
+  width: 100%;
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--outline-variant);
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-body);
+  text-align: left;
+  cursor: pointer;
+}
+.home-link-row:last-child { border-bottom: 0; }
+.home-link-row:hover { background: color-mix(in srgb, var(--primary) 8%, transparent); }
+.home-link-icon { font-size: 20px; width: 28px; text-align: center; }
+.home-link-copy { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.home-link-title { font-weight: 600; }
+.home-link-sub { font-size: 0.85rem; color: var(--text-muted); }
+
+.section-header-row-end { justify-content: flex-end; }
+
+.new-game-sheet { max-width: 560px; }
+.new-game-sheet-body { display: flex; flex-direction: column; gap: 16px; padding: 16px 20px 20px; }
+.new-game-rules-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--bg-elevated);
+}
+.new-game-section-title {
+  margin: 4px 0 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.labs-chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.labs-chip-row .btn { min-height: 44px; }
+
+/* On phones the New game dialog slides up from the bottom like Android's sheet. */
+@media (max-width: 600px) {
+  .modal-backdrop.modal-sheet { align-items: flex-end; padding: 0; }
+  .modal-backdrop.modal-sheet .modal-card {
+    max-width: none;
+    max-height: 92vh;
+    border-radius: 28px 28px 0 0;
+  }
+}
+.new-game-sheet .skill-band-heading { margin: 0; }

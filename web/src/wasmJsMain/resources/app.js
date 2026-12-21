@@ -74,7 +74,7 @@
 
   // Android-matched Screen & Home Tab state
   let activeScreen = 'home'; // 'home' | 'match'
-  let activeHomeTab = 'play'; // 'play' | 'compete' | 'progress' | 'tools'
+  let activeHomeTab = 'play'; // 'play' | 'daily' | 'you'
   let lastRecordedFinishKey = null;
 
   const AI_BANDS = [
@@ -276,9 +276,11 @@
   }
 
   function setActiveHomeTab(tabId) {
-    const valid = ['play', 'compete', 'progress', 'tools'].includes(tabId) ? tabId : 'play';
+    const legacy = { compete: 'daily', progress: 'you', tools: 'you' };
+    const wanted = legacy[tabId] || tabId;
+    const valid = ['play', 'daily', 'you'].includes(wanted) ? wanted : 'play';
     activeHomeTab = valid;
-    for (const id of ['play', 'compete', 'progress', 'tools']) {
+    for (const id of ['play', 'daily', 'you']) {
       el(`home-tab-${id}`)?.classList.toggle('hidden', id !== valid);
     }
     document.querySelectorAll('[data-home-tab]').forEach((btn) => {
@@ -1100,17 +1102,17 @@
     const band = aiBandForLevel(aiLevel);
     const aiProfile = (catalog.aiLevels || []).find((p) => p.level === aiLevel);
 
-    const heroRuleset = el('home-hero-ruleset');
-    if (heroRuleset) heroRuleset.textContent = activePreset?.name || 'Standard';
-
     const ctaLabel = el('quick-play-cta-label');
-    if (ctaLabel) ctaLabel.textContent = `Play vs Computer (${band.label})`;
+    if (ctaLabel) ctaLabel.textContent = `Start game vs Computer (${band.label})`;
 
+    const dims = activePreset ? `${activePreset.width || 15}×${activePreset.height || 15}` : '15×15';
+    const summaryText = `${activePreset?.name || 'Standard'} (${dims}) • ${activeLang?.displayName || 'English'} • Level ${aiLevel}`;
     const qpSummary = el('quick-play-summary');
-    if (qpSummary) {
-      const dims = activePreset ? `${activePreset.width || 15}×${activePreset.height || 15}` : '15×15';
-      qpSummary.textContent = `${activePreset?.name || 'Standard'} (${dims}) • ${activeLang?.displayName || 'English'} • Level ${aiLevel}`;
-    }
+    if (qpSummary) qpSummary.textContent = summaryText;
+    const newGameSummary = el('home-new-game-summary');
+    if (newGameSummary) newGameSummary.textContent = `vs Computer (${band.label}) • ${summaryText}`;
+    const rulesSummary = el('home-rulesets-summary');
+    if (rulesSummary) rulesSummary.textContent = `Active: ${activePreset?.name || 'Standard'}`;
 
     const skillHeading = el('home-skill-heading');
     if (skillHeading) {
@@ -1121,7 +1123,9 @@
       skillSummary.textContent = aiProfile?.summary || '';
     }
     document.querySelectorAll('#home-skill-segmented .m3-seg-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.aiBand === band.id);
+      const isActive = btn.dataset.aiBand === band.id;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
     });
 
     // 3. Unified Game Rules Section (Android RulesetsSection)
@@ -3861,7 +3865,7 @@
   }
 
   function anyModalOpen() {
-    return ['modal-new-match', 'modal-ruleset-editor', 'modal-multiplayer', 'modal-display', 'modal-dictionaries',
+    return ['modal-new-game', 'modal-new-match', 'modal-ruleset-editor', 'modal-multiplayer', 'modal-display', 'modal-dictionaries',
       'modal-how-to-play', 'modal-item-target', 'modal-blank', 'modal-lookup', 'modal-bag', 'modal-inspect', 'modal-handoff']
       .some((id) => {
         const node = el(id);
@@ -3871,7 +3875,7 @@
 
   function handleKeyDown(ev) {
     if (ev.key === 'Escape') {
-      const openModals = ['modal-new-match', 'modal-ruleset-editor', 'modal-multiplayer', 'modal-display', 'modal-dictionaries',
+      const openModals = ['modal-new-game', 'modal-new-match', 'modal-ruleset-editor', 'modal-multiplayer', 'modal-display', 'modal-dictionaries',
         'modal-how-to-play', 'modal-item-target', 'modal-blank', 'modal-lookup', 'modal-bag', 'modal-inspect']
         .map((id) => el(id))
         .filter((node) => node && !node.classList.contains('hidden'));
@@ -3879,6 +3883,7 @@
         openModals.forEach((node) => {
           node.classList.add('hidden');
           if (node.id === 'modal-new-match') clearPendingCustomDict();
+          if (node.id === 'modal-new-game') el('btn-home-new-game')?.focus();
         });
         closeMatchOverflowMenu();
         ev.preventDefault();
@@ -6594,8 +6599,18 @@
     });
     el('home-resume-card')?.addEventListener('click', resumeActiveMatch);
 
-    // Home Hero Quick-Play CTA & 4-Band Computer Skill selector
+    // New game sheet: opened from the Play tab's single primary button
+    const closeNewGameSheet = () => el('modal-new-game')?.classList.add('hidden');
+    el('btn-home-new-game')?.addEventListener('click', () => {
+      renderHomeScreen();
+      el('modal-new-game')?.classList.remove('hidden');
+      el('btn-quick-play')?.focus();
+    });
+    el('modal-new-game')?.querySelector('.modal-close')?.addEventListener('click', () => el('btn-home-new-game')?.focus());
+
+    // New game sheet Start button & 4-Band Computer Skill selector
     el('btn-quick-play')?.addEventListener('click', () => {
+      closeNewGameSheet();
       startModeSession({
         ...lastMatchConfig,
         gameMode: 'STANDARD',
@@ -6603,7 +6618,10 @@
         playerCount: 2
       });
     });
-    el('btn-quick-customize')?.addEventListener('click', () => openSetupModalForMode('STANDARD', lastMatchConfig.preset, { focused: false }));
+    el('btn-quick-customize')?.addEventListener('click', () => {
+      closeNewGameSheet();
+      openSetupModalForMode('STANDARD', lastMatchConfig.preset, { focused: false });
+    });
     document.querySelectorAll('#home-skill-segmented .m3-seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const lv = Number(btn.dataset.aiLevel) || 5;
@@ -6651,6 +6669,7 @@
     // Home Mode Launcher Cards (Growing Board, FFA, Item Mode, Shifty, 6 In-Development Modes)
     document.querySelectorAll('[data-launch-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        closeNewGameSheet();
         openSetupModalForMode(btn.dataset.launchMode, btn.dataset.launchPreset || null, { focused: true });
       });
     });

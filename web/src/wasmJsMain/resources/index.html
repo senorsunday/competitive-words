@@ -11,7 +11,7 @@
 </head>
 <body>
   <!-- ======================================================================= -->
-  <!-- SCREEN 1: ANDROID-MATCHED HOME SCREEN (TopAppBar + 4-Tab NavRail/Bar)  -->
+  <!-- SCREEN 1: HOME SCREEN (TopAppBar + 3-Tab NavRail/Bar: Play, Daily, You) -->
   <!-- ======================================================================= -->
   <div id="screen-home" class="home-screen">
     <header class="m3-topbar home-topbar">
@@ -23,305 +23,141 @@
         <h1 class="m3-topbar-title">Competitive Words</h1>
       </div>
       <div class="m3-topbar-actions">
-        <button id="btn-home-display" class="m3-icon-btn" type="button" aria-label="Display and Accessibility" title="Display &amp; Accessibility">
-          <span class="icon-glyph icon-aa" aria-hidden="true">Aa</span>
+        <button id="btn-tools-lookup" class="m3-icon-btn" type="button" aria-label="Look up a word" title="Look up a word">
+          <span class="icon-glyph" aria-hidden="true">🔍</span>
+        </button>
+        <button id="btn-home-display" class="m3-icon-btn" type="button" aria-label="Settings: display and accessibility" title="Settings">
+          <span class="icon-glyph" aria-hidden="true">⚙</span>
         </button>
       </div>
     </header>
 
     <div class="home-body-shell">
-      <!-- Wide-screen Material 3 NavigationRail (matches Android HomeScreen NavigationRail) -->
+      <!-- Wide-screen NavigationRail: Play, Daily, You (same three tabs as Android) -->
       <nav id="home-nav-rail" class="m3-nav-rail" aria-label="Home navigation">
         <button type="button" class="m3-nav-item active" data-home-tab="play" aria-current="page">
           <span class="m3-nav-pill" aria-hidden="true">▶</span>
           <span class="m3-nav-label">Play</span>
         </button>
-        <button type="button" class="m3-nav-item" data-home-tab="compete">
-          <span class="m3-nav-pill" aria-hidden="true">🏆</span>
-          <span class="m3-nav-label">Compete</span>
+        <button type="button" class="m3-nav-item" data-home-tab="daily">
+          <span class="m3-nav-pill" aria-hidden="true">📅</span>
+          <span class="m3-nav-label">Daily</span>
         </button>
-        <button type="button" class="m3-nav-item" data-home-tab="progress">
-          <span class="m3-nav-pill" aria-hidden="true">📈</span>
-          <span class="m3-nav-label">Progress</span>
-        </button>
-        <button type="button" class="m3-nav-item" data-home-tab="tools">
-          <span class="m3-nav-pill" aria-hidden="true">🛠</span>
-          <span class="m3-nav-label">Tools</span>
+        <button type="button" class="m3-nav-item" data-home-tab="you">
+          <span class="m3-nav-pill" aria-hidden="true">👤</span>
+          <span class="m3-nav-label">You</span>
         </button>
       </nav>
 
-      <!-- Scrollable Home Tab Content Area -->
       <main class="home-main">
-        <!-- TAB 0: PLAY (2-pane on wide: HeroPlaySection + RulesetsSection; stacked on compact) -->
-        <section id="home-tab-play" class="home-tab-panel home-two-pane" aria-label="Play">
-          <div class="home-pane home-pane-primary">
-            <!-- Active In-Progress Match Resume Card (hidden until a match is started) -->
-            <div id="home-resume-section" class="home-section hidden">
-              <div class="section-header-row">
-                <h2 class="section-title">In-Progress Game</h2>
-              </div>
-              <div id="home-resume-card" class="m3-card m3-card-tonal resume-card" role="button" tabindex="0">
-                <div class="resume-card-copy">
-                  <div class="resume-badges">
-                    <span id="home-resume-badge" class="pill pill-ruleset">Your Turn</span>
-                    <span id="home-resume-turn" class="muted-label">Turn 1</span>
-                  </div>
-                  <div id="home-resume-title" class="resume-title">Standard</div>
-                  <div id="home-resume-scores" class="resume-scores"></div>
-                </div>
-                <button id="btn-home-resume" type="button" class="m3-tonal-icon-btn" aria-label="Continue game" title="Continue game">▶</button>
-              </div>
+        <!-- TAB: PLAY — games in progress, one New game button, Play with friends -->
+        <section id="home-tab-play" class="home-tab-panel home-centered-panel" aria-label="Play">
+          <div id="home-resume-section" class="home-section hidden">
+            <div class="section-header-row">
+              <h2 class="section-title">Continue</h2>
             </div>
-
-            <!-- Hero Quick-Play ElevatedCard (matches Android HomeScreen Hero Quick-Play Card) -->
-            <article class="m3-card m3-card-elevated hero-quickplay-card">
-              <div class="memphis-hero-banner home-hero-banner" aria-hidden="true">
-                <svg class="memphis-wave" viewBox="0 0 600 120" preserveAspectRatio="none">
-                  <path d="M0,78 C110,36 220,110 340,62 C445,20 530,86 600,44 L600,120 L0,120 Z" fill="currentColor" opacity="0.14"/>
-                  <circle cx="520" cy="28" r="32" fill="currentColor" opacity="0.10"/>
-                </svg>
-                <div class="memphis-hero-copy">
-                  <span id="home-hero-welcome" class="memphis-eyebrow">WELCOME BACK</span>
-                  <h2 id="home-hero-ruleset">Standard</h2>
-                  <p>Play solo against 12 AI tiers, pass &amp; play, or host a live room.</p>
+            <div id="home-resume-card" class="m3-card m3-card-tonal resume-card" role="button" tabindex="0">
+              <div class="resume-card-copy">
+                <div class="resume-badges">
+                  <span id="home-resume-badge" class="pill pill-ruleset">Your Turn</span>
+                  <span id="home-resume-turn" class="muted-label">Turn 1</span>
                 </div>
-                <div class="memphis-hero-art">
-                  <div class="memphis-mini-board">
-                    <span class="mm-cell mm-tw">3W</span><span class="mm-cell"></span><span class="mm-cell mm-dl">2L</span><span class="mm-cell"></span>
-                    <span class="mm-cell"></span><span class="mm-cell mm-dw">2W</span><span class="mm-cell"></span><span class="mm-cell mm-tl">3L</span>
-                    <span class="mm-cell mm-dl">2L</span><span class="mm-cell"></span><span class="mm-cell mm-start">◎</span><span class="mm-cell"></span>
-                    <span class="mm-cell"></span><span class="mm-cell mm-tl">3L</span><span class="mm-cell"></span><span class="mm-cell mm-tw">3W</span>
-                  </div>
-                  <div class="memphis-mini-rack">
-                    <span class="mm-tile">P<b>3</b></span>
-                    <span class="mm-tile">L<b>1</b></span>
-                    <span class="mm-tile">A<b>1</b></span>
-                    <span class="mm-tile">Y<b>4</b></span>
-                  </div>
-                </div>
+                <div id="home-resume-title" class="resume-title">Standard</div>
+                <div id="home-resume-scores" class="resume-scores"></div>
               </div>
-
-              <div class="hero-quickplay-body">
-                <!-- Primary Quick Play CTA + Square Tonal Customize Button -->
-                <div class="quickplay-cta-group">
-                  <div class="quickplay-cta-row">
-                    <button id="btn-quick-play" type="button" class="btn btn-primary btn-quickplay-cta">
-                      <span aria-hidden="true">▶</span>
-                      <span id="quick-play-cta-label">Play vs Computer (Medium)</span>
-                    </button>
-                    <button id="btn-quick-customize" type="button" class="m3-tonal-icon-btn m3-square-52" aria-label="Customize Quick Play" title="Customize Match Setup">
-                      <span aria-hidden="true">⚙</span>
-                    </button>
-                  </div>
-                  <div id="quick-play-summary" class="quickplay-summary">Standard • 15×15 • English • Level 5</div>
-                </div>
-
-                <!-- Android 4-Band Computer Skill Segmented Selector -->
-                <div class="skill-band-block">
-                  <div id="home-skill-heading" class="skill-band-heading">Computer Skill: Level 5 — Intermediate</div>
-                  <div id="home-skill-segmented" class="m3-segmented-4" role="radiogroup" aria-label="Computer skill level">
-                    <button type="button" class="m3-seg-btn" data-ai-band="EASY" data-ai-level="2">Easy</button>
-                    <button type="button" class="m3-seg-btn active" data-ai-band="MEDIUM" data-ai-level="5">Medium</button>
-                    <button type="button" class="m3-seg-btn" data-ai-band="HARD" data-ai-level="8">Hard</button>
-                    <button type="button" class="m3-seg-btn" data-ai-band="EXPERT" data-ai-level="11">Expert</button>
-                  </div>
-                  <div id="home-skill-summary" class="skill-band-summary">Balanced vocabulary and bonus-square awareness.</div>
-                </div>
-              </div>
-            </article>
-
-            <!-- Single Multiplayer & Bots Entry Card (Custom Rules lives in the Game Rules section) -->
-            <button id="btn-home-play-friends" type="button" class="mode-launcher-card accent-primary">
-              <span class="launcher-icon" aria-hidden="true">👥</span>
-              <span class="launcher-copy">
-                <span class="launcher-title">Multiplayer &amp; Bots</span>
-                <span class="launcher-sub">Friends, bots, P2P, or online</span>
-              </span>
-              <span class="launcher-chevron" aria-hidden="true">›</span>
-            </button>
-
-            <!-- Android 4 Featured Mode Launcher Cards (exact Android order & copy) -->
-            <div class="mode-launcher-stack">
-              <button type="button" class="mode-launcher-card accent-secondary" data-launch-mode="GROWING_SOLO" data-launch-open-setup="true">
-                <span class="launcher-icon" aria-hidden="true">📈</span>
-                <span class="launcher-copy">
-                  <span class="launcher-title">Growing Board</span>
-                  <span class="launcher-sub">5×5 → 51×51 expanding board • Solo, Co-op &amp; Competitive • No tips</span>
-                </span>
-                <span class="launcher-chevron" aria-hidden="true">›</span>
-              </button>
-
-              <button type="button" class="mode-launcher-card accent-tertiary" data-launch-mode="FREE_FOR_ALL" data-launch-open-setup="true">
-                <span class="launcher-icon" aria-hidden="true">⚡</span>
-                <span class="launcher-copy">
-                  <span class="launcher-title">Free-for-All (Real-Time)</span>
-                  <span class="launcher-sub">No turns — race AI bots or play real-time online against humans on one live board</span>
-                </span>
-                <span class="launcher-chevron" aria-hidden="true">›</span>
-              </button>
-
-              <button type="button" class="mode-launcher-card accent-primary" data-launch-mode="ITEM_MODE" data-launch-open-setup="true">
-                <span class="launcher-icon" aria-hidden="true">✨</span>
-                <span class="launcher-copy">
-                  <span class="launcher-title">Item Mode</span>
-                  <span class="launcher-sub">Single-use tactical power-ups on Item Drop boards (29 items)</span>
-                </span>
-                <span class="launcher-chevron" aria-hidden="true">›</span>
-              </button>
-
-              <button type="button" class="mode-launcher-card accent-secondary" data-launch-mode="STANDARD" data-launch-preset="SHIFTY_BOARD" data-launch-open-setup="true">
-                <span class="launcher-icon" aria-hidden="true">⇄</span>
-                <span class="launcher-copy">
-                  <span class="launcher-title">Shifty Mode</span>
-                  <span class="launcher-sub">Rows &amp; columns slide every few turns — telegraphed ahead so you can plan!</span>
-                </span>
-                <span class="launcher-chevron" aria-hidden="true">›</span>
-              </button>
-            </div>
-
-            <!-- Android In-Development Modes Section: collapsed by default behind an expanding toggle -->
-            <div id="home-in-dev-modes-section" class="home-section">
-              <button
-                id="btn-home-in-dev-toggle"
-                type="button"
-                class="in-dev-toggle-header"
-                aria-expanded="false"
-                aria-controls="home-in-dev-modes-panel"
-              >
-                <span class="in-dev-toggle-title-group">
-                  <span class="section-title">In-Development Modes</span>
-                  <span class="pill pill-tertiary">In Development</span>
-                </span>
-                <span class="in-dev-toggle-chevron" aria-hidden="true">▾</span>
-              </button>
-              <div id="home-in-dev-modes-panel" class="in-dev-modes-panel hidden">
-                <p class="section-sub">Experimental modes — tap any mode to configure match options before playing.</p>
-                <div class="mode-launcher-stack">
-                  <button type="button" class="mode-launcher-card accent-primary subtle" data-launch-mode="THEME_MODE" data-launch-open-setup="true">
-                    <span class="launcher-icon" aria-hidden="true">📖</span>
-                    <span class="launcher-copy">
-                      <span class="launcher-title">Theme Mode</span>
-                      <span class="launcher-sub">Play exclusively with curated thematic words (Foods, Countries, Emotions, Animals, Science, Sports) using bigger 9–11 tile racks and empirically balanced bags.</span>
-                    </span>
-                    <span class="launcher-chevron" aria-hidden="true">›</span>
-                  </button>
-                  <button type="button" class="mode-launcher-card accent-secondary subtle" data-launch-mode="TERRITORY" data-launch-open-setup="true">
-                    <span class="launcher-icon" aria-hidden="true">🗺</span>
-                    <span class="launcher-copy">
-                      <span class="launcher-title">Territory</span>
-                      <span class="launcher-sub">Claim squares with your tiles and steal adjacent rival territory. Biggest connected cluster wins end-game bonuses.</span>
-                    </span>
-                    <span class="launcher-chevron" aria-hidden="true">›</span>
-                  </button>
-                  <button type="button" class="mode-launcher-card accent-tertiary subtle" data-launch-mode="DRAFT" data-launch-open-setup="true">
-                    <span class="launcher-icon" aria-hidden="true">🎴</span>
-                    <span class="launcher-copy">
-                      <span class="launcher-title">Draft Mode</span>
-                      <span class="launcher-sub">Refill your rack by drafting tiles from a shared face-up 6-tile market instead of blind drawing.</span>
-                    </span>
-                    <span class="launcher-chevron" aria-hidden="true">›</span>
-                  </button>
-                  <button type="button" class="mode-launcher-card accent-primary subtle" data-launch-mode="BOMB_SQUARES" data-launch-open-setup="true">
-                    <span class="launcher-icon" aria-hidden="true">🔥</span>
-                    <span class="launcher-copy">
-                      <span class="launcher-title">Bomb Squares</span>
-                      <span class="launcher-sub">Ticking bombs appear on the board. Play on them to defuse for +15 pts before they detonate a 3×3 crater!</span>
-                    </span>
-                    <span class="launcher-chevron" aria-hidden="true">›</span>
-                  </button>
-                  <button type="button" class="mode-launcher-card accent-secondary subtle" data-launch-mode="COOP_CROSSWORD" data-launch-open-setup="true">
-                    <span class="launcher-icon" aria-hidden="true">🤝</span>
-                    <span class="launcher-copy">
-                      <span class="launcher-title">Co-op Crossword</span>
-                      <span class="launcher-sub">Team up to hit a shared score goal together. Gift key tiles to your partner to unlock huge combos.</span>
-                    </span>
-                    <span class="launcher-chevron" aria-hidden="true">›</span>
-                  </button>
-                  <button type="button" class="mode-launcher-card accent-tertiary subtle" data-launch-mode="KING_OF_THE_HILL" data-launch-open-setup="true">
-                    <span class="launcher-icon" aria-hidden="true">👑</span>
-                    <span class="launcher-copy">
-                      <span class="launcher-title">King of the Hill</span>
-                      <span class="launcher-sub">A golden 3×3 Crown Zone moves every 3 turns with boosted multipliers and +5 bonus per tile inside.</span>
-                    </span>
-                    <span class="launcher-chevron" aria-hidden="true">›</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-          </div>
-
-          <!-- Right Pane on Wide / Bottom on Compact: Single Unified Game Rules Section -->
-          <div class="home-pane home-pane-secondary">
-            <div class="home-section">
-              <div class="section-header-row">
-                <h2 class="section-title">Game Rules</h2>
-                <button id="btn-home-new-rules" type="button" class="btn btn-tonal btn-sm">+ New Rules</button>
-              </div>
-              <div id="home-rulesets-list" class="ruleset-card-list"></div>
-              <button id="btn-home-rulesets-toggle" type="button" class="btn btn-ghost btn-full hidden">Show all</button>
+              <button id="btn-home-resume" type="button" class="m3-tonal-icon-btn" aria-label="Continue game" title="Continue game">▶</button>
             </div>
           </div>
+
+          <button id="btn-home-new-game" type="button" class="new-game-cta" aria-haspopup="dialog" aria-controls="modal-new-game">
+            <span class="new-game-cta-icon" aria-hidden="true">▶</span>
+            <span class="new-game-cta-copy">
+              <span class="new-game-cta-title">New game</span>
+              <span id="home-new-game-summary" class="new-game-cta-sub">Standard (15×15) • English • Level 5</span>
+            </span>
+          </button>
+
+          <button id="btn-home-play-friends" type="button" class="mode-launcher-card accent-primary">
+            <span class="launcher-icon" aria-hidden="true">👥</span>
+            <span class="launcher-copy">
+              <span class="launcher-title">Play with friends</span>
+              <span class="launcher-sub">Online room, same browser, or a direct connection code</span>
+            </span>
+            <span class="launcher-chevron" aria-hidden="true">›</span>
+          </button>
         </section>
 
-        <!-- TAB 1: COMPETE (2-pane on wide: Daily Challenges + AI Ladder 1–12) -->
-        <section id="home-tab-compete" class="home-tab-panel home-two-pane hidden" aria-label="Compete">
-          <div class="home-pane">
-            <article class="m3-card m3-card-tertiary daily-challenges-card">
-              <div class="daily-head">
-                <div class="daily-title-row">
-                  <span class="daily-icon" aria-hidden="true">📅</span>
-                  <h2 class="section-title">Daily Challenge</h2>
-                </div>
-                <span id="home-daily-date-badge" class="pill pill-tertiary-solid">Today</span>
+        <!-- TAB: DAILY — today's challenge, then collapsible groups -->
+        <section id="home-tab-daily" class="home-tab-panel home-centered-panel hidden" aria-label="Daily">
+          <article class="m3-card m3-card-tertiary daily-challenges-card">
+            <div class="daily-head">
+              <div class="daily-title-row">
+                <span class="daily-icon" aria-hidden="true">📅</span>
+                <h2 class="section-title">Daily Challenge</h2>
               </div>
-              <p id="home-daily-meta" class="daily-meta">Same seeded rack &amp; board for everyone today.</p>
+              <span id="home-daily-date-badge" class="pill pill-tertiary-solid">Today</span>
+            </div>
+            <p id="home-daily-meta" class="daily-meta">Same seeded rack &amp; board for everyone today.</p>
+            <button type="button" class="btn btn-primary btn-full" data-quick-launch="DAILY_MATCH">Play Daily Challenge</button>
+          </article>
 
-              <div class="daily-btn-stack">
-                <button type="button" class="btn btn-primary btn-full" data-quick-launch="DAILY_MATCH">
-                  Play Daily Challenge
-                </button>
-                <button type="button" class="btn btn-tonal btn-full" data-quick-launch="DAILY_PUZZLE">
-                  Daily One-Move Puzzle
-                </button>
-                <button type="button" class="btn btn-tonal btn-full" data-quick-launch="GRIDLOCK_MEDIUM">
-                  ⇄ Daily Gridlock
-                </button>
-                <button type="button" class="btn btn-tonal btn-full" data-quick-launch="DAILY_BRIDGE">
-                  🗺 Daily Bridge
-                </button>
-                <button type="button" class="btn btn-tonal btn-full" data-quick-launch="DAILY_BOARD_CLEAR">
-                  🧹 Daily Board Clear
-                </button>
-                <div class="daily-btn-pair">
-                  <button type="button" class="btn btn-tonal" data-quick-launch="CLEAR_THE_BAG">Clear the Bag</button>
-                  <button type="button" class="btn btn-tonal" data-quick-launch="SPEED_BLITZ">Speed Blitz</button>
-                </div>
-                <div class="daily-btn-pair">
-                  <button type="button" class="btn btn-outlined" data-quick-launch="SOLITAIRE">1P Solitaire</button>
-                  <button type="button" class="btn btn-outlined" data-quick-launch="DUPLICATE">Duplicate Mode</button>
-                </div>
-              </div>
-            </article>
-          </div>
+          <details id="home-daily-puzzles" class="m3-card m3-card-elevated home-expander" open>
+            <summary class="home-expander-head">
+              <span class="home-expander-copy">
+                <span class="home-expander-title">Daily puzzles</span>
+                <span class="home-expander-sub">One-move puzzle, Gridlock, Bridge, Board clear</span>
+              </span>
+              <span class="home-expander-chevron" aria-hidden="true">▾</span>
+            </summary>
+            <div class="home-expander-body">
+              <button type="button" class="btn btn-tonal btn-full" data-quick-launch="DAILY_PUZZLE">Daily One-Move Puzzle</button>
+              <button type="button" class="btn btn-tonal btn-full" data-quick-launch="GRIDLOCK_MEDIUM">Daily Gridlock</button>
+              <button type="button" class="btn btn-tonal btn-full" data-quick-launch="DAILY_BRIDGE">Daily Bridge</button>
+              <button type="button" class="btn btn-tonal btn-full" data-quick-launch="DAILY_BOARD_CLEAR">Daily Board Clear</button>
+            </div>
+          </details>
 
-          <div class="home-pane">
-            <article class="m3-card m3-card-elevated ladder-card">
-              <div class="ladder-head">
-                <h2 class="section-title">AI Ladder (1–12)</h2>
-                <div id="home-ladder-progress-label" class="muted-label">0 / 12 levels cleared</div>
+          <details id="home-practice" class="m3-card m3-card-elevated home-expander">
+            <summary class="home-expander-head">
+              <span class="home-expander-copy">
+                <span class="home-expander-title">Practice</span>
+                <span class="home-expander-sub">Solo modes to sharpen up</span>
+              </span>
+              <span class="home-expander-chevron" aria-hidden="true">▾</span>
+            </summary>
+            <div class="home-expander-body">
+              <div class="daily-btn-pair">
+                <button type="button" class="btn btn-tonal" data-quick-launch="CLEAR_THE_BAG">Clear the Bag</button>
+                <button type="button" class="btn btn-tonal" data-quick-launch="SPEED_BLITZ">Speed Blitz</button>
               </div>
+              <div class="daily-btn-pair">
+                <button type="button" class="btn btn-outlined" data-quick-launch="SOLITAIRE">1P Solitaire</button>
+                <button type="button" class="btn btn-outlined" data-quick-launch="DUPLICATE">Duplicate Mode</button>
+              </div>
+              <button id="btn-tools-practice" type="button" class="btn btn-tonal btn-full">Practice Tools: Rack Trainer, Hook Drill &amp; Anagram Blitz</button>
+            </div>
+          </details>
+
+          <details id="home-ladder" class="m3-card m3-card-elevated home-expander ladder-card">
+            <summary class="home-expander-head">
+              <span class="home-expander-copy">
+                <span class="home-expander-title">AI Ladder (1–12)</span>
+                <span id="home-ladder-progress-label" class="home-expander-sub">0 / 12 levels cleared</span>
+              </span>
+              <span class="home-expander-chevron" aria-hidden="true">▾</span>
+            </summary>
+            <div class="home-expander-body">
               <div class="m3-progress-track" aria-hidden="true">
                 <div id="home-ladder-progress-fill" class="m3-progress-fill" style="width: 0%;"></div>
               </div>
               <div id="home-ladder-grid" class="ladder-grid" role="group" aria-label="AI Ladder levels 1 to 12"></div>
               <button id="btn-ladder-challenge-next" type="button" class="btn btn-primary btn-full">Challenge Level 1</button>
-            </article>
-          </div>
+            </div>
+          </details>
         </section>
 
-        <!-- TAB 2: PROGRESS (2-pane on wide: StatsSection + RecentHistorySection) -->
-        <section id="home-tab-progress" class="home-tab-panel home-two-pane hidden" aria-label="Progress">
+        <!-- TAB: YOU — stats, history, rule sets, help -->
+        <section id="home-tab-you" class="home-tab-panel home-two-pane hidden" aria-label="You">
           <div class="home-pane">
             <article class="m3-card m3-card-elevated stats-card">
               <div class="section-header-row">
@@ -350,15 +186,12 @@
                 </div>
               </div>
             </article>
-          </div>
 
-          <div class="home-pane">
             <div id="home-recent-games-wrap" class="home-section">
               <div class="section-header-row">
                 <h2 class="section-title">Recent Games</h2>
               </div>
               <div id="home-recent-games-list" class="recent-games-list"></div>
-              <!-- Friendly Quick Tips shown when no completed matches yet (matches Android) -->
               <article id="home-quick-tips-card" class="m3-card m3-card-outlined tips-card">
                 <h3 class="tips-card-title">Quick Tips</h3>
                 <div class="tip-row"><span class="tip-icon" aria-hidden="true">👆</span><span>Tap a square then tap letters, or drag tiles right onto the board.</span></div>
@@ -367,63 +200,164 @@
               </article>
             </div>
           </div>
-        </section>
 
-        <!-- TAB 3: TOOLS (Centered readable column with Android's 2-column HomeActionTile grid) -->
-        <section id="home-tab-tools" class="home-tab-panel home-centered-panel hidden" aria-label="Tools">
-          <div class="action-tile-grid tools-grid">
-            <button id="btn-tools-lookup" type="button" class="home-action-tile">
-              <span class="action-tile-icon" aria-hidden="true">🔍</span>
-              <span class="action-tile-title">Word Lookup</span>
-              <span class="action-tile-sub">Check valid words in the active dictionary</span>
-            </button>
-            <button id="btn-tools-practice" type="button" class="home-action-tile">
-              <span class="action-tile-icon" aria-hidden="true">🎓</span>
-              <span class="action-tile-title">Practice Tools</span>
-              <span class="action-tile-sub">Rack Trainer, Hook Drill &amp; Anagram Blitz</span>
-            </button>
-            <button id="btn-tools-guide" type="button" class="home-action-tile">
-              <span class="action-tile-icon" aria-hidden="true">❓</span>
-              <span class="action-tile-title">How to Play</span>
-              <span class="action-tile-sub">Board rules, bonuses &amp; keyboard shortcuts</span>
-            </button>
-            <button id="btn-tools-dictionaries" type="button" class="home-action-tile">
-              <span class="action-tile-icon" aria-hidden="true">📚</span>
-              <span class="action-tile-title">Dictionaries</span>
-              <span id="tools-dict-sub" class="action-tile-sub">16 ready offline</span>
-            </button>
+          <div class="home-pane">
+            <details id="home-rulesets-section" class="m3-card m3-card-elevated home-expander">
+              <summary class="home-expander-head">
+                <span class="home-expander-copy">
+                  <span class="home-expander-title">Game Rules</span>
+                  <span id="home-rulesets-summary" class="home-expander-sub">Your saved and built-in rule sets</span>
+                </span>
+                <span class="home-expander-chevron" aria-hidden="true">▾</span>
+              </summary>
+              <div class="home-expander-body">
+                <div class="section-header-row section-header-row-end">
+                  <button id="btn-home-new-rules" type="button" class="btn btn-tonal btn-sm">+ New Rules</button>
+                </div>
+                <div id="home-rulesets-list" class="ruleset-card-list"></div>
+                <button id="btn-home-rulesets-toggle" type="button" class="btn btn-ghost btn-full hidden">Show all</button>
+              </div>
+            </details>
+
+            <nav class="m3-card m3-card-elevated home-link-list" aria-label="Help and dictionaries">
+              <button id="btn-tools-guide" type="button" class="home-link-row">
+                <span class="home-link-icon" aria-hidden="true">❓</span>
+                <span class="home-link-copy">
+                  <span class="home-link-title">How to Play</span>
+                  <span class="home-link-sub">Board rules, bonuses &amp; keyboard shortcuts</span>
+                </span>
+                <span class="launcher-chevron" aria-hidden="true">›</span>
+              </button>
+              <button id="btn-tools-dictionaries" type="button" class="home-link-row">
+                <span class="home-link-icon" aria-hidden="true">📚</span>
+                <span class="home-link-copy">
+                  <span class="home-link-title">Dictionaries</span>
+                  <span id="tools-dict-sub" class="home-link-sub">16 ready offline</span>
+                </span>
+                <span class="launcher-chevron" aria-hidden="true">›</span>
+              </button>
+            </nav>
+
+            <footer class="home-footer">
+              <span>Shared Kotlin engine &amp; Material 3 design tokens · 100% in-browser WebAssembly.</span>
+              <div class="rail-links">
+                <a href="privacy-policy.html">Privacy</a>
+                <span>·</span>
+                <a href="https://github.com/senorsunday/competitive-words" target="_blank" rel="noopener noreferrer">GitHub</a>
+              </div>
+            </footer>
           </div>
-          <footer class="home-footer">
-            <span>Shared Kotlin engine &amp; Material 3 design tokens · 100% in-browser WebAssembly.</span>
-            <div class="rail-links">
-              <a href="privacy-policy.html">Privacy</a>
-              <span>·</span>
-              <a href="https://github.com/senorsunday/competitive-words" target="_blank" rel="noopener noreferrer">GitHub</a>
-            </div>
-          </footer>
         </section>
       </main>
     </div>
 
-    <!-- Compact-screen Material 3 Bottom NavigationBar (matches Android HomeScreen NavigationBar) -->
+    <!-- Compact-screen Bottom NavigationBar (same three tabs as Android) -->
     <nav id="home-bottom-nav" class="m3-bottom-nav" aria-label="Home navigation">
       <button type="button" class="m3-nav-item active" data-home-tab="play" aria-current="page">
         <span class="m3-nav-pill" aria-hidden="true">▶</span>
         <span class="m3-nav-label">Play</span>
       </button>
-      <button type="button" class="m3-nav-item" data-home-tab="compete">
-        <span class="m3-nav-pill" aria-hidden="true">🏆</span>
-        <span class="m3-nav-label">Compete</span>
+      <button type="button" class="m3-nav-item" data-home-tab="daily">
+        <span class="m3-nav-pill" aria-hidden="true">📅</span>
+        <span class="m3-nav-label">Daily</span>
       </button>
-      <button type="button" class="m3-nav-item" data-home-tab="progress">
-        <span class="m3-nav-pill" aria-hidden="true">📈</span>
-        <span class="m3-nav-label">Progress</span>
-      </button>
-      <button type="button" class="m3-nav-item" data-home-tab="tools">
-        <span class="m3-nav-pill" aria-hidden="true">🛠</span>
-        <span class="m3-nav-label">Tools</span>
+      <button type="button" class="m3-nav-item" data-home-tab="you">
+        <span class="m3-nav-pill" aria-hidden="true">👤</span>
+        <span class="m3-nav-label">You</span>
       </button>
     </nav>
+  </div>
+
+  <!-- New game sheet: computer skill, mode, rules, one Start button (same rows as Android) -->
+  <div id="modal-new-game" class="modal-backdrop modal-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="new-game-sheet-title">
+    <div class="modal-card new-game-sheet">
+      <div class="modal-head">
+        <h2 id="new-game-sheet-title">New game</h2>
+        <button class="btn btn-icon modal-close" data-close="modal-new-game" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body new-game-sheet-body">
+        <div class="skill-band-block">
+          <h3 id="home-skill-heading" class="skill-band-heading">Computer Skill: Level 5 — Intermediate</h3>
+          <div id="home-skill-segmented" class="m3-segmented-4" role="group" aria-labelledby="home-skill-heading">
+            <button type="button" class="m3-seg-btn" data-ai-band="EASY" data-ai-level="2" aria-pressed="false">Easy</button>
+            <button type="button" class="m3-seg-btn active" data-ai-band="MEDIUM" data-ai-level="5" aria-pressed="true">Medium</button>
+            <button type="button" class="m3-seg-btn" data-ai-band="HARD" data-ai-level="8" aria-pressed="false">Hard</button>
+            <button type="button" class="m3-seg-btn" data-ai-band="EXPERT" data-ai-level="11" aria-pressed="false">Expert</button>
+          </div>
+          <div id="home-skill-summary" class="skill-band-summary">Balanced vocabulary and bonus-square awareness.</div>
+        </div>
+
+        <div class="new-game-rules-row">
+          <span class="home-link-copy">
+            <span class="home-link-title">Rules and options</span>
+            <span id="quick-play-summary" class="home-link-sub">Standard • 15×15 • English • Level 5</span>
+          </span>
+          <button id="btn-quick-customize" type="button" class="btn btn-tonal btn-sm" aria-label="Change rules and options">Change</button>
+        </div>
+
+        <button id="btn-quick-play" type="button" class="btn btn-primary btn-full btn-quickplay-cta">
+          <span aria-hidden="true">▶</span>
+          <span id="quick-play-cta-label">Start game</span>
+        </button>
+
+        <h3 class="new-game-section-title">Other modes</h3>
+        <div class="mode-launcher-stack">
+          <button type="button" class="mode-launcher-card accent-secondary" data-launch-mode="GROWING_SOLO" data-launch-open-setup="true">
+            <span class="launcher-icon" aria-hidden="true">📈</span>
+            <span class="launcher-copy">
+              <span class="launcher-title">Growing Board</span>
+              <span class="launcher-sub">Starts 5×5 and grows to 51×51 as you play</span>
+            </span>
+            <span class="launcher-chevron" aria-hidden="true">›</span>
+          </button>
+          <button type="button" class="mode-launcher-card accent-tertiary" data-launch-mode="FREE_FOR_ALL" data-launch-open-setup="true">
+            <span class="launcher-icon" aria-hidden="true">⚡</span>
+            <span class="launcher-copy">
+              <span class="launcher-title">Free-for-All (Real-Time)</span>
+              <span class="launcher-sub">No turns: everyone plays on one live board at once</span>
+            </span>
+            <span class="launcher-chevron" aria-hidden="true">›</span>
+          </button>
+          <button type="button" class="mode-launcher-card accent-primary" data-launch-mode="ITEM_MODE" data-launch-open-setup="true">
+            <span class="launcher-icon" aria-hidden="true">✨</span>
+            <span class="launcher-copy">
+              <span class="launcher-title">Item Mode</span>
+              <span class="launcher-sub">Single-use power-ups on Item Drop boards</span>
+            </span>
+            <span class="launcher-chevron" aria-hidden="true">›</span>
+          </button>
+          <button type="button" class="mode-launcher-card accent-secondary" data-launch-mode="STANDARD" data-launch-preset="SHIFTY_BOARD" data-launch-open-setup="true">
+            <span class="launcher-icon" aria-hidden="true">⇄</span>
+            <span class="launcher-copy">
+              <span class="launcher-title">Shifty Mode</span>
+              <span class="launcher-sub">Rows and columns slide every few turns, telegraphed ahead</span>
+            </span>
+            <span class="launcher-chevron" aria-hidden="true">›</span>
+          </button>
+        </div>
+
+        <div id="home-in-dev-modes-section" class="home-section">
+          <button id="btn-home-in-dev-toggle" type="button" class="in-dev-toggle-header" aria-expanded="false" aria-controls="home-in-dev-modes-panel">
+            <span class="in-dev-toggle-title-group">
+              <span class="section-title">Labs</span>
+              <span class="pill pill-tertiary">In Development</span>
+            </span>
+            <span class="in-dev-toggle-chevron" aria-hidden="true">▾</span>
+          </button>
+          <div id="home-in-dev-modes-panel" class="in-dev-modes-panel hidden">
+            <p class="section-sub">Experimental modes. Pick one to set up its options before playing.</p>
+            <div class="labs-chip-row">
+              <button type="button" class="btn btn-outlined" data-launch-mode="THEME_MODE" data-launch-open-setup="true">Theme Mode</button>
+              <button type="button" class="btn btn-outlined" data-launch-mode="TERRITORY" data-launch-open-setup="true">Territory</button>
+              <button type="button" class="btn btn-outlined" data-launch-mode="DRAFT" data-launch-open-setup="true">Draft Mode</button>
+              <button type="button" class="btn btn-outlined" data-launch-mode="BOMB_SQUARES" data-launch-open-setup="true">Bomb Squares</button>
+              <button type="button" class="btn btn-outlined" data-launch-mode="COOP_CROSSWORD" data-launch-open-setup="true">Co-op Crossword</button>
+              <button type="button" class="btn btn-outlined" data-launch-mode="KING_OF_THE_HILL" data-launch-open-setup="true">King of the Hill</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- ======================================================================= -->

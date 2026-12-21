@@ -379,11 +379,11 @@ test('app.js boots onto Android-matched Home screen (4 tabs, Quick Play, AI Ladd
   assert.ok(byId.get('home-rulesets-list').children.length >= 3);
 
   // Switch Home tab to Compete, Progress, Tools, and back to Play
-  document.querySelector('[data-home-tab="compete"]').click();
-  assert.equal(byId.get('home-tab-compete').classList.contains('hidden'), false);
+  document.querySelector('[data-home-tab="daily"]').click();
+  assert.equal(byId.get('home-tab-daily').classList.contains('hidden'), false);
   assert.equal(byId.get('home-tab-play').classList.contains('hidden'), true);
-  document.querySelector('[data-home-tab="tools"]').click();
-  assert.equal(byId.get('home-tab-tools').classList.contains('hidden'), false);
+  document.querySelector('[data-home-tab="you"]').click();
+  assert.equal(byId.get('home-tab-you').classList.contains('hidden'), false);
   document.querySelector('[data-home-tab="play"]').click();
   assert.equal(byId.get('home-tab-play').classList.contains('hidden'), false);
 
@@ -585,8 +585,8 @@ test('Compete tab launches all 9 Daily & Solo Challenges and wires AI Ladder pro
   const { byId, document } = await bootApp('', { 'cw-browser-stats': preSeeded });
 
   // Switch to Compete tab
-  document.querySelector('[data-home-tab="compete"]').click();
-  assert.equal(byId.get('home-tab-compete').classList.contains('hidden'), false);
+  document.querySelector('[data-home-tab="daily"]').click();
+  assert.equal(byId.get('home-tab-daily').classList.contains('hidden'), false);
   assert.match(byId.get('home-ladder-progress-label').textContent, /2 \/ 12/);
 
   // Launch each of the 9 Daily & Solo Challenge quick-launch buttons
@@ -656,7 +656,7 @@ test('Play tab wires Ruleset cards, Featured Presets, Language switch, and Speci
   assert.ok(secondRulesetText.length > 0);
 
   // 2. Switch Active Language to Spanish via Tools -> Dictionaries modal -> syncs setup & multiplayer selects and loads es-starter.lex
-  document.querySelector('[data-home-tab="tools"]').click();
+  document.querySelector('[data-home-tab="you"]').click();
   byId.get('btn-tools-dictionaries').click();
   assert.equal(byId.get('modal-dictionaries').classList.contains('hidden'), false);
   byId.get('home-language-select').value = 'es';
@@ -768,7 +768,7 @@ test('Match screen full turn lifecycle (Play, Recall, Swap, Pass, Overflow Menu,
   const { byId, document, localStorage } = await bootApp('');
 
   // Before finishing any game, Progress tab shows 0 matches & Quick-Start Tips
-  document.querySelector('[data-home-tab="progress"]').click();
+  document.querySelector('[data-home-tab="you"]').click();
   assert.equal(byId.get('stat-games').textContent, '0');
   assert.equal(byId.get('home-quick-tips-card').classList.contains('hidden'), false);
   assert.equal(byId.get('home-recent-games-list').children.length, 0);
@@ -858,7 +858,7 @@ test('Match screen full turn lifecycle (Play, Recall, Swap, Pass, Overflow Menu,
   assert.equal(savedStats.recentGames.length, 1);
 
   byId.get('btn-back-home').click();
-  document.querySelector('[data-home-tab="progress"]').click();
+  document.querySelector('[data-home-tab="you"]').click();
   assert.equal(byId.get('stat-games').textContent, '1');
   assert.equal(byId.get('home-quick-tips-card').classList.contains('hidden'), true);
   assert.equal(byId.get('home-recent-games-list').children.length, 1);
@@ -891,8 +891,8 @@ test('Tools tab wires 4 unique Android-matched tiles, TopAppBar owns Display, an
   assert.equal(byId.get('modal-display').classList.contains('hidden'), true);
 
   // Open Tools tab
-  document.querySelector('[data-home-tab="tools"]').click();
-  assert.equal(byId.get('home-tab-tools').classList.contains('hidden'), false);
+  document.querySelector('[data-home-tab="you"]').click();
+  assert.equal(byId.get('home-tab-you').classList.contains('hidden'), false);
 
   // 1. Word Lookup tile
   byId.get('btn-tools-lookup').click();
@@ -1090,7 +1090,7 @@ test('PR #3 batch 2 UI regressions: Home language lookup, focused button Space/E
   // [42] Home Word Lookup works in selected language (es) before any match is started
   byId.get('home-language-select').value = 'es';
   byId.get('home-language-select').dispatchEvent({ type: 'change', target: byId.get('home-language-select') });
-  document.querySelector('[data-home-tab="tools"]').click();
+  document.querySelector('[data-home-tab="you"]').click();
   byId.get('btn-tools-lookup').click();
   await waitForCondition(() => !byId.get('modal-lookup').classList.contains('hidden'));
   byId.get('lookup-input').value = 'niño';
@@ -1263,7 +1263,7 @@ test('Game Rules uses + New Rules, displays accurate board specs, and Ruleset & 
   byId.get('ruleset-editor-form').dispatchEvent({ type: 'submit', preventDefault() {} });
 
   assert.equal(byId.get('modal-ruleset-editor').classList.contains('hidden'), true);
-  assert.equal(byId.get('home-hero-ruleset').textContent, 'My Arena 7x7');
+  assert.ok(byId.get('quick-play-summary').textContent.startsWith('My Arena 7x7 ('));
   const savedJson = JSON.parse(localStorage.getItem('cw-custom-rulesets'));
   assert.equal(savedJson.length, 1);
   assert.equal(savedJson[0].name, 'My Arena 7x7');
@@ -1294,7 +1294,7 @@ test('Game Rules uses + New Rules, displays accurate board specs, and Ruleset & 
   assert.ok(delBtn, 'Custom ruleset card should expose Delete action button');
   delBtn.click();
   assert.equal(JSON.parse(localStorage.getItem('cw-custom-rulesets')).length, 0);
-  assert.equal(byId.get('home-hero-ruleset').textContent, 'Standard 15×15');
+  assert.ok(byId.get('quick-play-summary').textContent.startsWith('Standard 15×15 ('));
 
   // Escape closes Ruleset Editor modal cleanly
   byId.get('btn-home-new-rules').click();
@@ -1476,7 +1476,7 @@ test('WASM aligns with Android across Shifty, Theme, Co-op, Item, Free-for-All, 
   const { byId, document, localStorage } = await bootApp('');
 
   // 2. Progress tab renders Estimated Elo: 1200 pill
-  document.querySelector('[data-home-tab="progress"]').click();
+  document.querySelector('[data-home-tab="you"]').click();
   assert.match(byId.get('stat-elo').textContent, /1200/);
   document.querySelector('[data-home-tab="play"]').click();
 
@@ -1715,7 +1715,7 @@ test('Gridlock renders high-contrast 5x5 perimeter arrows, 10x10 nudge controls,
 
   // Now launch 10x10 Gridlock via Compete tab quick-launch -> full-width compact grid + 44px Row/Col nudge bar (no cramped 40-button perimeter!)
   byId.get('btn-back-home').click();
-  document.querySelector('[data-home-tab="compete"]').click();
+  document.querySelector('[data-home-tab="daily"]').click();
   document.querySelector('[data-quick-launch="GRIDLOCK_MEDIUM"]').click();
   const gl10Loaded = await waitForCondition(() =>
     !byId.get('screen-match').classList.contains('hidden') &&
@@ -1789,7 +1789,7 @@ test('PR #3 CodeRabbit UI fixes: Shifty overrides survive Play Again without lea
 
   // 4. Verify Gridlock preserves keyboard focus across Shift+Arrow and nudge button activations
   byId.get('btn-back-home').click();
-  document.querySelector('[data-home-tab="compete"]').click();
+  document.querySelector('[data-home-tab="daily"]').click();
   document.querySelector('[data-quick-launch="GRIDLOCK_MEDIUM"]').click();
   const gl10Ready = await waitForCondition(() =>
     !byId.get('screen-match').classList.contains('hidden') &&
