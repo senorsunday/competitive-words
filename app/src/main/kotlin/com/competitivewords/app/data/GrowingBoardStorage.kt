@@ -677,18 +677,24 @@ class GrowingBoardStorage(rootDir: File) {
     /** Deletes a slot; true when it is gone afterwards (an absent slot counts as deleted). */
     fun deleteSlot(slotKey: String): Boolean {
         val file = safeSlotFile(slotKey) ?: return true
-        // Remove the legacy Chase copy first. If that fails, keep the current copy too, so a failed
-        // delete leaves the same game in place instead of promoting an older checkpoint.
-        val legacy = legacyChaseFile(slotKey)
-        if (legacy != null && legacy.exists() && !legacy.delete()) return false
-        file.delete()
-        return !file.exists()
+        // With two copies, delete the older one first and stop if that fails, so a failed delete leaves
+        // the newest checkpoint in place instead of promoting an older one.
+        val copies = listOfNotNull(file, legacyChaseFile(slotKey)).filter { it.exists() }
+        val newest = newestSlotFile(slotKey)
+        for (copy in copies.sortedBy { it == newest }) {
+            if (!copy.delete() && copy.exists()) return false
+        }
+        return copies.none { it.exists() }
     }
 
     /** Deletes every slot; true only when none remain. */
     fun clearAllSlots(): Boolean {
         slotsDir.listFiles()?.forEach { it.delete() }
-        chaseSlotsDir.listFiles()?.forEach { it.delete() }
+        // A Chase slot whose stale legacy copy survived keeps its Chase-folder copy too, so the failed
+        // clear can't leave the older checkpoint as the only one.
+        chaseSlotsDir.listFiles()?.forEach { f ->
+            if (!File(slotsDir, f.name).exists()) f.delete()
+        }
         return slotsDir.listFiles().isNullOrEmpty() && chaseSlotsDir.listFiles().isNullOrEmpty()
     }
 
