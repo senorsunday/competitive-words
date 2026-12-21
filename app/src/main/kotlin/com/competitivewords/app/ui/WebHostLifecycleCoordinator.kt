@@ -99,7 +99,13 @@ internal class WebHostLifecycleCoordinator(
         val htmlBytesProvider: () -> ByteArray = {
             application.assets.open("web/index.html").use { it.readBytes() }
         }
-        stopWasmAppServer()
+        // Detach the old match server and its WASM app server together (see stop()).
+        val discardedWasmApp = synchronized(this) {
+            if (server === existing) server = null
+            wasmAppUrls = emptyList()
+            wasmAppServer.also { wasmAppServer = null }
+        }
+        discardedWasmApp?.close()
         existing?.close()
         // Browsers send the join PIN, seat tokens and racks, so serve HTTPS. If the certificate can't
         // be loaded or made, host over plain HTTP rather than not at all, and say so.
@@ -216,12 +222,17 @@ internal class WebHostLifecycleCoordinator(
             preferredPort = LocalWebHostServer.DEFAULT_WASM_APP_PORT,
             bindAddress = LocalWebHostServer.resolvePreferredLanBindAddress(),
             onStarted = { _, urls ->
+                // Deliver under the lock: a stop() that runs after this sees the URLs and clears them,
+                // and one that ran before leaves this server detached, so it's closed instead.
                 val current = synchronized(this) {
                     (wasmAppServer === created && server === owner).also { live ->
-                        if (live) wasmAppUrls = urls
+                        if (live) {
+                            wasmAppUrls = urls
+                            onWasmAppLive(urls)
+                        }
                     }
                 }
-                if (current) onWasmAppLive(urls) else stopWasmAppServer(created)
+                if (!current) stopWasmAppServer(created)
             },
             onError = { stopWasmAppServer(created) }
         )
@@ -243,16 +254,22 @@ internal class WebHostLifecycleCoordinator(
     }
 
     fun stop() {
-        stopWasmAppServer()
-        val discarded = synchronized(this) {
+        // Detach the match server and its WASM app server together, so a companion start that is
+        // still in flight sees its owner is gone and can't stay listening after Stop.
+        val (discarded, discardedWasmApp) = synchronized(this) {
             LocalWebHostService.onStopRequested = null
             LocalWebHostService.onForegroundUnavailable = null
             LocalWebHostService.stop(application)
             liveUrls = emptyList()
             runningTls = null
             certificateFingerprint = null
-            server.also { server = null }
+            wasmAppUrls = emptyList()
+            (server to wasmAppServer).also {
+                server = null
+                wasmAppServer = null
+            }
         }
+        discardedWasmApp?.close()
         discarded?.close()
     }
 }

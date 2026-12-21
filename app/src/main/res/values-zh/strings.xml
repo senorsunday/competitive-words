@@ -2450,5 +2450,24 @@
     <string name="gb_chase_ring_banner">中心虚空扩大（%1$d×%1$d）！失去了 %2$d 枚字母牌。</string>
     <string name="gb_chase_collapsed_banner">中心虚空吞噬了整个棋盘！失去了 %1$d 枚字母牌。</string>
     <string name="gb_chase_chip">追逐</string>
+    <string name="wasm_host_title">提供 WebAssembly 网页应用</string>
+    <string name="wasm_host_desc">下载完整的浏览器版本（约 1.4 MB），让同一 Wi-Fi 中的任何人无需安装应用即可直接从此设备游玩。</string>
+    <string name="wasm_host_status_installed">已安装 · %1$d 个文件（%2$s）</string>
+    <string name="wasm_host_status_not_installed">尚未下载。点按“下载”以获取最新的 WebAssembly 版本。</string>
+    <string name="wasm_host_downloading">正在下载 WebAssembly 版本（%1$d/%2$d）：%3$s</string>
+    <string name="wasm_host_downloading_manifest">正在检查 WebAssembly 清单…</string>
+    <string name="wasm_host_download_btn">下载</string>
+    <string name="wasm_host_update_btn">更新</string>
+    <string name="wasm_host_delete_btn">删除</string>
+    <string name="wasm_host_start_btn">启动 WebAssembly 服务器</string>
+    <string name="wasm_host_stop_btn">停止 WebAssembly 服务器</string>
+    <string name="wasm_host_running_title">WebAssembly 服务器已在 Wi-Fi 上运行</string>
+    <string name="wasm_host_scan_qr">扫描以在浏览器中打开完整的 WebAssembly 应用</string>
+    <string name="wasm_host_share_text">通过我们的 Wi-Fi 在浏览器中玩 Competitive Words：%1$s</string>
+    <string name="wasm_host_share_chooser">分享 WebAssembly 应用链接</string>
+    <string name="wasm_host_download_ok">WebAssembly 版本已下载并验证（%1$s）。</string>
+    <string name="wasm_host_download_failed">WebAssembly 下载失败：%1$s</string>
+    <string name="wasm_host_deleted">已移除下载的 WebAssembly 版本。</string>
+    <string name="wasm_host_lobby_also_available">完整的 WebAssembly 应用也可在 %1$s 使用</string>
 </resources>
 

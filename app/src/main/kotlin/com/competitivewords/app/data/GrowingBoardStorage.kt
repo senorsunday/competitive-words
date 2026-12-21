@@ -552,30 +552,48 @@ class GrowingBoardStorage(rootDir: File) {
     private fun dirForSlot(slotKey: String): File = if (isChaseSlotKey(slotKey)) chaseSlotsDir else slotsDir
 
     /**
-     * Moves Chase saves written by earlier builds into [chaseSlotsDir], where older app versions
-     * can't find them. A save already in [chaseSlotsDir] is the newer one and is kept.
+     * Moves Chase saves written by earlier builds (or by one of them after a rollback) into
+     * [chaseSlotsDir], where older app versions can't find them.
      */
     private fun moveChaseSlotsOutOfLegacyFolder() {
         val stray = slotsDir.listFiles { f ->
             f.isFile && f.name.endsWith(".json") && isChaseSlotKey(f.name.removeSuffix(".json"))
         } ?: return
-        for (file in stray) {
-            val target = File(chaseSlotsDir, file.name)
-            try {
-                if (target.exists()) {
-                    file.delete()
-                } else {
-                    java.nio.file.Files.move(
-                        file.toPath(),
-                        target.toPath(),
-                        java.nio.file.StandardCopyOption.ATOMIC_MOVE
-                    )
-                    restrictToOwner(target)
-                }
-            } catch (e: Exception) {
-                android.util.Log.w("GrowingBoardStorage", "Could not move Chase save ${file.name}", e)
+        for (file in stray) migrateChaseSlot(file.name.removeSuffix(".json"))
+    }
+
+    private fun legacyChaseFile(slotKey: String): File? =
+        if (isChaseSlotKey(slotKey) && SLOT_KEY_REGEX.matches(slotKey)) File(slotsDir, "$slotKey.json") else null
+
+    private fun savedAtOf(file: File): Long =
+        runCatching { JSONObject(file.readText()).optLong("savedAt", file.lastModified()) }
+            .getOrDefault(file.lastModified())
+
+    /**
+     * Moves one Chase save out of the legacy folder. When both folders hold the slot (a rolled-back
+     * build kept playing it), the copy saved most recently wins. Returns true when no legacy copy
+     * remains, so callers can tell a failed move from a finished one.
+     */
+    private fun migrateChaseSlot(slotKey: String): Boolean {
+        val legacy = legacyChaseFile(slotKey) ?: return true
+        if (!legacy.exists()) return true
+        val target = File(chaseSlotsDir, legacy.name)
+        try {
+            if (target.exists() && savedAtOf(target) >= savedAtOf(legacy)) {
+                legacy.delete()
+            } else {
+                java.nio.file.Files.move(
+                    legacy.toPath(),
+                    target.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                )
+                restrictToOwner(target)
             }
+        } catch (e: Exception) {
+            android.util.Log.w("GrowingBoardStorage", "Could not move Chase save ${legacy.name}", e)
         }
+        return !legacy.exists()
     }
 
     private fun safeSlotFile(slotKey: String, suffix: String = ".json"): File? {
@@ -599,6 +617,8 @@ class GrowingBoardStorage(rootDir: File) {
         if (session.isFinished) {
             return deleteSlot(session.slotKey)
         }
+        // Never leave a second copy of a Chase slot behind in the folder older builds read.
+        if (!migrateChaseSlot(session.slotKey)) return false
         val file = safeSlotFile(session.slotKey) ?: return false
         val tmp = safeSlotFile(session.slotKey, ".json.tmp") ?: return false
         val bytes = encodeSessionJson(session, System.currentTimeMillis()).toString().toByteArray(Charsets.UTF_8)
@@ -638,7 +658,9 @@ class GrowingBoardStorage(rootDir: File) {
     fun deleteSlot(slotKey: String): Boolean {
         val file = safeSlotFile(slotKey) ?: return true
         file.delete()
-        return !file.exists()
+        val legacy = legacyChaseFile(slotKey)
+        legacy?.delete()
+        return !file.exists() && legacy?.exists() != true
     }
 
     /** Deletes every slot; true only when none remain. */
@@ -649,7 +671,9 @@ class GrowingBoardStorage(rootDir: File) {
     }
 
     fun loadSession(slotKey: String): GrowingBoardSession? {
-        val file = safeSlotFile(slotKey) ?: return null
+        // If a Chase save couldn't be moved yet, read it where it is rather than lose it.
+        val file = if (!migrateChaseSlot(slotKey)) legacyChaseFile(slotKey) ?: return null
+            else safeSlotFile(slotKey) ?: return null
         if (!file.exists() || !file.isFile || file.length() > MAX_SLOT_FILE_BYTES) return null
         return runCatching {
             decodeSessionJson(JSONObject(file.readText()))
@@ -657,6 +681,7 @@ class GrowingBoardStorage(rootDir: File) {
     }
 
     fun listSavedSummaries(): List<SavedGrowingBoardSummary> {
+        moveChaseSlotsOutOfLegacyFolder()
         val accept = java.io.FileFilter { f ->
             f.isFile && f.name.endsWith(".json") && f.length() <= MAX_SLOT_FILE_BYTES
         }
@@ -686,5 +711,7 @@ class GrowingBoardStorage(rootDir: File) {
                 )
             }.getOrNull()
         }.sortedByDescending { it.savedEpochMs }
+            // A Chase slot that couldn't be moved can exist in both folders; list it once.
+            .distinctBy { it.slotKey }
     }
 }

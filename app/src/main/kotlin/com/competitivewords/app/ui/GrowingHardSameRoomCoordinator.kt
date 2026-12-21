@@ -496,8 +496,10 @@ internal class GrowingHardSameRoomCoordinator(
             webHostLifecycle.bumpStateVersion()
         } else {
             val transport = activePeerTransport ?: return
+            // Only seated players get the session (it holds every rack); a connected peer that was
+            // refused, such as a pre-Chase build in a Chase room, never receives match data.
             for (peerId in transport.connectedPeerIds()) {
-                sendSnapshotToPeer(peerId, session)
+                if (session.seats.any { it.playerId == peerId }) sendSnapshotToPeer(peerId, session)
             }
         }
     }

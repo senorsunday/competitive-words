@@ -88,6 +88,35 @@ class Pr3ArchitectureFindingsTest {
     }
 
     @Test
+    fun migrationKeepsWhicheverChaseCopyWasSavedLast() {
+        val root = Files.createTempDirectory("cw-gb-chase-newest").toFile()
+        try {
+            val older = startSession("gb-chase-older", GrowingBoardEngine.DecayStyle.CHASE)
+            val newer = startSession("gb-chase-newer", GrowingBoardEngine.DecayStyle.CHASE)
+            val legacyDir = File(root, "growing_board_slots").apply { mkdirs() }
+            val chaseDir = File(root, "growing_board_chase_slots").apply { mkdirs() }
+
+            // A rolled-back build saved to the legacy folder after this build saved to the Chase folder.
+            File(chaseDir, "${older.slotKey}.json")
+                .writeText(GrowingBoardStorage.encodeSessionJson(older, savedAt = 1_000L).toString())
+            File(legacyDir, "${newer.slotKey}.json")
+                .writeText(GrowingBoardStorage.encodeSessionJson(newer, savedAt = 2_000L).toString())
+            assertEquals("gb-chase-newer", GrowingBoardStorage(root).loadSession(newer.slotKey)?.sessionId)
+            assertFalse(File(legacyDir, "${newer.slotKey}.json").exists())
+
+            // And the other way round: the Chase-folder copy is newer, so the stale legacy copy goes.
+            File(legacyDir, "${older.slotKey}.json")
+                .writeText(GrowingBoardStorage.encodeSessionJson(older, savedAt = 500L).toString())
+            val storage = GrowingBoardStorage(root)
+            assertEquals("gb-chase-newer", storage.loadSession(newer.slotKey)?.sessionId)
+            assertFalse(File(legacyDir, "${older.slotKey}.json").exists())
+            assertEquals(1, storage.listSavedSummaries().size)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun helloCarriesCapabilitiesAndOlderHellosHaveNone() {
         val hello = PeerMessage.LobbyHello(
             peerId = "peer-a",

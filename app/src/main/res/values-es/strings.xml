@@ -2454,5 +2454,24 @@
     <string name="gb_chase_ring_banner">¡El vacío central creció (%1$d×%1$d)! Se perdieron %2$d ficha(s).</string>
     <string name="gb_chase_collapsed_banner">¡El vacío central devoró el tablero! Se perdieron %1$d ficha(s).</string>
     <string name="gb_chase_chip">Persecución</string>
+    <string name="wasm_host_title">Servir la app web WebAssembly</string>
+    <string name="wasm_host_desc">Descarga la versión completa para navegador (~1,4 MB) para que cualquiera en tu Wi-Fi pueda jugar directamente desde este dispositivo sin instalar la app.</string>
+    <string name="wasm_host_status_installed">Instalada · %1$d archivos (%2$s)</string>
+    <string name="wasm_host_status_not_installed">Aún no se ha descargado. Toca Descargar para obtener la última versión WebAssembly.</string>
+    <string name="wasm_host_downloading">Descargando versión WebAssembly (%1$d/%2$d): %3$s</string>
+    <string name="wasm_host_downloading_manifest">Comprobando el manifiesto de WebAssembly…</string>
+    <string name="wasm_host_download_btn">Descargar</string>
+    <string name="wasm_host_update_btn">Actualizar</string>
+    <string name="wasm_host_delete_btn">Eliminar</string>
+    <string name="wasm_host_start_btn">Iniciar servidor WebAssembly</string>
+    <string name="wasm_host_stop_btn">Detener servidor WebAssembly</string>
+    <string name="wasm_host_running_title">Servidor WebAssembly activo en Wi-Fi</string>
+    <string name="wasm_host_scan_qr">Escanea para abrir la app WebAssembly completa en un navegador</string>
+    <string name="wasm_host_share_text">Juega a Competitive Words en tu navegador con nuestra Wi-Fi: %1$s</string>
+    <string name="wasm_host_share_chooser">Compartir enlace de la app WebAssembly</string>
+    <string name="wasm_host_download_ok">Versión WebAssembly descargada y verificada (%1$s).</string>
+    <string name="wasm_host_download_failed">Error al descargar WebAssembly: %1$s</string>
+    <string name="wasm_host_deleted">Se eliminó la versión WebAssembly descargada.</string>
+    <string name="wasm_host_lobby_also_available">La app WebAssembly completa también está disponible en %1$s</string>
 </resources>
 

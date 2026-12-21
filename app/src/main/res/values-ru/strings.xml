@@ -2456,5 +2456,24 @@
     <string name="gb_chase_ring_banner">Центральная пустота выросла (%1$d×%1$d)! Потеряно плиток: %2$d.</string>
     <string name="gb_chase_collapsed_banner">Центральная пустота поглотила поле! Потеряно плиток: %1$d.</string>
     <string name="gb_chase_chip">Погоня</string>
+    <string name="wasm_host_title">Раздавать веб-приложение WebAssembly</string>
+    <string name="wasm_host_desc">Скачайте полную браузерную версию (~1,4 МБ), чтобы любой в вашей сети Wi-Fi мог играть прямо с этого устройства без установки приложения.</string>
+    <string name="wasm_host_status_installed">Установлено · файлов: %1$d (%2$s)</string>
+    <string name="wasm_host_status_not_installed">Ещё не скачано. Нажмите «Скачать», чтобы получить последнюю версию WebAssembly.</string>
+    <string name="wasm_host_downloading">Загрузка версии WebAssembly (%1$d/%2$d): %3$s</string>
+    <string name="wasm_host_downloading_manifest">Проверка манифеста WebAssembly…</string>
+    <string name="wasm_host_download_btn">Скачать</string>
+    <string name="wasm_host_update_btn">Обновить</string>
+    <string name="wasm_host_delete_btn">Удалить</string>
+    <string name="wasm_host_start_btn">Запустить сервер WebAssembly</string>
+    <string name="wasm_host_stop_btn">Остановить сервер WebAssembly</string>
+    <string name="wasm_host_running_title">Сервер WebAssembly работает в Wi-Fi</string>
+    <string name="wasm_host_scan_qr">Отсканируйте, чтобы открыть полное приложение WebAssembly в браузере</string>
+    <string name="wasm_host_share_text">Играйте в Competitive Words в браузере через наш Wi-Fi: %1$s</string>
+    <string name="wasm_host_share_chooser">Поделиться ссылкой на приложение WebAssembly</string>
+    <string name="wasm_host_download_ok">Версия WebAssembly скачана и проверена (%1$s).</string>
+    <string name="wasm_host_download_failed">Не удалось скачать WebAssembly: %1$s</string>
+    <string name="wasm_host_deleted">Скачанная версия WebAssembly удалена.</string>
+    <string name="wasm_host_lobby_also_available">Полное приложение WebAssembly также доступно по адресу %1$s</string>
 </resources>
 

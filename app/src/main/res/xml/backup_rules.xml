@@ -10,4 +10,5 @@
     <exclude domain="file" path="competitive_words/network_settings.json" />
     <exclude domain="file" path="competitive_words/active_matches/" />
     <exclude domain="file" path="competitive_words/growing_board_slots/" />
+    <exclude domain="file" path="competitive_words/growing_board_chase_slots/" />
 </full-backup-content>

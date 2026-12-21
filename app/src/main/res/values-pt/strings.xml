@@ -2454,5 +2454,24 @@
     <string name="gb_chase_ring_banner">Vazio central expandiu (%1$d×%1$d)! %2$d peça(s) perdida(s).</string>
     <string name="gb_chase_collapsed_banner">O vazio central engoliu o tabuleiro! %1$d peça(s) perdida(s).</string>
     <string name="gb_chase_chip">Perseguição</string>
+    <string name="wasm_host_title">Servir app web WebAssembly</string>
+    <string name="wasm_host_desc">Baixe a versão completa para navegador (~1,4 MB) para que qualquer pessoa no seu Wi-Fi possa jogar diretamente deste dispositivo sem instalar o app.</string>
+    <string name="wasm_host_status_installed">Instalado · %1$d arquivos (%2$s)</string>
+    <string name="wasm_host_status_not_installed">Ainda não baixado. Toque em Baixar para obter a versão WebAssembly mais recente.</string>
+    <string name="wasm_host_downloading">Baixando versão WebAssembly (%1$d/%2$d): %3$s</string>
+    <string name="wasm_host_downloading_manifest">Verificando o manifesto WebAssembly…</string>
+    <string name="wasm_host_download_btn">Baixar</string>
+    <string name="wasm_host_update_btn">Atualizar</string>
+    <string name="wasm_host_delete_btn">Excluir</string>
+    <string name="wasm_host_start_btn">Iniciar servidor WebAssembly</string>
+    <string name="wasm_host_stop_btn">Parar servidor WebAssembly</string>
+    <string name="wasm_host_running_title">Servidor WebAssembly ativo no Wi-Fi</string>
+    <string name="wasm_host_scan_qr">Escaneie para abrir o app WebAssembly completo em um navegador</string>
+    <string name="wasm_host_share_text">Jogue Competitive Words no seu navegador pelo nosso Wi-Fi: %1$s</string>
+    <string name="wasm_host_share_chooser">Compartilhar link do app WebAssembly</string>
+    <string name="wasm_host_download_ok">Versão WebAssembly baixada e verificada (%1$s).</string>
+    <string name="wasm_host_download_failed">Falha no download do WebAssembly: %1$s</string>
+    <string name="wasm_host_deleted">Versão WebAssembly baixada removida.</string>
+    <string name="wasm_host_lobby_also_available">O app WebAssembly completo também está disponível em %1$s</string>
 </resources>
 

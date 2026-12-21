@@ -2452,5 +2452,24 @@
     <string name="gb_chase_ring_banner">Mittentomrummet växte (%1$d×%1$d)! %2$d bricka/brickor förlorades.</string>
     <string name="gb_chase_collapsed_banner">Mittentomrummet slukade brädet! %1$d bricka/brickor förlorades.</string>
     <string name="gb_chase_chip">Jakt</string>
+    <string name="wasm_host_title">Tillhandahåll WebAssembly-webbappen</string>
+    <string name="wasm_host_desc">Ladda ner den fullständiga webbläsarversionen (~1,4 MB) så att alla på ditt wifi kan spela direkt från den här enheten utan att installera appen.</string>
+    <string name="wasm_host_status_installed">Installerad · %1$d filer (%2$s)</string>
+    <string name="wasm_host_status_not_installed">Inte nedladdad än. Tryck på Ladda ner för att hämta den senaste WebAssembly-versionen.</string>
+    <string name="wasm_host_downloading">Laddar ner WebAssembly-version (%1$d/%2$d): %3$s</string>
+    <string name="wasm_host_downloading_manifest">Kontrollerar WebAssembly-manifest…</string>
+    <string name="wasm_host_download_btn">Ladda ner</string>
+    <string name="wasm_host_update_btn">Uppdatera</string>
+    <string name="wasm_host_delete_btn">Ta bort</string>
+    <string name="wasm_host_start_btn">Starta WebAssembly-server</string>
+    <string name="wasm_host_stop_btn">Stoppa WebAssembly-server</string>
+    <string name="wasm_host_running_title">WebAssembly-server aktiv på wifi</string>
+    <string name="wasm_host_scan_qr">Skanna för att öppna hela WebAssembly-appen i en webbläsare</string>
+    <string name="wasm_host_share_text">Spela Competitive Words i webbläsaren på vårt wifi: %1$s</string>
+    <string name="wasm_host_share_chooser">Dela länk till WebAssembly-appen</string>
+    <string name="wasm_host_download_ok">WebAssembly-versionen nedladdad och verifierad (%1$s).</string>
+    <string name="wasm_host_download_failed">Nedladdning av WebAssembly misslyckades: %1$s</string>
+    <string name="wasm_host_deleted">Nedladdad WebAssembly-version borttagen.</string>
+    <string name="wasm_host_lobby_also_available">Hela WebAssembly-appen finns också på %1$s</string>
 </resources>
 
