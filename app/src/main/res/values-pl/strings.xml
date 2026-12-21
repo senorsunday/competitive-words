@@ -2475,5 +2475,25 @@
     <string name="wasm_host_download_failed">Pobieranie WebAssembly nie powiodło się: %1$s</string>
     <string name="wasm_host_deleted">Usunięto pobraną wersję WebAssembly.</string>
     <string name="wasm_host_lobby_also_available">Pełna aplikacja WebAssembly jest też dostępna pod adresem %1$s</string>
+    <string name="settings_cat_account">Konto</string>
+    <string name="settings_cat_account_sub">Logowanie, nazwa gracza, kopia zapasowa</string>
+    <string name="settings_cat_accessibility">Ułatwienia dostępu</string>
+    <string name="settings_cat_accessibility_sub">Ustawienia gotowe, wzrok, słuch, dotyk, czas</string>
+    <string name="settings_cat_display">Wyświetlanie</string>
+    <string name="settings_cat_display_sub">Motyw, plansza, płytki, rozmiar tekstu</string>
+    <string name="settings_cat_gameplay">Rozgrywka</string>
+    <string name="settings_cat_gameplay_sub">Układanie płytek, potwierdzenia, podpowiedzi</string>
+    <string name="settings_cat_multiplayer">Tury i gra wieloosobowa</string>
+    <string name="settings_cat_multiplayer_sub">Podsumowania tur, przypomnienia, hostowanie</string>
+    <string name="settings_cat_sound">Dźwięk i wibracje</string>
+    <string name="settings_cat_sound_sub">Dźwięki płytek, wibracje</string>
+    <string name="settings_cat_language">Język i słowniki</string>
+    <string name="settings_cat_language_sub">Język aplikacji, listy słów</string>
+    <string name="settings_cat_about">Informacje</string>
+    <string name="settings_cat_about_sub">Prywatność, licencje, serwer, urządzenie</string>
+    <string name="settings_group_seeing">Wzrok</string>
+    <string name="settings_group_hearing">Słuch</string>
+    <string name="settings_group_touch">Dotyk i motoryka</string>
+    <string name="settings_group_timing">Czas i skupienie</string>
 </resources>
 

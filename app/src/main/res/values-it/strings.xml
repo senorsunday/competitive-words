@@ -2473,5 +2473,25 @@
     <string name="wasm_host_download_failed">Download WebAssembly non riuscito: %1$s</string>
     <string name="wasm_host_deleted">Versione WebAssembly scaricata rimossa.</string>
     <string name="wasm_host_lobby_also_available">L\'app WebAssembly completa è disponibile anche su %1$s</string>
+    <string name="settings_cat_account">Account</string>
+    <string name="settings_cat_account_sub">Accesso, nome giocatore, backup</string>
+    <string name="settings_cat_accessibility">Accessibilità</string>
+    <string name="settings_cat_accessibility_sub">Preimpostazioni, vista, udito, tocco, tempi</string>
+    <string name="settings_cat_display">Schermo</string>
+    <string name="settings_cat_display_sub">Tema, tabellone, tessere, dimensione testo</string>
+    <string name="settings_cat_gameplay">Gioco</string>
+    <string name="settings_cat_gameplay_sub">Posa delle tessere, conferme, suggerimenti</string>
+    <string name="settings_cat_multiplayer">Turni e multigiocatore</string>
+    <string name="settings_cat_multiplayer_sub">Riepiloghi del turno, promemoria, hosting</string>
+    <string name="settings_cat_sound">Suoni e vibrazione</string>
+    <string name="settings_cat_sound_sub">Suoni delle tessere, vibrazione</string>
+    <string name="settings_cat_language">Lingua e dizionari</string>
+    <string name="settings_cat_language_sub">Lingua dell’app, elenchi di parole</string>
+    <string name="settings_cat_about">Informazioni</string>
+    <string name="settings_cat_about_sub">Privacy, licenze, server, dispositivo</string>
+    <string name="settings_group_seeing">Vista</string>
+    <string name="settings_group_hearing">Udito</string>
+    <string name="settings_group_touch">Tocco e motricità</string>
+    <string name="settings_group_timing">Tempi e concentrazione</string>
 </resources>
 

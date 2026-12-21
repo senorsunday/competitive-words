@@ -2475,5 +2475,25 @@
     <string name="wasm_host_download_failed">Не вдалося завантажити WebAssembly: %1$s</string>
     <string name="wasm_host_deleted">Завантажену версію WebAssembly видалено.</string>
     <string name="wasm_host_lobby_also_available">Повний застосунок WebAssembly також доступний за адресою %1$s</string>
+    <string name="settings_cat_account">Обліковий запис</string>
+    <string name="settings_cat_account_sub">Вхід, ім’я гравця, резервна копія</string>
+    <string name="settings_cat_accessibility">Доступність</string>
+    <string name="settings_cat_accessibility_sub">Набори, зір, слух, дотик, час</string>
+    <string name="settings_cat_display">Екран</string>
+    <string name="settings_cat_display_sub">Тема, дошка, фішки, розмір тексту</string>
+    <string name="settings_cat_gameplay">Гра</string>
+    <string name="settings_cat_gameplay_sub">Викладання фішок, підтвердження, підказки</string>
+    <string name="settings_cat_multiplayer">Ходи та мультиплеєр</string>
+    <string name="settings_cat_multiplayer_sub">Підсумки ходів, нагадування, хостинг</string>
+    <string name="settings_cat_sound">Звук і вібрація</string>
+    <string name="settings_cat_sound_sub">Звуки фішок, вібрація</string>
+    <string name="settings_cat_language">Мова та словники</string>
+    <string name="settings_cat_language_sub">Мова застосунку, списки слів</string>
+    <string name="settings_cat_about">Про застосунок</string>
+    <string name="settings_cat_about_sub">Конфіденційність, ліцензії, сервер, пристрій</string>
+    <string name="settings_group_seeing">Зір</string>
+    <string name="settings_group_hearing">Слух</string>
+    <string name="settings_group_touch">Дотик і моторика</string>
+    <string name="settings_group_timing">Час і зосередженість</string>
 </resources>
 

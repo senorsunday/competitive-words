@@ -2469,5 +2469,25 @@
     <string name="wasm_host_download_failed">WebAssembly 下載失敗：%1$s</string>
     <string name="wasm_host_deleted">已移除下載咗嘅 WebAssembly 版本。</string>
     <string name="wasm_host_lobby_also_available">完整嘅 WebAssembly App 亦可以喺 %1$s 使用</string>
+    <string name="settings_cat_account">帳戶</string>
+    <string name="settings_cat_account_sub">登入、玩家名稱、備份</string>
+    <string name="settings_cat_accessibility">無障礙</string>
+    <string name="settings_cat_accessibility_sub">預設、視覺、聽覺、觸控、計時</string>
+    <string name="settings_cat_display">顯示</string>
+    <string name="settings_cat_display_sub">主題、棋盤、字塊、文字大小</string>
+    <string name="settings_cat_gameplay">遊戲玩法</string>
+    <string name="settings_cat_gameplay_sub">放置字塊、確認、提示</string>
+    <string name="settings_cat_multiplayer">回合同多人遊戲</string>
+    <string name="settings_cat_multiplayer_sub">回合摘要、提醒、主持</string>
+    <string name="settings_cat_sound">聲音同震動</string>
+    <string name="settings_cat_sound_sub">字塊音效、震動</string>
+    <string name="settings_cat_language">語言同詞典</string>
+    <string name="settings_cat_language_sub">應用程式語言、詞表</string>
+    <string name="settings_cat_about">關於</string>
+    <string name="settings_cat_about_sub">私隱、授權、伺服器、裝置</string>
+    <string name="settings_group_seeing">視覺</string>
+    <string name="settings_group_hearing">聽覺</string>
+    <string name="settings_group_touch">觸控同動作</string>
+    <string name="settings_group_timing">計時同專注</string>
 </resources>
 

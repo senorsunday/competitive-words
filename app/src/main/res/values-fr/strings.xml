@@ -2473,5 +2473,25 @@
     <string name="wasm_host_download_failed">Échec du téléchargement WebAssembly : %1$s</string>
     <string name="wasm_host_deleted">Version WebAssembly téléchargée supprimée.</string>
     <string name="wasm_host_lobby_also_available">L\'app WebAssembly complète est aussi disponible sur %1$s</string>
+    <string name="settings_cat_account">Compte</string>
+    <string name="settings_cat_account_sub">Connexion, nom du joueur, sauvegarde</string>
+    <string name="settings_cat_accessibility">Accessibilité</string>
+    <string name="settings_cat_accessibility_sub">Préréglages, vue, ouïe, toucher, temps</string>
+    <string name="settings_cat_display">Affichage</string>
+    <string name="settings_cat_display_sub">Thème, plateau, tuiles, taille du texte</string>
+    <string name="settings_cat_gameplay">Jeu</string>
+    <string name="settings_cat_gameplay_sub">Placement des tuiles, confirmations, indices</string>
+    <string name="settings_cat_multiplayer">Tours et multijoueur</string>
+    <string name="settings_cat_multiplayer_sub">Résumés de tour, rappels, hébergement</string>
+    <string name="settings_cat_sound">Son et vibrations</string>
+    <string name="settings_cat_sound_sub">Sons des tuiles, vibrations</string>
+    <string name="settings_cat_language">Langue et dictionnaires</string>
+    <string name="settings_cat_language_sub">Langue de l’appli, listes de mots</string>
+    <string name="settings_cat_about">À propos</string>
+    <string name="settings_cat_about_sub">Confidentialité, licences, serveur, appareil</string>
+    <string name="settings_group_seeing">Vue</string>
+    <string name="settings_group_hearing">Ouïe</string>
+    <string name="settings_group_touch">Toucher et motricité</string>
+    <string name="settings_group_timing">Temps et concentration</string>
 </resources>
 

@@ -2471,5 +2471,25 @@
     <string name="wasm_host_download_failed">WebAssembly-Download fehlgeschlagen: %1$s</string>
     <string name="wasm_host_deleted">Heruntergeladene WebAssembly-Version entfernt.</string>
     <string name="wasm_host_lobby_also_available">Die vollständige WebAssembly-App ist auch unter %1$s verfügbar</string>
+    <string name="settings_cat_account">Konto</string>
+    <string name="settings_cat_account_sub">Anmeldung, Spielername, Sicherung</string>
+    <string name="settings_cat_accessibility">Barrierefreiheit</string>
+    <string name="settings_cat_accessibility_sub">Voreinstellungen, Sehen, Hören, Berührung, Zeit</string>
+    <string name="settings_cat_display">Anzeige</string>
+    <string name="settings_cat_display_sub">Design, Brett, Steine, Textgröße</string>
+    <string name="settings_cat_gameplay">Spielablauf</string>
+    <string name="settings_cat_gameplay_sub">Steine legen, Bestätigungen, Hinweise</string>
+    <string name="settings_cat_multiplayer">Züge und Mehrspieler</string>
+    <string name="settings_cat_multiplayer_sub">Zugübersichten, Erinnerungen, Hosting</string>
+    <string name="settings_cat_sound">Ton und Vibration</string>
+    <string name="settings_cat_sound_sub">Steingeräusche, Vibration</string>
+    <string name="settings_cat_language">Sprache und Wörterbücher</string>
+    <string name="settings_cat_language_sub">App-Sprache, Wortlisten</string>
+    <string name="settings_cat_about">Info</string>
+    <string name="settings_cat_about_sub">Datenschutz, Lizenzen, Server, Gerät</string>
+    <string name="settings_group_seeing">Sehen</string>
+    <string name="settings_group_hearing">Hören</string>
+    <string name="settings_group_touch">Berührung und Motorik</string>
+    <string name="settings_group_timing">Zeit und Fokus</string>
 </resources>
 

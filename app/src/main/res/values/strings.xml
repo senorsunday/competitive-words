@@ -2481,6 +2481,26 @@
     <string name="gb_chase_ring_banner">Center void expanded (%1$d×%1$d)! %2$d tile(s) were lost.</string>
     <string name="gb_chase_collapsed_banner">Center void swallowed the board! %1$d tile(s) were lost.</string>
     <string name="gb_chase_chip">Chase</string>
+    <string name="settings_cat_account">Account</string>
+    <string name="settings_cat_account_sub">Sign-in, player name, backup</string>
+    <string name="settings_cat_accessibility">Accessibility</string>
+    <string name="settings_cat_accessibility_sub">Presets, seeing, hearing, touch, timing</string>
+    <string name="settings_cat_display">Display</string>
+    <string name="settings_cat_display_sub">Theme, board, tiles, text size</string>
+    <string name="settings_cat_gameplay">Gameplay</string>
+    <string name="settings_cat_gameplay_sub">Placing tiles, confirmations, hints</string>
+    <string name="settings_cat_multiplayer">Turns and multiplayer</string>
+    <string name="settings_cat_multiplayer_sub">Turn summaries, reminders, hosting</string>
+    <string name="settings_cat_sound">Sound and haptics</string>
+    <string name="settings_cat_sound_sub">Tile sounds, vibration</string>
+    <string name="settings_cat_language">Language and dictionaries</string>
+    <string name="settings_cat_language_sub">App language, word lists</string>
+    <string name="settings_cat_about">About</string>
+    <string name="settings_cat_about_sub">Privacy, licenses, server, device</string>
+    <string name="settings_group_seeing">Seeing</string>
+    <string name="settings_group_hearing">Hearing</string>
+    <string name="settings_group_touch">Touch and motor</string>
+    <string name="settings_group_timing">Timing and focus</string>
 </resources>
 
 

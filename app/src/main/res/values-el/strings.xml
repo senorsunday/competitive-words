@@ -2471,5 +2471,25 @@
     <string name="wasm_host_download_failed">Η λήψη WebAssembly απέτυχε: %1$s</string>
     <string name="wasm_host_deleted">Η ληφθείσα έκδοση WebAssembly αφαιρέθηκε.</string>
     <string name="wasm_host_lobby_also_available">Η πλήρης εφαρμογή WebAssembly είναι επίσης διαθέσιμη στο %1$s</string>
+    <string name="settings_cat_account">Λογαριασμός</string>
+    <string name="settings_cat_account_sub">Σύνδεση, όνομα παίκτη, αντίγραφο ασφαλείας</string>
+    <string name="settings_cat_accessibility">Προσβασιμότητα</string>
+    <string name="settings_cat_accessibility_sub">Προεπιλογές, όραση, ακοή, αφή, χρόνος</string>
+    <string name="settings_cat_display">Οθόνη</string>
+    <string name="settings_cat_display_sub">Θέμα, ταμπλό, πλακίδια, μέγεθος κειμένου</string>
+    <string name="settings_cat_gameplay">Παιχνίδι</string>
+    <string name="settings_cat_gameplay_sub">Τοποθέτηση πλακιδίων, επιβεβαιώσεις, υποδείξεις</string>
+    <string name="settings_cat_multiplayer">Γύροι και πολλοί παίκτες</string>
+    <string name="settings_cat_multiplayer_sub">Σύνοψη γύρου, υπενθυμίσεις, φιλοξενία</string>
+    <string name="settings_cat_sound">Ήχος και δόνηση</string>
+    <string name="settings_cat_sound_sub">Ήχοι πλακιδίων, δόνηση</string>
+    <string name="settings_cat_language">Γλώσσα και λεξικά</string>
+    <string name="settings_cat_language_sub">Γλώσσα εφαρμογής, λίστες λέξεων</string>
+    <string name="settings_cat_about">Σχετικά</string>
+    <string name="settings_cat_about_sub">Απόρρητο, άδειες, διακομιστής, συσκευή</string>
+    <string name="settings_group_seeing">Όραση</string>
+    <string name="settings_group_hearing">Ακοή</string>
+    <string name="settings_group_touch">Αφή και κίνηση</string>
+    <string name="settings_group_timing">Χρόνος και εστίαση</string>
 </resources>
 

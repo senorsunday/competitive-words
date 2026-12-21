@@ -2471,5 +2471,25 @@
     <string name="wasm_host_download_failed">Downloaden van WebAssembly mislukt: %1$s</string>
     <string name="wasm_host_deleted">Gedownloade WebAssembly-versie verwijderd.</string>
     <string name="wasm_host_lobby_also_available">De volledige WebAssembly-app is ook beschikbaar op %1$s</string>
+    <string name="settings_cat_account">Account</string>
+    <string name="settings_cat_account_sub">Inloggen, spelersnaam, back-up</string>
+    <string name="settings_cat_accessibility">Toegankelijkheid</string>
+    <string name="settings_cat_accessibility_sub">Presets, zien, horen, aanraken, tijd</string>
+    <string name="settings_cat_display">Weergave</string>
+    <string name="settings_cat_display_sub">Thema, bord, stenen, tekstgrootte</string>
+    <string name="settings_cat_gameplay">Spel</string>
+    <string name="settings_cat_gameplay_sub">Stenen leggen, bevestigingen, hints</string>
+    <string name="settings_cat_multiplayer">Beurten en multiplayer</string>
+    <string name="settings_cat_multiplayer_sub">Beurtoverzichten, herinneringen, hosten</string>
+    <string name="settings_cat_sound">Geluid en trillen</string>
+    <string name="settings_cat_sound_sub">Steengeluiden, trillen</string>
+    <string name="settings_cat_language">Taal en woordenboeken</string>
+    <string name="settings_cat_language_sub">App-taal, woordenlijsten</string>
+    <string name="settings_cat_about">Over</string>
+    <string name="settings_cat_about_sub">Privacy, licenties, server, apparaat</string>
+    <string name="settings_group_seeing">Zien</string>
+    <string name="settings_group_hearing">Horen</string>
+    <string name="settings_group_touch">Aanraken en motoriek</string>
+    <string name="settings_group_timing">Tijd en focus</string>
 </resources>
 
