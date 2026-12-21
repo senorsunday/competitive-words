@@ -103,7 +103,7 @@ class CoreAppScreensRobolectricTest {
 
         // Play tab has one primary action: New game opens a sheet that holds skill, mode and rules
         composeRule.onNodeWithTag("home_quick_play_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("home_new_game_button").assertExists().performClick()
+        composeRule.onNodeWithTag("home_new_game_button").assertExists().performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("home_quick_play_button").assertExists().performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -112,7 +112,7 @@ class CoreAppScreensRobolectricTest {
         composeRule.onNodeWithTag("home_new_game_sheet").assertDoesNotExist()
 
         // In-Development Modes start collapsed behind Labs inside the New game sheet
-        composeRule.onNodeWithTag("home_new_game_button").performClick()
+        composeRule.onNodeWithTag("home_new_game_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("home_in_dev_modes_toggle").assertExists()
         composeRule.onNodeWithTag("home_special_card_theme_mode").assertDoesNotExist()
