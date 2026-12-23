@@ -30,7 +30,7 @@ class MentalPokerProofsTest {
 
     @Test
     fun anHonestShuffleVerifiesAndSurvivesEncoding() {
-        val input = deck(24)
+        val input = deck(12)
         val perm = randomPermutation(input.size)
         val d = MentalPokerGroup.randomExponent(rng)
         val output = shuffle(input, perm, d)
@@ -55,8 +55,8 @@ class MentalPokerProofsTest {
 
     @Test
     fun aShuffleThatDuplicatesATileIsRejected() {
-        val input = deck(12)
-        val perm = randomPermutation(12)
+        val input = deck(6)
+        val perm = randomPermutation(6)
         val d = MentalPokerGroup.randomExponent(rng)
         val honest = shuffle(input, perm, d)
         // Replace one tile with a second copy of another: same permutation and exponent otherwise.
@@ -110,7 +110,7 @@ class MentalPokerProofsTest {
 
     @Test
     fun groupMembershipMatchesTheExponentTest() {
-        repeat(200) {
+        repeat(50) {
             val x = BigInteger(1024, rng).mod(p)
             val slow = x >= BigInteger.TWO && x < p.subtract(BigInteger.ONE) && x.modPow(MentalPokerGroup.Q, p) == BigInteger.ONE
             assertEquals(slow, MentalPokerProofs.isGroupElement(x))

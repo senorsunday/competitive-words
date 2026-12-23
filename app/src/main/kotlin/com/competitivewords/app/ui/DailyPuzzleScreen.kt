@@ -26,6 +26,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import android.widget.Toast
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -167,7 +171,10 @@ fun DailyPuzzleScreen(
                     color = if (attempt.starsEarned >= 3) MaterialTheme.colorScheme.tertiaryContainer
                     else MaterialTheme.colorScheme.primaryContainer,
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().testTag("daily_puzzle_result_card")
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                        .testTag("daily_puzzle_result_card")
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -182,14 +189,21 @@ fun DailyPuzzleScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                repeat(3) { idx ->
-                                    Icon(
-                                        imageVector = Icons.Default.Star,
-                                        contentDescription = null,
-                                        tint = if (idx < attempt.starsEarned) Color(0xFFFFB300)
-                                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f),
-                                        modifier = Modifier.size(22.dp)
-                                    )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.semantics(mergeDescendants = true) {
+                                        contentDescription = "${attempt.starsEarned} of 3 stars"
+                                    }
+                                ) {
+                                    repeat(3) { idx ->
+                                        Icon(
+                                            imageVector = Icons.Default.Star,
+                                            contentDescription = null,
+                                            tint = if (idx < attempt.starsEarned) Color(0xFFFFB300)
+                                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f),
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
                                 }
                                 Spacer(Modifier.width(6.dp))
                                 Text(
@@ -222,7 +236,7 @@ fun DailyPuzzleScreen(
                         ) {
                             OutlinedButton(
                                 onClick = { viewModel.toggleDailyPuzzleOptimalOverlay() },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp).testTag("daily_puzzle_optimal_toggle")
+                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("daily_puzzle_optimal_toggle")
                             ) {
                                 Icon(
                                     imageVector = if (showOptimal) Icons.Default.Close else AppIcons.Lightbulb,
@@ -242,7 +256,7 @@ fun DailyPuzzleScreen(
                                     viewModel.resetDailyPuzzleAttempt()
                                     selectedCursor = null
                                 },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp).testTag("daily_puzzle_retry_btn")
+                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("daily_puzzle_retry_btn")
                             ) {
                                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
@@ -259,7 +273,7 @@ fun DailyPuzzleScreen(
                                     tileTheme = tileTheme
                                 )
                             },
-                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).testTag("daily_puzzle_share_png_btn")
+                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("daily_puzzle_share_png_btn")
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))

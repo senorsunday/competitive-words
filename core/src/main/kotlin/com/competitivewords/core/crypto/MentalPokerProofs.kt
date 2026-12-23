@@ -197,10 +197,12 @@ object MentalPokerProofs {
             val t3 = g.modPow(proof.k3, P).multiply(multiExp(List(n) { h(it) }, proof.kPrime))
                 .multiply(u3.modPow(v, P).modInverse(P)).mod(P)
             val t4 = multiExp(output, proof.kPrime).multiply(a.modPow(proof.k4, P).modInverse(P)).mod(P)
+            val cHatPowV = List(n) { i -> proof.cHat[i].modPow(v, P) }
+            val cHatPowVInv = batchModInverse(cHatPowV, P)
             val tHat = List(n) { i ->
                 val base = if (i == 0) h0 else proof.cHat[i - 1]
                 g.modPow(proof.kHat[i], P).multiply(base.modPow(proof.kPrime[i], P))
-                    .multiply(proof.cHat[i].modPow(v, P).modInverse(P)).mod(P)
+                    .multiply(cHatPowVInv[i]).mod(P)
             }
             v == finalChallenge(context, input, output, proof.c, proof.cHat, listOf(t1, t2, t3, t4), tHat)
         }.getOrDefault(false)
@@ -253,8 +255,10 @@ object MentalPokerProofs {
             for (x in input + output) if (!isGroupElement(x)) return false
             if (proof.v.signum() < 0 || proof.v.bitLength() > CHALLENGE_BITS) return false
             if (proof.k.any { it.signum() < 0 || it >= Q }) return false
+            val outPowV = List(n) { output[it].modPow(proof.v, P) }
+            val outPowVInv = batchModInverse(outPowV, P)
             val t = List(n) {
-                input[it].modPow(proof.k[it], P).multiply(output[it].modPow(proof.v, P).modInverse(P)).mod(P)
+                input[it].modPow(proof.k[it], P).multiply(outPowVInv[it]).mod(P)
             }
             proof.v == slotChallenge(context, input, output, t)
         }.getOrDefault(false)
@@ -275,27 +279,46 @@ object MentalPokerProofs {
         var a = aIn.mod(nIn)
         var n = nIn
         var result = 1
-        val three = BigInteger.valueOf(3)
-        val four = BigInteger.valueOf(4)
-        val five = BigInteger.valueOf(5)
-        val eight = BigInteger.valueOf(8)
         while (a.signum() != 0) {
             val tz = a.lowestSetBit
             if (tz > 0) {
                 a = a.shiftRight(tz)
-                val nMod8 = n.mod(eight)
-                if (tz % 2 == 1 && (nMod8 == three || nMod8 == five)) result = -result
+                val nMod8 = n.toInt() and 7
+                if ((tz and 1) == 1 && (nMod8 == 3 || nMod8 == 5)) result = -result
             }
             val t = a
             a = n
             n = t
-            if (a.mod(four) == three && n.mod(four) == three) result = -result
+            if ((a.toInt() and 3) == 3 && (n.toInt() and 3) == 3) result = -result
             a = a.mod(n)
         }
         return if (n == BigInteger.ONE) result else 0
     }
 
     // ---- Helpers ----
+
+    /**
+     * Montgomery's batch inversion: computes `values[i].modInverse(mod)` for every element using a
+     * single modular inversion and 3(n - 1) modular multiplications.
+     */
+    private fun batchModInverse(values: List<BigInteger>, mod: BigInteger): List<BigInteger> {
+        val n = values.size
+        if (n == 0) return emptyList()
+        if (n == 1) return listOf(values[0].modInverse(mod))
+        val prefix = arrayOfNulls<BigInteger>(n)
+        prefix[0] = values[0]
+        for (i in 1 until n) {
+            prefix[i] = prefix[i - 1]!!.multiply(values[i]).mod(mod)
+        }
+        var invAcc = prefix[n - 1]!!.modInverse(mod)
+        val out = arrayOfNulls<BigInteger>(n)
+        for (i in n - 1 downTo 1) {
+            out[i] = invAcc.multiply(prefix[i - 1]!!).mod(mod)
+            invAcc = invAcc.multiply(values[i]).mod(mod)
+        }
+        out[0] = invAcc
+        return out.map { it!! }
+    }
 
     private fun randomModQ(rng: SecureRandom): BigInteger {
         while (true) {

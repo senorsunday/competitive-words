@@ -1,6 +1,12 @@
 package com.competitivewords.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -60,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.competitivewords.app.R
+import com.competitivewords.app.ui.theme.LocalAccessibilitySettings
 import com.competitivewords.core.ai.AiDifficulty
 import com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind
 
@@ -118,7 +125,12 @@ internal fun ExpandableSection(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        AnimatedVisibility(visible = expanded) {
+        val reduceMotion = LocalAccessibilitySettings.current.reduceMotion
+        AnimatedVisibility(
+            visible = expanded,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut() + shrinkVertically()
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -322,7 +334,12 @@ internal fun NewGameSheet(
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
-                AnimatedVisibility(visible = labsExpanded) {
+                val labsReduceMotion = LocalAccessibilitySettings.current.reduceMotion
+                AnimatedVisibility(
+                    visible = labsExpanded,
+                    enter = if (labsReduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                    exit = if (labsReduceMotion) ExitTransition.None else fadeOut() + shrinkVertically()
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             tr(R.string.in_development_modes_sub),

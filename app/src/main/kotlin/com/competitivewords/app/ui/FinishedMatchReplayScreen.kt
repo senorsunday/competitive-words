@@ -357,7 +357,7 @@ fun FinishedMatchBoardScreen(
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier
-                                .defaultMinSize(minHeight = 36.dp)
+                                .defaultMinSize(minHeight = 48.dp)
                                 .testTag("replay_branch_from_here_btn")
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -709,7 +709,7 @@ fun FinishedMatchBoardScreen(
                                 if (analytics.momentumPoints.size > 1) {
                                     TextButton(
                                         onClick = { showMomentumSheet = !showMomentumSheet },
-                                        modifier = Modifier.defaultMinSize(minHeight = 40.dp).testTag("replay_momentum_toggle_btn")
+                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("replay_momentum_toggle_btn")
                                     ) {
                                         Text(tr(R.string.replay_momentum_title), maxLines = 1)
                                     }
@@ -717,7 +717,7 @@ fun FinishedMatchBoardScreen(
                                 if (entry.missedPlays.isNotEmpty()) {
                                     TextButton(
                                         onClick = { showMissedPlaysSheet = !showMissedPlaysSheet },
-                                        modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                     ) {
                                         Icon(AppIcons.Lightbulb, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))

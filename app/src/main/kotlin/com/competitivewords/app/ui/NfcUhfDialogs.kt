@@ -648,7 +648,7 @@ fun UhfMatchTransceiverBar(
                     },
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 36.dp)
+                        .defaultMinSize(minHeight = 48.dp)
                         .testTag("match_uhf_band_toggle_btn")
                 ) {
                     Text(
@@ -679,7 +679,7 @@ fun UhfMatchTransceiverBar(
                     enabled = !status.isTransmitting,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 36.dp)
+                        .defaultMinSize(minHeight = 48.dp)
                         .testTag("match_uhf_tx_btn")
                 ) {
                     Text(tr(R.string.uhf_tx_short_btn), style = MaterialTheme.typography.labelMedium)
@@ -697,7 +697,7 @@ fun UhfMatchTransceiverBar(
                     },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 36.dp)
+                        .defaultMinSize(minHeight = 48.dp)
                         .testTag("match_uhf_rx_btn")
                 ) {
                     Text(
@@ -708,9 +708,7 @@ fun UhfMatchTransceiverBar(
 
                 IconButton(
                     onClick = onOpenNfcHandoff,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .testTag("match_uhf_nfc_btn")
+                    modifier = Modifier.testTag("match_uhf_nfc_btn")
                 ) {
                     Icon(
                         AppIcons.Nfc,
@@ -722,9 +720,7 @@ fun UhfMatchTransceiverBar(
                 if (onOpenQrTurn != null) {
                     IconButton(
                         onClick = onOpenQrTurn,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .testTag("match_uhf_qr_btn")
+                        modifier = Modifier.testTag("match_uhf_qr_btn")
                     ) {
                         Icon(
                             AppIcons.QrCode,

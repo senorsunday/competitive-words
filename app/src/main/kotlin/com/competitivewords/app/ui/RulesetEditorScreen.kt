@@ -2,6 +2,12 @@ package com.competitivewords.app.ui
 
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -21,14 +27,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.competitivewords.app.R
+import com.competitivewords.app.ui.theme.LocalAccessibilitySettings
 import com.competitivewords.core.board.BonusLayoutGenerator
 import com.competitivewords.core.model.*
 import com.competitivewords.core.tiles.LanguageRegistry
@@ -239,13 +248,19 @@ fun RulesetEditorScreen(
         onToggle: () -> Unit,
         content: @Composable ColumnScope.() -> Unit
     ) {
+        val expandedState = tr(R.string.a11y_state_expanded)
+        val collapsedState = tr(R.string.a11y_state_collapsed)
+        val reduceMotion = LocalAccessibilitySettings.current.reduceMotion
         OutlinedCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 56.dp)
-                        .clickable(onClick = onToggle)
+                        .semantics {
+                            stateDescription = if (expanded) expandedState else collapsedState
+                        }
+                        .clickable(role = Role.Button, onClick = onToggle)
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -271,7 +286,11 @@ fun RulesetEditorScreen(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                AnimatedVisibility(visible = expanded) {
+                AnimatedVisibility(
+                    visible = expanded,
+                    enter = if (reduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                    exit = if (reduceMotion) ExitTransition.None else fadeOut() + shrinkVertically()
+                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -529,6 +548,7 @@ fun RulesetEditorScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        val disabledAlpha = if (LocalAccessibilitySettings.current.highContrast) 0.78f else 0.64f
                         Column(
                             modifier = Modifier
                                 .weight(1f)
@@ -540,13 +560,13 @@ fun RulesetEditorScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
                                 color = if (hasOppositeDirs) MaterialTheme.colorScheme.onSurface
-                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                                else MaterialTheme.colorScheme.onSurface.copy(alpha = disabledAlpha)
                             )
                             Text(
                                 text = tr(R.string.ruleset_double_bidirectional_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (hasOppositeDirs) MaterialTheme.colorScheme.onSurfaceVariant
-                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = disabledAlpha)
                             )
                         }
                         Switch(
@@ -563,6 +583,7 @@ fun RulesetEditorScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        val disabledAlphaPal = if (LocalAccessibilitySettings.current.highContrast) 0.78f else 0.64f
                         Column(
                             modifier = Modifier
                                 .weight(1f)
@@ -574,13 +595,13 @@ fun RulesetEditorScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
                                 color = if (hasOppositeDirs) MaterialTheme.colorScheme.onSurface
-                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                                else MaterialTheme.colorScheme.onSurface.copy(alpha = disabledAlphaPal)
                             )
                             Text(
                                 text = tr(R.string.ruleset_triple_palindrome_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (hasOppositeDirs) MaterialTheme.colorScheme.onSurfaceVariant
-                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = disabledAlphaPal)
                             )
                         }
                         Switch(

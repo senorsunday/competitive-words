@@ -2,6 +2,8 @@ package com.competitivewords.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -661,11 +663,12 @@ fun MatchScreen(
             }
 
             // Floating animated score / BINGO / Palindrome ×3 / Mirror Pair ×2 celebration popup
+            val reduceMotion = LocalAccessibilitySettings.current.reduceMotion
             val activePopup = scorePopup
             AnimatedVisibility(
                 visible = activePopup != null,
-                enter = fadeIn() + slideInVertically { it / 2 },
-                exit = fadeOut() + slideOutVertically { -it / 2 },
+                enter = if (reduceMotion) EnterTransition.None else fadeIn() + slideInVertically { it / 2 },
+                exit = if (reduceMotion) ExitTransition.None else fadeOut() + slideOutVertically { -it / 2 },
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 14.dp)
@@ -679,8 +682,8 @@ fun MatchScreen(
             val shiftToast = shiftExecutedBanner
             AnimatedVisibility(
                 visible = shiftToast != null && activePopup == null,
-                enter = fadeIn() + slideInVertically { -it / 2 },
-                exit = fadeOut() + slideOutVertically { -it / 2 },
+                enter = if (reduceMotion) EnterTransition.None else fadeIn() + slideInVertically { -it / 2 },
+                exit = if (reduceMotion) ExitTransition.None else fadeOut() + slideOutVertically { -it / 2 },
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 10.dp)
@@ -691,7 +694,9 @@ fun MatchScreen(
                         shape = RoundedCornerShape(999.dp),
                         border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.tertiary),
                         shadowElevation = 4.dp,
-                        modifier = Modifier.testTag("match_shifty_toast")
+                        modifier = Modifier
+                            .semantics { liveRegion = LiveRegionMode.Polite }
+                            .testTag("match_shifty_toast")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
@@ -933,8 +938,7 @@ fun MatchScreen(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             IconButton(
-                                onClick = { viewModel.dismissCloudReaction() },
-                                modifier = Modifier.size(32.dp)
+                                onClick = { viewModel.dismissCloudReaction() }
                             ) {
                                 Icon(
                                     Icons.Default.Close,
@@ -1603,11 +1607,11 @@ fun MatchScreen(
                                 } else {
                                     FilledTonalButton(
                                         onClick = { viewModel.voteOnSeatScopeChange(approve = true) },
-                                        modifier = Modifier.defaultMinSize(minHeight = 40.dp).testTag("seat_switch_approve_btn")
+                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("seat_switch_approve_btn")
                                     ) { Text(tr(R.string.seat_switch_approve_btn)) }
                                     OutlinedButton(
                                         onClick = { viewModel.voteOnSeatScopeChange(approve = false) },
-                                        modifier = Modifier.defaultMinSize(minHeight = 40.dp).testTag("seat_switch_veto_btn")
+                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("seat_switch_veto_btn")
                                     ) { Text(tr(R.string.seat_switch_veto_btn)) }
                                 }
                             }
@@ -1657,7 +1661,7 @@ fun MatchScreen(
                                         onClick = { showSmsSendTurnDialog = true },
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                         modifier = Modifier
-                                            .defaultMinSize(minHeight = 36.dp)
+                                            .defaultMinSize(minHeight = 48.dp)
                                             .testTag("match_sms_send_turn_btn")
                                     ) {
                                         Text(
@@ -1670,7 +1674,7 @@ fun MatchScreen(
                                         onClick = { showSmsSendTurnDialog = true },
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                         modifier = Modifier
-                                            .defaultMinSize(minHeight = 36.dp)
+                                            .defaultMinSize(minHeight = 48.dp)
                                             .testTag("match_sms_send_turn_btn")
                                     ) {
                                         Text(
@@ -1683,7 +1687,7 @@ fun MatchScreen(
                                     onClick = { showSmsImportTurnDialog = true },
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                     modifier = Modifier
-                                        .defaultMinSize(minHeight = 36.dp)
+                                        .defaultMinSize(minHeight = 48.dp)
                                         .testTag("match_sms_import_turn_btn")
                                 ) {
                                     Text(
@@ -1836,7 +1840,7 @@ fun MatchScreen(
                                         viewModel.challengeLastPlay()
                                     },
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                    modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                 ) {
                                     Text(tr(R.string.match_challenge_btn))
                                 }
@@ -1848,7 +1852,7 @@ fun MatchScreen(
                                             viewModel.passTurn()
                                         },
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                        modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                     ) {
                                         Text(tr(R.string.match_challenge_accept))
                                     }
@@ -1885,7 +1889,7 @@ fun MatchScreen(
                                     onClick = { showChangeSyncMethodDialog = true },
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                     modifier = Modifier
-                                        .defaultMinSize(minHeight = 40.dp)
+                                        .defaultMinSize(minHeight = 48.dp)
                                         .testTag("match_disconnected_switch_sync_btn")
                                 ) {
                                     Text(tr(R.string.sync_method_menu_item), style = MaterialTheme.typography.labelMedium)
@@ -1916,6 +1920,7 @@ fun MatchScreen(
                             color = bannerContainer,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .semantics { liveRegion = LiveRegionMode.Polite }
                                 .testTag("match_shifty_telegraph_bar")
                         ) {
                             Row(
@@ -1977,7 +1982,7 @@ fun MatchScreen(
                                     },
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                     modifier = Modifier
-                                        .defaultMinSize(minHeight = 36.dp)
+                                        .defaultMinSize(minHeight = 48.dp)
                                         .testTag("match_shifty_preview_btn")
                                 ) {
                                     Icon(
@@ -2221,7 +2226,7 @@ fun MatchScreen(
                                                 }
                                             },
                                             label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
+                                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                                         )
                                     }
                                 }
@@ -2676,7 +2681,7 @@ private fun CloudQuickReactionsBar(
                     )
                 },
                 modifier = Modifier
-                    .defaultMinSize(minHeight = 36.dp)
+                    .defaultMinSize(minHeight = 48.dp)
                     .testTag("reaction_chip_${reaction.name.lowercase()}")
             )
         }

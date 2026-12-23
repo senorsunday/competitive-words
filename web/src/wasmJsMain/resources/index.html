@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <a id="skip-to-main" class="skip-link" href="#home-main-content">Skip to main content</a>
+  <div id="a11y-announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
   <!-- ======================================================================= -->
   <!-- SCREEN 1: HOME SCREEN (TopAppBar + 3-Tab NavRail/Bar: Play, Daily, You) -->
   <!-- ======================================================================= -->
@@ -34,7 +36,7 @@
 
     <div class="home-body-shell">
       <!-- Wide-screen NavigationRail: Play, Daily, You (same three tabs as Android) -->
-      <nav id="home-nav-rail" class="m3-nav-rail" aria-label="Home navigation">
+      <nav id="home-nav-rail" class="m3-nav-rail" aria-label="Primary navigation sidebar">
         <button type="button" class="m3-nav-item active" data-home-tab="play" aria-current="page">
           <span class="m3-nav-pill" aria-hidden="true">▶</span>
           <span class="m3-nav-label">Play</span>
@@ -49,7 +51,7 @@
         </button>
       </nav>
 
-      <main class="home-main">
+      <main id="home-main-content" class="home-main" tabindex="-1">
         <!-- TAB: PLAY — one New game button, Multiplayer & Bots, then games in progress -->
         <section id="home-tab-play" class="home-tab-panel home-centered-panel" aria-label="Play">
           <article class="m3-card m3-card-elevated hero-quickplay-card">
@@ -282,7 +284,7 @@
     </div>
 
     <!-- Compact-screen Bottom NavigationBar (same three tabs as Android) -->
-    <nav id="home-bottom-nav" class="m3-bottom-nav" aria-label="Home navigation">
+    <nav id="home-bottom-nav" class="m3-bottom-nav" aria-label="Primary navigation bar">
       <button type="button" class="m3-nav-item active" data-home-tab="play" aria-current="page">
         <span class="m3-nav-pill" aria-hidden="true">▶</span>
         <span class="m3-nav-label">Play</span>
@@ -441,7 +443,7 @@
     </header>
 
     <!-- Adaptive Match Layout: Android HingeAwareTwoPaneRow (wide >= 960px) / Portrait Column (compact < 960px) -->
-    <main class="match-layout">
+    <main id="match-main-content" class="match-layout" tabindex="-1">
       <!-- Left Pane (wide) / Middle Board Area (compact) -->
       <section class="match-board-pane" aria-label="Game board">
         <div class="match-banners">
@@ -452,10 +454,10 @@
           <div id="draft-market-banner" class="banner banner-draft hidden" role="region" aria-label="Open Draft Market"></div>
 
           <!-- Reaction Toast -->
-          <div id="reaction-toast" class="reaction-toast hidden" role="status"></div>
+          <div id="reaction-toast" class="reaction-toast hidden" role="status" aria-live="polite" aria-atomic="true"></div>
 
-          <div id="shifty-banner" class="banner banner-shifty hidden" role="status"></div>
-          <div id="gameover-banner" class="banner banner-gameover hidden" role="status"></div>
+          <div id="shifty-banner" class="banner banner-shifty hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+          <div id="gameover-banner" class="banner banner-gameover hidden" role="status" aria-live="polite" aria-atomic="true"></div>
         </div>
 
         <!-- Board / Gridlock / Rack Practice Stage -->
@@ -540,7 +542,7 @@
             </div>
             <div id="mp-chat-list" class="mp-chat-list"></div>
             <form id="mp-chat-form" class="mp-chat-form">
-              <input id="mp-chat-input" type="text" maxlength="200" placeholder="Send room message…" autocomplete="off">
+              <input id="mp-chat-input" type="text" maxlength="200" placeholder="Send room message…" aria-label="Room chat message" autocomplete="off">
               <button type="submit" class="btn btn-primary btn-sm">Send</button>
             </form>
           </section>
@@ -686,6 +688,14 @@
             Cooperative Growing Board is local human teammates only (2–4 players).
           </div>
 
+          <label id="cfg-growing-ai-count-field" class="field hidden">
+            <span>AI Bot Seats</span>
+            <select id="cfg-growing-ai-count">
+              <option value="0">0 AI Bots (All Human)</option>
+              <option value="1" selected>1 AI Bot</option>
+            </select>
+          </label>
+
           <label id="cfg-growing-show-racks-field" class="field field-checkbox field-full hidden">
             <input id="cfg-growing-show-all-racks" type="checkbox">
             <span>Show All Racks (view teammate racks in Cooperative mode)</span>
@@ -704,6 +714,21 @@
             </select>
           </label>
 
+          <div id="cfg-growing-milestones-section" class="field field-full re-subcard hidden">
+            <div class="re-subcard-title">Board Expansion Milestones</div>
+            <div id="cfg-growing-milestones-strip" class="muted-label">5×5 → 7×7 → 9×9 → 11×11 → 15×15 → 21×21 → 31×31 → 51×51</div>
+          </div>
+
+          <div id="cfg-item-vault-section" class="field field-full re-subcard hidden">
+            <button id="btn-cfg-item-vault-toggle" type="button" class="in-dev-toggle-header in-dev-toggle-compact" aria-expanded="false" aria-controls="cfg-item-vault-list">
+              <span class="in-dev-toggle-title-group">
+                <span>Item Vault (29 Tactical Items)</span>
+              </span>
+              <span class="in-dev-toggle-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div id="cfg-item-vault-list" class="item-vault-list hidden"></div>
+          </div>
+
           <label id="cfg-theme-cat-field" class="field hidden">
             <span>Theme Category</span>
             <select id="cfg-theme-category"></select>
@@ -718,10 +743,17 @@
             </select>
           </label>
 
-          <label id="cfg-theme-custom-field" class="field field-full hidden">
-            <span>Optional Custom Theme Word List (15+ comma or newline separated words)</span>
-            <textarea id="cfg-custom-theme-words" rows="3" placeholder="Leave blank to use selected category, or paste your own custom word list…"></textarea>
-          </label>
+          <div id="cfg-theme-custom-field" class="field field-full hidden">
+            <label class="field">
+              <span>Custom Theme Name (Optional)</span>
+              <input id="cfg-custom-theme-name" type="text" maxlength="40" placeholder="e.g. Space Club">
+            </label>
+            <label class="field">
+              <span>Optional Custom Theme Word List (15+ comma or newline separated words)</span>
+              <textarea id="cfg-custom-theme-words" rows="3" placeholder="Leave blank to use selected category, or paste your own custom word list…"></textarea>
+            </label>
+            <div id="cfg-custom-theme-count" class="muted-label" role="status" aria-live="polite">0 / 15 words</div>
+          </div>
 
           <label id="cfg-gridlock-size-field" class="field hidden">
             <span>Gridlock Size</span>
@@ -733,7 +765,7 @@
             <select id="cfg-practice-sub"></select>
           </label>
 
-          <div class="field field-full">
+          <div id="cfg-custom-dict-field" class="field field-full">
             <label for="cfg-custom-dict">Optional Custom Word List (.txt / .lex / .gz)</label>
             <input id="cfg-custom-dict" type="file" accept=".txt,.lex,.gz">
           </div>
@@ -761,13 +793,28 @@
           </div>
           <div class="display-toggle-row">
             <div class="segmented-group" role="group" aria-label="Color mode">
-              <button id="display-theme-light" type="button" class="btn btn-chip">Light</button>
-              <button id="display-theme-dark" type="button" class="btn btn-chip">Dark</button>
+              <button id="display-theme-system" type="button" class="btn btn-chip" aria-pressed="false">System</button>
+              <button id="display-theme-light" type="button" class="btn btn-chip" aria-pressed="false">Light</button>
+              <button id="display-theme-dark" type="button" class="btn btn-chip" aria-pressed="true">Dark</button>
             </div>
             <label class="field field-checkbox">
               <input id="display-high-contrast" type="checkbox">
               <span>High Contrast (WCAG AAA)</span>
             </label>
+          </div>
+        </div>
+
+        <div class="display-section">
+          <div class="display-section-head">
+            <h3>Accessibility Presets</h3>
+            <span class="muted-label">1-tap profiles</span>
+          </div>
+          <div id="display-presets-row" class="re-chip-row" role="group" aria-label="Accessibility presets">
+            <button type="button" class="btn btn-chip" data-display-preset="LOW_VISION" aria-pressed="false">Low Vision</button>
+            <button type="button" class="btn btn-chip" data-display-preset="SCREEN_READER" aria-pressed="false">Screen Reader</button>
+            <button type="button" class="btn btn-chip" data-display-preset="MOTOR_ONE_HANDED" aria-pressed="false">Motor / One-Handed</button>
+            <button type="button" class="btn btn-chip" data-display-preset="DEAF_HOH" aria-pressed="false">Deaf / HoH</button>
+            <button type="button" class="btn btn-chip" data-display-preset="FOCUS_CALM" aria-pressed="false">Focus / Calm</button>
           </div>
         </div>
 
@@ -804,14 +851,18 @@
             <h3>Text &amp; Tile Size</h3>
           </div>
           <div id="display-text-scale" class="segmented-group" role="group" aria-label="Text and tile size">
-            <button type="button" class="btn btn-chip active" data-display-scale="1">100%</button>
-            <button type="button" class="btn btn-chip" data-display-scale="1.25">125%</button>
-            <button type="button" class="btn btn-chip" data-display-scale="1.5">150%</button>
-            <button type="button" class="btn btn-chip" data-display-scale="1.8">180%</button>
+            <button type="button" class="btn btn-chip active" data-display-scale="1" aria-pressed="true">100%</button>
+            <button type="button" class="btn btn-chip" data-display-scale="1.25" aria-pressed="false">125%</button>
+            <button type="button" class="btn btn-chip" data-display-scale="1.5" aria-pressed="false">150%</button>
+            <button type="button" class="btn btn-chip" data-display-scale="1.8" aria-pressed="false">180%</button>
           </div>
         </div>
 
         <div class="display-section display-checkboxes">
+          <label class="field field-checkbox">
+            <input id="display-easy-read" type="checkbox">
+            <span>Easy-Read Mode (Large text, High contrast, Reduce motion)</span>
+          </label>
           <label class="field field-checkbox">
             <input id="display-show-coords" type="checkbox">
             <span>Show Board Coordinates (A–O, 1–15)</span>
@@ -842,7 +893,7 @@
         <button class="btn btn-icon modal-close" data-close="modal-multiplayer" type="button" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
-        <div id="mp-error-box" class="banner banner-error hidden"></div>
+        <div id="mp-error-box" class="banner banner-error hidden" role="alert" aria-live="assertive"></div>
 
         <!-- Disconnected Setup View -->
         <div id="mp-setup-view" class="mp-setup-view">
@@ -1022,14 +1073,14 @@
       </div>
       <div class="modal-body">
         <div class="mode-tabs" role="tablist" aria-label="Bag and history views">
-          <button id="bag-tab-tiles" type="button" class="mode-tab active" role="tab">Unseen Tiles</button>
-          <button id="bag-tab-history" type="button" class="mode-tab" role="tab">Turn Log</button>
+          <button id="bag-tab-tiles" type="button" class="mode-tab active" role="tab" aria-selected="true" aria-controls="bag-pane-tiles">Unseen Tiles</button>
+          <button id="bag-tab-history" type="button" class="mode-tab" role="tab" aria-selected="false" aria-controls="bag-pane-history">Turn Log</button>
         </div>
-        <div id="bag-pane-tiles">
+        <div id="bag-pane-tiles" role="tabpanel" aria-labelledby="bag-tab-tiles">
           <div id="bag-summary" class="bag-summary"></div>
           <div id="bag-grid" class="bag-grid"></div>
         </div>
-        <div id="bag-pane-history" class="hidden">
+        <div id="bag-pane-history" class="hidden" role="tabpanel" aria-labelledby="bag-tab-history">
           <ol id="modal-history-list" class="history-list"></ol>
         </div>
       </div>
@@ -1089,10 +1140,10 @@
       </div>
       <form id="lookup-form" class="modal-body">
         <div class="lookup-row">
-          <input id="lookup-input" type="text" placeholder="Enter a word…" autocomplete="off" spellcheck="false">
+          <input id="lookup-input" type="text" placeholder="Enter a word…" aria-label="Word to look up" autocomplete="off" spellcheck="false">
           <button type="submit" class="btn btn-primary">Check</button>
         </div>
-        <div id="lookup-result" class="lookup-result muted">Check if a word is valid in the active match dictionary.</div>
+        <div id="lookup-result" class="lookup-result muted" role="status" aria-live="polite">Check if a word is valid in the active match dictionary.</div>
       </form>
     </div>
   </div>
@@ -1202,11 +1253,11 @@
                   <label class="checkbox-row"><input id="re-shifty-enabled" type="checkbox"><span>Shifty Board (Periodic Row/Column or Ring Shifts)</span></label>
                   <div id="re-shifty-options" class="re-shifty-options hidden">
                     <div class="re-chip-row" id="re-shifty-intervals" role="group" aria-label="Shifty interval">
-                      <button type="button" class="re-chip" data-shifty-interval="2">Every 2 turns</button>
-                      <button type="button" class="re-chip active" data-shifty-interval="3">Every 3 turns</button>
-                      <button type="button" class="re-chip" data-shifty-interval="4">Every 4 turns</button>
-                      <button type="button" class="re-chip" data-shifty-interval="5">Every 5 turns</button>
-                      <button type="button" class="re-chip" data-shifty-interval="6">Every 6 turns</button>
+                      <button type="button" class="re-chip" data-shifty-interval="2" aria-pressed="false">Every 2 turns</button>
+                      <button type="button" class="re-chip active" data-shifty-interval="3" aria-pressed="true">Every 3 turns</button>
+                      <button type="button" class="re-chip" data-shifty-interval="4" aria-pressed="false">Every 4 turns</button>
+                      <button type="button" class="re-chip" data-shifty-interval="5" aria-pressed="false">Every 5 turns</button>
+                      <button type="button" class="re-chip" data-shifty-interval="6" aria-pressed="false">Every 6 turns</button>
                     </div>
                     <div class="re-subcard-label">Shift Types</div>
                     <div class="re-check-grid">
@@ -1216,8 +1267,8 @@
                     <div id="re-shifty-ring-placement" class="re-ring-placement hidden">
                       <div class="re-subcard-label">Ring Placement</div>
                       <div class="re-chip-row" role="group" aria-label="Ring placement">
-                        <button type="button" class="re-chip active" data-ring-center="false">Random Anywhere</button>
-                        <button type="button" class="re-chip" data-ring-center="true">Center Only</button>
+                        <button type="button" class="re-chip active" data-ring-center="false" aria-pressed="true">Random Anywhere</button>
+                        <button type="button" class="re-chip" data-ring-center="true" aria-pressed="false">Center Only</button>
                       </div>
                     </div>
                   </div>
@@ -1239,9 +1290,9 @@
             <div class="re-group">
               <h3 class="re-section-title">Match Clock</h3>
               <div class="re-chip-row" id="re-clock-modes" role="group" aria-label="Match clock mode">
-                <button type="button" class="re-chip active" data-clock-mode="NONE">No Clock</button>
-                <button type="button" class="re-chip" data-clock-mode="PER_TURN">Per-Turn Timer</button>
-                <button type="button" class="re-chip" data-clock-mode="CHESS_CLOCK">Chess Clock</button>
+                <button type="button" class="re-chip active" data-clock-mode="NONE" aria-pressed="true">No Clock</button>
+                <button type="button" class="re-chip" data-clock-mode="PER_TURN" aria-pressed="false">Per-Turn Timer</button>
+                <button type="button" class="re-chip" data-clock-mode="CHESS_CLOCK" aria-pressed="false">Chess Clock</button>
               </div>
               <div id="re-clock-per-turn" class="re-slider-control hidden">
                 <div id="re-turn-seconds-label" class="re-subcard-label">Turn Time Limit: 60s</div>
@@ -1252,8 +1303,8 @@
                 <input id="re-chess-minutes-slider" type="range" min="3" max="60" step="1" value="25" class="re-range-slider" aria-label="Chess clock total minutes">
                 <div class="re-subcard-label">Overtime Policy</div>
                 <div class="re-chip-row" id="re-overtime-policies" role="group" aria-label="Overtime policy">
-                  <button type="button" class="re-chip active" data-overtime-policy="POINT_PENALTY_PER_MINUTE">Point Penalty (-10/min)</button>
-                  <button type="button" class="re-chip" data-overtime-policy="FORFEIT_ON_EXPIRY">Forfeit on Expiry</button>
+                  <button type="button" class="re-chip active" data-overtime-policy="POINT_PENALTY_PER_MINUTE" aria-pressed="true">Point Penalty (-10/min)</button>
+                  <button type="button" class="re-chip" data-overtime-policy="FORFEIT_ON_EXPIRY" aria-pressed="false">Forfeit on Expiry</button>
                 </div>
               </div>
             </div>
@@ -1332,13 +1383,13 @@
                 <!-- Interactive Brush Palette, Symmetry & Pattern Tools -->
                 <div id="re-paint-toolbar" class="re-paint-toolbar">
                   <div class="re-brush-row" role="group" aria-label="Board paint brush">
-                    <button type="button" class="re-brush-btn bonus-DOUBLE_LETTER" data-brush="DOUBLE_LETTER">2L</button>
-                    <button type="button" class="re-brush-btn bonus-TRIPLE_LETTER" data-brush="TRIPLE_LETTER">3L</button>
-                    <button type="button" class="re-brush-btn bonus-QUADRUPLE_LETTER" data-brush="QUADRUPLE_LETTER">4L</button>
-                    <button type="button" class="re-brush-btn bonus-DOUBLE_WORD active" data-brush="DOUBLE_WORD">2W</button>
-                    <button type="button" class="re-brush-btn bonus-TRIPLE_WORD" data-brush="TRIPLE_WORD">3W</button>
-                    <button type="button" class="re-brush-btn bonus-BLOCKED" data-brush="BLOCKED">■ Block</button>
-                    <button type="button" class="re-brush-btn" data-brush="NONE">Erase</button>
+                    <button type="button" class="re-brush-btn bonus-DOUBLE_LETTER" data-brush="DOUBLE_LETTER" aria-label="Double Letter (2L) brush" aria-pressed="false">2L</button>
+                    <button type="button" class="re-brush-btn bonus-TRIPLE_LETTER" data-brush="TRIPLE_LETTER" aria-label="Triple Letter (3L) brush" aria-pressed="false">3L</button>
+                    <button type="button" class="re-brush-btn bonus-QUADRUPLE_LETTER" data-brush="QUADRUPLE_LETTER" aria-label="Quadruple Letter (4L) brush" aria-pressed="false">4L</button>
+                    <button type="button" class="re-brush-btn bonus-DOUBLE_WORD active" data-brush="DOUBLE_WORD" aria-label="Double Word (2W) brush" aria-pressed="true">2W</button>
+                    <button type="button" class="re-brush-btn bonus-TRIPLE_WORD" data-brush="TRIPLE_WORD" aria-label="Triple Word (3W) brush" aria-pressed="false">3W</button>
+                    <button type="button" class="re-brush-btn bonus-BLOCKED" data-brush="BLOCKED" aria-label="Blocked square brush" aria-pressed="false">■ Block</button>
+                    <button type="button" class="re-brush-btn" data-brush="NONE" aria-label="Erase bonus brush" aria-pressed="false">Erase</button>
                   </div>
                   <div class="re-tool-row">
                     <label class="re-symmetry-label">
@@ -1417,8 +1468,8 @@
                       <button id="btn-re-io-close" type="button" class="btn btn-ghost btn-sm">Hide</button>
                     </div>
                   </div>
-                  <textarea id="re-io-text" class="re-io-textarea" rows="6" spellcheck="false" placeholder="Paste an Android ASCII board grid (., 2L, 3L, 4L, 2W, 3W, X, ◎) or Ruleset JSON…"></textarea>
-                  <div id="re-io-status" class="muted-label"></div>
+                  <textarea id="re-io-text" class="re-io-textarea" rows="6" spellcheck="false" aria-label="Board ASCII pattern or Ruleset JSON" placeholder="Paste an Android ASCII board grid (., 2L, 3L, 4L, 2W, 3W, X, ◎) or Ruleset JSON…"></textarea>
+                  <div id="re-io-status" class="muted-label" role="status" aria-live="polite"></div>
                 </div>
               </div>
             </details>

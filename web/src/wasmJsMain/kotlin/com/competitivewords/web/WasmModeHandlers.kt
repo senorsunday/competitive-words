@@ -49,6 +49,39 @@ internal object WasmModeHandlers {
         if (mode == "SOLO_SOLITAIRE" || playerCount == 1) {
             return listOf(PlayerSeat(0, "human-0", playerName, PlayerKind.HUMAN))
         }
+        val explicitAiCount = cfg["aiCount"]?.toIntOrNull()
+        if (explicitAiCount != null) {
+            val total = playerCount.coerceIn(2, 4)
+            val bots = explicitAiCount.coerceIn(0, total - 1)
+            val humans = total - bots
+            val aiProfile = AiDifficulty.profile(defaultAiTier)
+            return buildList {
+                for (i in 0 until humans) {
+                    add(
+                        PlayerSeat(
+                            seatIndex = i,
+                            playerId = "human-$i",
+                            displayName = if (i == 0) playerName else "Player ${i + 1}",
+                            kind = PlayerKind.HUMAN
+                        )
+                    )
+                }
+                for (b in 0 until bots) {
+                    val idx = humans + b
+                    val suffix = if (bots > 1) " #${b + 1}" else ""
+                    add(
+                        PlayerSeat(
+                            seatIndex = idx,
+                            playerId = "ai-$idx",
+                            displayName = "AI ${aiProfile.name}$suffix",
+                            kind = PlayerKind.AI,
+                            aiTier = defaultAiTier,
+                            aiStyle = defaultAiStyle
+                        )
+                    )
+                }
+            }
+        }
         if (mode == "PASS_AND_PLAY") {
             return (0 until playerCount.coerceIn(2, 4)).map { i ->
                 PlayerSeat(

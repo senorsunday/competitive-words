@@ -154,7 +154,7 @@ fun HomeScreen(
                         }
                         TextButton(
                             onClick = onOpenLobby,
-                            modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                         ) {
                             Text(tr(R.string.fb_room_rejoin_btn))
                         }
@@ -1207,7 +1207,7 @@ fun HomeScreen(
                         onOpenRulesetEditor()
                     },
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
@@ -1377,7 +1377,7 @@ fun HomeScreen(
             if (orderedRulesets.size > collapsedCount) {
                 TextButton(
                     onClick = { showAllRulesets = !showAllRulesets },
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
                 ) {
                     Text(
                         if (showAllRulesets) tr(R.string.saved_games_show_fewer)
@@ -1458,7 +1458,7 @@ fun HomeScreen(
                             if (entry.canReplaySameTiles) {
                                 FilledTonalButton(
                                     onClick = { launchNewGame { onReplaySameTiles(entry) } },
-                                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 42.dp)
+                                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
                                 ) {
                                     Icon(AppIcons.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))

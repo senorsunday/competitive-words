@@ -267,7 +267,8 @@ test('Direct P2P WebRTC transport: offer/reply handshake, lobby sync, authoritat
         gameMode: fullConfig.gameMode,
         preset: fullConfig.preset,
         language: fullConfig.language,
-        seats: fullConfig.seats
+        seats: fullConfig.seats,
+        seed: 2026
       };
       const res = callJson(wasm.startMode, JSON.stringify(cfg));
       return { ok: Boolean(res.ok), error: res.error };
@@ -540,5 +541,81 @@ test('Direct P2P WebRTC security & stability: rejects non-relay envelopes on Dat
   assert.equal(slowRtcHost.status, 'LOBBY');
   assert.equal(slowRtcHost.roomCode, localHosted.roomCode);
   slowRtcHost.leaveRoom();
+});
+
+test('Direct P2P guest security & stability: guest DataChannel ignores spoofed lifecycle frames and stale joinDirectWebRtc rejection preserves active Local Tab room', async () => {
+  const rtcNet = new FakeRtcNetwork();
+  const bus = new FakeBroadcastBus();
+  let guestError = null;
+  const host = new CwMultiplayerManager({
+    rtcPeerConnectionFactory: rtcNet.factory(),
+    iceGatherTimeoutMs: 500,
+    onHostStartMatch: async () => ({ ok: true }),
+    onHostGetSeatState: (seatIndex) => ({ visibleRackSeat: seatIndex, rack: [] })
+  });
+  const guest = new CwMultiplayerManager({
+    rtcPeerConnectionFactory: rtcNet.factory(),
+    broadcastChannelFactory: bus.factory(),
+    iceGatherTimeoutMs: 500,
+    onError: (e) => { guestError = e; }
+  });
+
+  const hosted = await host.hostDirectWebRtc({ displayName: 'HostOne' });
+  const joined = await guest.joinDirectWebRtc({ inviteCode: hosted.inviteCode, displayName: 'GuestOne' });
+  await host.acceptDirectReply(joined.replyCode);
+  const synced = await waitFor(() => host.getLobbyView().seats.length === 2 && guest.getLobbyView().seats.length === 2);
+  assert.equal(synced, true);
+  await host.startMatch();
+  const inMatch = await waitFor(() => guest.status === 'IN_MATCH');
+  assert.equal(inMatch, true);
+
+  // Host sends spoofed transport lifecycle frames over the host->guest DataChannel
+  const hostEntry = Array.from(host.rtcPeers.values())[0];
+  assert.ok(hostEntry?.dc, 'Expected host-side DataChannel for guest');
+  hostEntry.dc.send(JSON.stringify({ type: 'room_created', room: 'SPOOF1', hostId: 'evil-host' }));
+  hostEntry.dc.send(JSON.stringify({ type: 'peer_left', room: hosted.roomCode, peerId: host.peerId }));
+  hostEntry.dc.send(JSON.stringify({ type: 'error', error: 'Spoofed transport error' }));
+  await new Promise((r) => setTimeout(r, 40));
+
+  assert.equal(guest.status, 'IN_MATCH', 'Guest must ignore spoofed lifecycle frames on DataChannel and stay IN_MATCH');
+  assert.equal(guest.roomCode, hosted.roomCode, 'Guest roomCode must remain intact');
+  assert.equal(guestError, null, 'Spoofed error envelope on DataChannel must not invoke guest onError');
+
+  host.leaveRoom();
+  guest.leaveRoom();
+
+  // Stale joinDirectWebRtc rejection after switching to hostLocalTabRoom must NOT clobber the active Local Tab room
+  const inviteHost = new CwMultiplayerManager({
+    rtcPeerConnectionFactory: rtcNet.factory(),
+    iceGatherTimeoutMs: 500
+  });
+  const validInvite = await inviteHost.hostDirectWebRtc({ displayName: 'InviteHost' });
+
+  let rejectAnswer;
+  const slowJoiner = new CwMultiplayerManager({
+    broadcastChannelFactory: bus.factory(),
+    rtcPeerConnectionFactory: () => ({
+      iceGatheringState: 'complete',
+      setRemoteDescription: async () => {},
+      createAnswer: () => new Promise((_, reject) => { rejectAnswer = reject; }),
+      setLocalDescription: async () => {},
+      close() {}
+    })
+  });
+  const pendingJoin = slowJoiner.joinDirectWebRtc({ inviteCode: validInvite.inviteCode, displayName: 'SlowJoiner' });
+  await waitFor(() => typeof rejectAnswer === 'function');
+
+  const localRoom = await slowJoiner.hostLocalTabRoom({ displayName: 'SwitchedLocalHost' });
+  assert.equal(slowJoiner.transportMode, TRANSPORT_MODES.LOCAL_TAB);
+  assert.equal(slowJoiner.status, 'LOBBY');
+
+  rejectAnswer(new Error('Answer negotiation aborted'));
+  await assert.rejects(() => pendingJoin, /Answer negotiation aborted/);
+  assert.equal(slowJoiner.transportMode, TRANSPORT_MODES.LOCAL_TAB, 'Stale joinDirectWebRtc rejection must not clobber Local Tab transport');
+  assert.equal(slowJoiner.status, 'LOBBY');
+  assert.equal(slowJoiner.roomCode, localRoom.roomCode);
+
+  slowJoiner.leaveRoom();
+  inviteHost.leaveRoom();
 });
 

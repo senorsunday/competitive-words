@@ -132,6 +132,35 @@ class ReplayExportTest {
     }
 
     @Test
+    fun htmlExporterStylesStartSquareBeforeBonusesAndHandlesEmptyTurns() {
+        val emptyReplay = sampleReplay().copy(
+            placedTiles = emptyList(),
+            playTurnRecords = emptyList(),
+            finalScores = mapOf(0 to 0, 1 to 0),
+            highestWord = "",
+            highestWordScore = 0,
+            totalTurns = 0,
+            endReason = "Resigned"
+        )
+        val html = ReplayHtmlExporter.exportHtml(emptyReplay)
+
+        val startRuleIdx = html.indexOf(".cell.b-S{")
+        val doubleLetterIdx = html.indexOf(".cell.b-2L{")
+        val tripleWordIdx = html.indexOf(".cell.b-3W{")
+        assertTrue("Start-square CSS rule .cell.b-S must be emitted", startRuleIdx >= 0)
+        assertTrue(
+            ".cell.b-S must appear before bonus square rules so stacked bonus colors win the cascade",
+            startRuleIdx < doubleLetterIdx && doubleLetterIdx < tripleWordIdx
+        )
+        assertTrue(
+            "Start-square rule must include inset ring highlight",
+            html.contains(".cell.b-S{background:var(--b2w);color:#4a1016;box-shadow:inset 0 0 0 1.5px")
+        )
+        assertTrue("Empty-turns export must still contain valid frames array", html.contains("\"frames\":[{"))
+        assertTrue("Empty-turns export must still carry CSP header", html.contains("Content-Security-Policy"))
+    }
+
+    @Test
     fun animatedGifEncoderProducesValidLoopingGif89a() {
         val w = 32
         val h = 24

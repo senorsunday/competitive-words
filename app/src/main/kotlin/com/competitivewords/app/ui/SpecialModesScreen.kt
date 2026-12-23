@@ -21,12 +21,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.competitivewords.app.R
 import com.competitivewords.app.data.MatchHistoryEntry
+import com.competitivewords.app.ui.theme.BoardPalette
 import com.competitivewords.core.ai.AiDifficulty
 import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.engine.SpecialModesEngine
@@ -588,17 +592,29 @@ fun SpecialModesScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
                         ) {
+                            val tileTheme = uiState.accessibilitySettings.tileTheme
+                            val tileFace = BoardPalette.tileFaceColor(tileTheme)
+                            val tileInk = BoardPalette.tileTextColor(tileTheme)
+                            val tileBorder = BoardPalette.tileBorderColor(tileTheme)
                             for (tile in session.marketTiles) {
+                                val tileDesc = if (tile.isBlank) {
+                                    tr(R.string.match_a11y_blank_tile, tile.points)
+                                } else {
+                                    tr(R.string.match_a11y_letter_tile, tile.symbol, tile.points)
+                                }
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = Color(0xFFFFF6DE),
+                                    color = tileFace,
                                     border = BorderStroke(
                                         width = if (canDraftNow) 2.dp else 1.dp,
-                                        color = if (canDraftNow) MaterialTheme.colorScheme.primary else Color(0xFFB8A682)
+                                        color = if (canDraftNow) MaterialTheme.colorScheme.primary else tileBorder
                                     ),
                                     modifier = Modifier
-                                        .size(46.dp)
-                                        .clickable(enabled = canDraftNow) {
+                                        .size(48.dp)
+                                        .semantics(mergeDescendants = true) {
+                                            contentDescription = tileDesc
+                                        }
+                                        .clickable(enabled = canDraftNow, role = Role.Button) {
                                             viewModel.pickSpecialModeDraftTile(tile.id)
                                         }
                                         .testTag("draft_market_tile_${tile.id}")
@@ -608,7 +624,7 @@ fun SpecialModesScreen(
                                             if (tile.isBlank) "★" else tile.symbol,
                                             fontSize = 18.sp,
                                             fontWeight = FontWeight.ExtraBold,
-                                            color = Color(0xFF1A1D21),
+                                            color = tileInk,
                                             modifier = Modifier.align(Alignment.Center)
                                         )
                                         if (tile.points > 0) {
@@ -616,7 +632,7 @@ fun SpecialModesScreen(
                                                 tile.points.toString(),
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color(0xFF475569),
+                                                color = tileInk.copy(alpha = 0.82f),
                                                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 3.dp, bottom = 1.dp)
                                             )
                                         }

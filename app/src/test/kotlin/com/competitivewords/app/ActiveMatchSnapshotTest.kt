@@ -277,5 +277,55 @@ class ActiveMatchSnapshotTest {
         val historyLastPlay = history.first().playTurnRecords.last().action as TurnAction.PlayWords
         assertEquals(listOf(stealExchange), historyLastPlay.blankExchanges)
     }
-}
 
+    @Test
+    fun legacyActiveMatchMigrationDoesNotOverwriteExistingSlotAndDeleteCleansOnlyMatchingLegacy() {
+        val dir = java.nio.file.Files.createTempDirectory("cw-legacy-migration-test").toFile()
+        val repo = LocalStorageRepository(dir)
+        val ruleset = Ruleset.classic()
+        val seats = listOf(
+            PlayerSeat(0, "p0", "You", PlayerKind.HUMAN),
+            PlayerSeat(1, "ai-5", "Bot", PlayerKind.AI, aiTier = 5)
+        )
+        fun makeSnap(id: String, score0: Int, savedAt: Long): ActiveMatchSnapshot {
+            val st = MatchEngine.createInitialState(
+                matchId = id,
+                ruleset = ruleset,
+                seats = seats,
+                initialRacks = mapOf(0 to listOf(Tile(1, "A", 1)), 1 to listOf(Tile(2, "B", 3))),
+                initialRackCounts = mapOf(0 to 1, 1 to 1),
+                remainingBagCount = 10
+            ).copy(scores = mapOf(0 to score0, 1 to 0))
+            return ActiveMatchSnapshot(state = st, remainingBagTiles = emptyList(), savedEpochMs = savedAt)
+        }
+
+        // 1. Existing slot has newer state (score 120), while legacy active_match.json holds stale state (score 15) for the same matchId.
+        val newerSlot = makeSnap("shared-match", score0 = 120, savedAt = 9_000L)
+        val olderLegacy = makeSnap("shared-match", score0 = 15, savedAt = 1_000L)
+        repo.saveInProgressMatch(newerSlot)
+
+        val legacyFile = java.io.File(dir, "active_match.json")
+        legacyFile.writeText(LocalStorageRepository.encodeActiveMatchSnapshot(olderLegacy).toString())
+        assertTrue(legacyFile.exists())
+
+        val loaded = repo.loadInProgressMatches("p0")
+        assertEquals(1, loaded.size)
+        assertEquals(
+            "Legacy active_match.json must never overwrite an already-migrated slot file",
+            120,
+            loaded.first().state.scores[0]
+        )
+        assertFalse("Legacy file should be cleaned up after migration check", legacyFile.exists())
+
+        // 2. deleteInProgressMatch must NOT delete legacy active_match.json if it belongs to a different matchId
+        val otherLegacy = makeSnap("other-match", score0 = 77, savedAt = 5_000L)
+        legacyFile.writeText(LocalStorageRepository.encodeActiveMatchSnapshot(otherLegacy).toString())
+        assertTrue(repo.deleteInProgressMatch("shared-match"))
+        assertTrue("Legacy file belonging to a different matchId must remain untouched", legacyFile.exists())
+
+        // 3. deleteInProgressMatch MUST delete legacy active_match.json when its matchId matches
+        assertTrue(repo.deleteInProgressMatch("other-match"))
+        assertFalse("Legacy file matching deleted matchId must be removed", legacyFile.exists())
+        assertTrue("Idempotent delete on an already-absent matchId succeeds", repo.deleteInProgressMatch("missing-id"))
+    }
+}

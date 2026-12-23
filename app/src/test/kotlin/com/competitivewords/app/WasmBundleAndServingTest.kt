@@ -945,6 +945,86 @@ class WasmBundleAndServingTest {
             tempRoot.deleteRecursively()
         }
     }
+
+    @Test
+    fun concurrentDownloadAndDeleteAreSerializedByWriteLock() {
+        val indexBytes = "<!doctype html><html><body>LOCK_OK</body></html>".toByteArray(StandardCharsets.UTF_8)
+        val jsBytes = "console.log('lock-ok');".toByteArray(StandardCharsets.UTF_8)
+        val wasmBytes = byteArrayOf(0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00)
+        val routes = mutableMapOf<String, Pair<String, ByteArray>>()
+        val remoteServer = TinyStaticHttpServer(routes)
+        remoteServer.start()
+        val tempRoot = Files.createTempDirectory("cw-wasm-lock-test").toFile()
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val baseUrl = "http://127.0.0.1:${remoteServer.port}"
+            val manifestJson = JSONObject().apply {
+                put("version", 1)
+                put("generatedAtUtc", "2026-12-22T00:00:00Z")
+                put("baseUrl", baseUrl)
+                put("files", JSONArray().apply {
+                    put(JSONObject().put("path", "index.html").put("sha256", sha256Hex(indexBytes)).put("size", indexBytes.size))
+                    put(JSONObject().put("path", "competitive-words-wasm.js").put("sha256", sha256Hex(jsBytes)).put("size", jsBytes.size))
+                    put(JSONObject().put("path", "abc123.wasm").put("sha256", sha256Hex(wasmBytes)).put("size", wasmBytes.size))
+                })
+            }.toString()
+            routes["/wasm-manifest.json"] = "application/json" to manifestJson.toByteArray(StandardCharsets.UTF_8)
+            routes["/index.html"] = "text/html" to indexBytes
+            routes["/competitive-words-wasm.js"] = "application/javascript" to jsBytes
+            routes["/abc123.wasm"] = "application/wasm" to wasmBytes
+
+            val bundleRoot = File(tempRoot, "wasm_bundle")
+            val repo = WasmBundleRepository(
+                bundleRootDir = bundleRoot,
+                assetBytesLoader = { null },
+                manifestUrl = "$baseUrl/wasm-manifest.json",
+                enforceRemoteHostAllowlist = false
+            )
+
+            val downloadInsideLock = CountDownLatch(1)
+            val allowDownloadFinish = CountDownLatch(1)
+            val deleteFinished = CountDownLatch(1)
+
+            val downloadFuture = pool.submit(java.util.concurrent.Callable {
+                repo.downloadOrUpdate { progress ->
+                    if (progress.currentFile == "abc123.wasm") {
+                        downloadInsideLock.countDown()
+                        allowDownloadFinish.await(5, TimeUnit.SECONDS)
+                    }
+                }
+            })
+
+            assertTrue("Download should enter writeLock and report progress", downloadInsideLock.await(5, TimeUnit.SECONDS))
+
+            val deleteFuture = pool.submit {
+                repo.deleteBundle()
+                deleteFinished.countDown()
+            }
+
+            // While downloadOrUpdate still holds writeLock, deleteBundle must remain blocked
+            assertFalse(
+                "deleteBundle must wait for downloadOrUpdate to release writeLock",
+                deleteFinished.await(250, TimeUnit.MILLISECONDS)
+            )
+
+            allowDownloadFinish.countDown()
+
+            val downloadResult = downloadFuture.get(5, TimeUnit.SECONDS)
+            deleteFuture.get(5, TimeUnit.SECONDS)
+
+            assertTrue("Download should finish cleanly before delete runs: ${downloadResult.exceptionOrNull()}", downloadResult.isSuccess)
+            assertFalse("After serialized delete completes, bundle must not be installed", repo.getStatus().isInstalled)
+            assertNull(repo.resolveStaticAsset("abc123.wasm"))
+            val leftoverTemp = bundleRoot.listFiles().orEmpty().filter {
+                it.name.startsWith("staging-") || it.name.endsWith(".tmp")
+            }
+            assertTrue("No staging or temp files should remain: $leftoverTemp", leftoverTemp.isEmpty())
+        } finally {
+            pool.shutdownNow()
+            remoteServer.stop()
+            tempRoot.deleteRecursively()
+        }
+    }
 }
 
 

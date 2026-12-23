@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
@@ -30,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.competitivewords.app.R
+import com.competitivewords.app.ui.theme.LocalAccessibilitySettings
 import com.competitivewords.core.engine.AchievementCategory
 import com.competitivewords.core.engine.AchievementDifficulty
 import com.competitivewords.core.engine.AchievementId
@@ -52,27 +54,55 @@ internal data class BadgeTierVisuals(
 )
 
 @Composable
-internal fun badgeTierVisuals(tier: BadgeTier): BadgeTierVisuals = when (tier) {
-    BadgeTier.BRONZE -> BadgeTierVisuals(
-        accent = Color(0xFFB45309),
-        container = Color(0xFFFDE68A).copy(alpha = 0.45f),
-        onContainer = Color(0xFF78350F)
-    )
-    BadgeTier.SILVER -> BadgeTierVisuals(
-        accent = Color(0xFF64748B),
-        container = Color(0xFFE2E8F0).copy(alpha = 0.7f),
-        onContainer = Color(0xFF334155)
-    )
-    BadgeTier.GOLD -> BadgeTierVisuals(
-        accent = Color(0xFFD97706),
-        container = Color(0xFFFEF08A).copy(alpha = 0.65f),
-        onContainer = Color(0xFF713F12)
-    )
-    BadgeTier.PLATINUM -> BadgeTierVisuals(
-        accent = Color(0xFF0284C7),
-        container = Color(0xFFBAE6FD).copy(alpha = 0.55f),
-        onContainer = Color(0xFF0C4A6E)
-    )
+internal fun badgeTierVisuals(tier: BadgeTier): BadgeTierVisuals {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    return if (isDark) {
+        when (tier) {
+            BadgeTier.BRONZE -> BadgeTierVisuals(
+                accent = Color(0xFFFDBA74),
+                container = Color(0xFF451A03),
+                onContainer = Color(0xFFFEF3C7)
+            )
+            BadgeTier.SILVER -> BadgeTierVisuals(
+                accent = Color(0xFFCBD5E1),
+                container = Color(0xFF1E293B),
+                onContainer = Color(0xFFF1F5F9)
+            )
+            BadgeTier.GOLD -> BadgeTierVisuals(
+                accent = Color(0xFFFDE047),
+                container = Color(0xFF422006),
+                onContainer = Color(0xFFFEF9C3)
+            )
+            BadgeTier.PLATINUM -> BadgeTierVisuals(
+                accent = Color(0xFF7DD3FC),
+                container = Color(0xFF082F49),
+                onContainer = Color(0xFFE0F2FE)
+            )
+        }
+    } else {
+        when (tier) {
+            BadgeTier.BRONZE -> BadgeTierVisuals(
+                accent = Color(0xFF9A3F06),
+                container = Color(0xFFFDE68A),
+                onContainer = Color(0xFF5C2607)
+            )
+            BadgeTier.SILVER -> BadgeTierVisuals(
+                accent = Color(0xFF475569),
+                container = Color(0xFFE2E8F0),
+                onContainer = Color(0xFF1E293B)
+            )
+            BadgeTier.GOLD -> BadgeTierVisuals(
+                accent = Color(0xFF9A5504),
+                container = Color(0xFFFEF08A),
+                onContainer = Color(0xFF522D09)
+            )
+            BadgeTier.PLATINUM -> BadgeTierVisuals(
+                accent = Color(0xFF0369A1),
+                container = Color(0xFFBAE6FD),
+                onContainer = Color(0xFF082F49)
+            )
+        }
+    }
 }
 
 internal data class DifficultyVisuals(
@@ -82,27 +112,55 @@ internal data class DifficultyVisuals(
 )
 
 @Composable
-internal fun difficultyVisuals(difficulty: AchievementDifficulty): DifficultyVisuals = when (difficulty) {
-    AchievementDifficulty.EASY -> DifficultyVisuals(
-        accent = Color(0xFF15803D),
-        container = Color(0xFFDCFCE7),
-        onContainer = Color(0xFF14532D)
-    )
-    AchievementDifficulty.MEDIUM -> DifficultyVisuals(
-        accent = Color(0xFF1D4ED8),
-        container = Color(0xFFDBEAFE),
-        onContainer = Color(0xFF1E3A8A)
-    )
-    AchievementDifficulty.HARD -> DifficultyVisuals(
-        accent = Color(0xFFC2410C),
-        container = Color(0xFFFFEDD5),
-        onContainer = Color(0xFF7C2D12)
-    )
-    AchievementDifficulty.EXPERT -> DifficultyVisuals(
-        accent = Color(0xFF7E22CE),
-        container = Color(0xFFF3E8FF),
-        onContainer = Color(0xFF581C87)
-    )
+internal fun difficultyVisuals(difficulty: AchievementDifficulty): DifficultyVisuals {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    return if (isDark) {
+        when (difficulty) {
+            AchievementDifficulty.EASY -> DifficultyVisuals(
+                accent = Color(0xFF86EFAC),
+                container = Color(0xFF052E16),
+                onContainer = Color(0xFFDCFCE7)
+            )
+            AchievementDifficulty.MEDIUM -> DifficultyVisuals(
+                accent = Color(0xFF93C5FD),
+                container = Color(0xFF172554),
+                onContainer = Color(0xFFDBEAFE)
+            )
+            AchievementDifficulty.HARD -> DifficultyVisuals(
+                accent = Color(0xFFFDBA74),
+                container = Color(0xFF431407),
+                onContainer = Color(0xFFFFEDD5)
+            )
+            AchievementDifficulty.EXPERT -> DifficultyVisuals(
+                accent = Color(0xFFD8B4FE),
+                container = Color(0xFF3B0764),
+                onContainer = Color(0xFFF3E8FF)
+            )
+        }
+    } else {
+        when (difficulty) {
+            AchievementDifficulty.EASY -> DifficultyVisuals(
+                accent = Color(0xFF15803D),
+                container = Color(0xFFDCFCE7),
+                onContainer = Color(0xFF14532D)
+            )
+            AchievementDifficulty.MEDIUM -> DifficultyVisuals(
+                accent = Color(0xFF1D4ED8),
+                container = Color(0xFFDBEAFE),
+                onContainer = Color(0xFF1E3A8A)
+            )
+            AchievementDifficulty.HARD -> DifficultyVisuals(
+                accent = Color(0xFFC2410C),
+                container = Color(0xFFFFEDD5),
+                onContainer = Color(0xFF7C2D12)
+            )
+            AchievementDifficulty.EXPERT -> DifficultyVisuals(
+                accent = Color(0xFF7E22CE),
+                container = Color(0xFFF3E8FF),
+                onContainer = Color(0xFF581C87)
+            )
+        }
+    }
 }
 
 internal fun achievementCategoryIcon(category: AchievementCategory): ImageVector = when (category) {
@@ -208,10 +266,11 @@ internal fun BadgeMedallion(
         inProgress -> MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
         else -> MaterialTheme.colorScheme.outlineVariant
     }
+    val highContrast = LocalAccessibilitySettings.current.highContrast
     val iconTint = when {
         unlocked -> visuals.accent
         inProgress -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (highContrast) 0.85f else 0.68f)
     }
 
     Box(

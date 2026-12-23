@@ -434,7 +434,7 @@ internal fun SavedGamesFullDialog(
                                     contentColor = MaterialTheme.colorScheme.onErrorContainer
                                 ),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
                                 Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))

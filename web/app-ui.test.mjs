@@ -62,6 +62,7 @@ class FakeElement {
     }
   }
   get childNodes() { return this.children; }
+  get parentElement() { return this.parentNode; }
   get className() { return this.classList.toString(); }
   set className(val) { this.classList = new FakeClassList(val); }
   get textContent() {
@@ -168,10 +169,20 @@ function matchesSimpleSelector(node, sel) {
     const leaf = parts[parts.length - 1];
     return matchesSimpleSelector(node, leaf);
   }
+  if (trimmed.includes(':not(')) {
+    const negations = [];
+    const base = trimmed.replace(/:not\(([^)]+)\)/g, (_, inner) => {
+      negations.push(inner.trim());
+      return '';
+    }).trim();
+    if (base && !matchesSimpleSelector(node, base)) return false;
+    return negations.every((neg) => !matchesSimpleSelector(node, neg));
+  }
   if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
     const inner = trimmed.slice(1, -1);
     const eqIdx = inner.indexOf('=');
     const getAttr = (k) => {
+      if (k === 'disabled' && node.disabled) return '';
       if (Object.prototype.hasOwnProperty.call(node.attributes, k)) return node.attributes[k];
       if (k.startsWith('data-')) {
         const camel = k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
@@ -220,6 +231,7 @@ function buildDomFromIndexHtml(searchQuery = '') {
       attrs['data-cfg-shifty-interval'] ||
       attrs['data-cfg-ring-center'] ||
       attrs['data-display-scale'] ||
+      attrs['data-display-preset'] ||
       attrs['data-clock-mode'] ||
       attrs['data-overtime-policy'] ||
       attrs['data-challenge-policy'] ||
@@ -1017,7 +1029,9 @@ test('PR #3 UI regressions: Cancel button, staged custom dict, keyboard aiming, 
   assert.equal(byId.get('board-grid').children[7 * 15 + 8].textContent, '→');
 
   // #17: Placing a tile via click onto the cursor cell advances cursor to the next square (9,7)
-  const firstNonBlankIdx = byId.get('rack-row').children.findIndex((c) => !c.classList.contains('is-blank'));
+  const firstNonBlankIdx = byId.get('rack-row').children.findIndex(
+    (c) => !c.classList.contains('is-blank') && !(c.getAttribute('aria-label') || '').includes('Blank')
+  );
   assert.ok(firstNonBlankIdx >= 0);
   byId.get('rack-row').children[firstNonBlankIdx].click();
   byId.get('board-grid').children[7 * 15 + 8].click();
@@ -1480,24 +1494,45 @@ test('WASM aligns with Android across Shifty, Theme, Co-op, Item, Free-for-All, 
   assert.match(byId.get('stat-elo').textContent, /1200/);
   document.querySelector('[data-home-tab="play"]').click();
 
-  // 3. Display & Accessibility: Text Scale 150% and Reduce Motion
+  // 3. Display & Accessibility: System theme, Easy-Read toggle, Accessibility Presets, Text Scale 150%, Reduce Motion
   byId.get('btn-display').click();
-  const scale150 = document.querySelector('[data-display-scale="1.5"]');
-  assert.ok(scale150, 'Expected 150% text scale button in Display modal');
-  scale150.click();
+  byId.get('display-theme-system').click();
+  assert.equal(localStorage.getItem('cw-theme'), 'system', 'System theme button should persist system preference');
+  assert.equal(byId.get('display-theme-system').classList.contains('active'), true);
+
+  const lowVisionPreset = document.querySelector('[data-display-preset="LOW_VISION"]');
+  assert.ok(lowVisionPreset, 'Expected Low Vision accessibility preset button');
+  lowVisionPreset.click();
   assert.equal(document.documentElement.style.getPropertyValue('--ui-font-scale'), '1.5');
-  byId.get('display-reduce-motion').checked = true;
-  byId.get('display-reduce-motion').dispatchEvent({ type: 'change', target: byId.get('display-reduce-motion') });
+  assert.equal(document.documentElement.dataset.highContrast, 'true');
+  assert.equal(JSON.parse(localStorage.getItem('cw-display-prefs')).readingFont, 'HYPERLEGIBLE');
+  assert.equal(JSON.parse(localStorage.getItem('cw-display-prefs')).bonusPatterns, true);
+  assert.equal(JSON.parse(localStorage.getItem('cw-display-prefs')).showCoords, true);
+
+  byId.get('display-easy-read').checked = true;
+  byId.get('display-easy-read').dispatchEvent({ type: 'change', target: byId.get('display-easy-read') });
   assert.equal(document.documentElement.dataset.reduceMotion, 'true');
-  assert.equal(JSON.parse(localStorage.getItem('cw-display-prefs')).fontScale, 1.5);
   assert.equal(JSON.parse(localStorage.getItem('cw-display-prefs')).reduceMotion, true);
   byId.get('modal-display').classList.add('hidden');
 
-  // 4. Theme Mode: focused launch hides #mode-tabs, uses Android 9/10/11 rack size (default 10), launches 11-tile rack
+  // 4. Theme Mode: focused launch hides #mode-tabs and #cfg-custom-dict-field, uses Android 9/10/11 rack size (default 10), live custom word count, launches 11-tile rack
   document.querySelector('[data-launch-mode="THEME_MODE"]').click();
   assert.equal(byId.get('mode-tabs').classList.contains('hidden'), true, 'Focused mode setup hides mode category tabs');
+  assert.equal(byId.get('cfg-custom-dict-field').classList.contains('hidden'), true, 'Theme Mode hides irrelevant custom dictionary upload');
   assert.equal(byId.get('cfg-theme-rack').value, '10', 'Theme Mode rack size defaults to 10 (Android)');
   assert.equal(indexHtml.includes('<option value="7">7 Tiles'), false, 'Theme Mode should not offer 7-tile rack');
+  byId.get('cfg-theme-category').value = 'CUSTOM';
+  byId.get('cfg-theme-category').dispatchEvent({ type: 'change', target: byId.get('cfg-theme-category') });
+  byId.get('cfg-custom-theme-words').value = 'APPLE BANANA CHERRY';
+  byId.get('cfg-custom-theme-words').dispatchEvent({ type: 'input', target: byId.get('cfg-custom-theme-words') });
+  assert.match(byId.get('cfg-custom-theme-count').textContent, /3 \/ 15 words/, 'Should show < 15 words requirement');
+  byId.get('cfg-custom-theme-words').value = 'APPLE BANANA CHERRY DATE ELDER FIG GRAPE HONEYDEW KIWI LEMON MANGO NECTARINE ORANGE PAPAYA QUINCE';
+  byId.get('cfg-custom-theme-words').dispatchEvent({ type: 'input', target: byId.get('cfg-custom-theme-words') });
+  assert.match(byId.get('cfg-custom-theme-count').textContent, /15 unique custom words ready/, 'Should confirm 15+ unique words ready');
+  byId.get('cfg-custom-theme-words').value = '';
+  byId.get('cfg-custom-theme-words').dispatchEvent({ type: 'input', target: byId.get('cfg-custom-theme-words') });
+  byId.get('cfg-theme-category').value = 'FOODS';
+  byId.get('cfg-theme-category').dispatchEvent({ type: 'change', target: byId.get('cfg-theme-category') });
   byId.get('cfg-theme-rack').value = '11';
   byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
   const themeLoaded = await waitForCondition(() =>
@@ -1546,8 +1581,14 @@ test('WASM aligns with Android across Shifty, Theme, Co-op, Item, Free-for-All, 
   assert.equal(shiftyLoaded, true, 'Shifty Mode should launch 9×9 (81-cell) board');
   byId.get('btn-back-home').click();
 
-  // 7. Item Mode board sizes align with Android (9, 11, 15 — no 13); Free-for-All hides match-type and supports 11, 15, GROWING
+  // 7. Item Mode hides Match Type, offers 9/11/15 sizes, and exposes expandable 29-item Vault; Free-for-All hides match-type and supports 11, 15, GROWING
   document.querySelector('[data-launch-mode="ITEM_MODE"]').click();
+  assert.equal(byId.get('cfg-match-type-field').classList.contains('hidden'), true, 'Item Mode hides Match Type (always Human + AI bots)');
+  assert.equal(byId.get('cfg-item-vault-section').classList.contains('hidden'), false, 'Item Mode shows expandable Item Vault');
+  assert.equal(byId.get('cfg-item-vault-list').classList.contains('hidden'), true, 'Item Vault starts collapsed');
+  byId.get('btn-cfg-item-vault-toggle').click();
+  assert.equal(byId.get('cfg-item-vault-list').classList.contains('hidden'), false, 'Clicking Item Vault toggle expands list');
+  assert.equal(byId.get('cfg-item-vault-list').children.length, 29, 'Item Vault lists all 29 tactical items');
   const itemSizeValues = byId.get('cfg-board-size').children.map((o) => o.value);
   assert.deepEqual(itemSizeValues, ['9', '11', '15'], 'Item Mode should offer Android 9/11/15 board sizes');
   byId.get('modal-new-match').classList.add('hidden');
@@ -1566,8 +1607,11 @@ test('WASM aligns with Android across Shifty, Theme, Co-op, Item, Free-for-All, 
   assert.equal(ffaGrowingLoaded, true, 'Free-for-All with Growing Board format should launch 5×5 FFA_GROWING');
   byId.get('btn-back-home').click();
 
-  // 8. Growing Board setup shows 3 variants; Cooperative hides AI, supports Show All Racks, and toggles live in HUD
+  // 8. Growing Board setup shows Milestones strip (5×5 → 51×51), 3 variants, Cooperative Show All Racks, and Competitive AI Bot Seats (0..N-1)
   document.querySelector('[data-launch-mode="GROWING_SOLO"]').click();
+  assert.equal(byId.get('cfg-growing-milestones-section').classList.contains('hidden'), false, 'Growing Board shows Milestones preview');
+  assert.match(byId.get('cfg-growing-milestones-strip').textContent, /5×5/);
+  assert.match(byId.get('cfg-growing-milestones-strip').textContent, /51×51/);
   assert.equal(byId.get('mode-cards-grid').children.length, 3, 'Growing Board setup shows Solo, Cooperative, Competitive variants');
   const coopVariantCard = byId.get('mode-cards-grid').children.find((c) => /Cooperative/i.test(c.textContent));
   assert.ok(coopVariantCard, 'Expected Cooperative Growing Board variant card');
@@ -1591,6 +1635,33 @@ test('WASM aligns with Android across Shifty, Theme, Co-op, Item, Free-for-All, 
     !byId.get('mode-hud').querySelector('.teammate-racks-strip')
   );
   assert.equal(racksHidden, true, 'Clicking live Show All Racks toggle should hide teammate racks strip');
+  byId.get('btn-back-home').click();
+
+  // Competitive Growing Board: mixed Human + AI Bot Seats (0..N-1)
+  document.querySelector('[data-launch-mode="GROWING_SOLO"]').click();
+  const compVariantCard = byId.get('mode-cards-grid').children.find((c) => /Competitive/i.test(c.textContent));
+  assert.ok(compVariantCard, 'Expected Competitive Growing Board variant card');
+  compVariantCard.click();
+  assert.equal(byId.get('cfg-match-type-field').classList.contains('hidden'), true, 'Growing Competitive uses AI Bot Seats instead of Match Type');
+  assert.equal(byId.get('cfg-growing-ai-count-field').classList.contains('hidden'), false, 'Growing Competitive shows AI Bot Seats selector');
+  byId.get('cfg-players').value = '3';
+  byId.get('cfg-players').dispatchEvent({ type: 'change', target: byId.get('cfg-players') });
+  const botSeatOptions = byId.get('cfg-growing-ai-count').children.map((o) => o.value);
+  assert.deepEqual(botSeatOptions, ['0', '1', '2'], '3-player Competitive Growing Board offers 0, 1, or 2 AI bots');
+  byId.get('cfg-growing-ai-count').value = '0';
+  byId.get('cfg-growing-ai-count').dispatchEvent({ type: 'change', target: byId.get('cfg-growing-ai-count') });
+  assert.equal(byId.get('cfg-ai-section').classList.contains('hidden'), true, '0 AI bots hides AI difficulty/style controls');
+  byId.get('cfg-growing-ai-count').value = '1';
+  byId.get('cfg-growing-ai-count').dispatchEvent({ type: 'change', target: byId.get('cfg-growing-ai-count') });
+  assert.equal(byId.get('cfg-ai-section').classList.contains('hidden'), false, '1 AI bot shows AI difficulty/style controls');
+  byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  const gbCompLoaded = await waitForCondition(() =>
+    !byId.get('screen-match').classList.contains('hidden') &&
+    byId.get('scoreboard').children.length === 3
+  );
+  assert.equal(gbCompLoaded, true, '3-player Growing Competitive with 1 AI bot should launch 3 seats');
+  const seatTexts = byId.get('scoreboard').children.map((c) => c.textContent);
+  assert.equal(seatTexts.filter((t) => /AI/i.test(t)).length, 1, 'Exactly 1 seat should be an AI bot');
 });
 
 test('WASM styles.css satisfies WCAG 2.1 AA/AAA contrast, bold @font-face synthesis, and focus-visible rules', () => {
@@ -1823,6 +1894,364 @@ test('PR #3 CodeRabbit UI fixes: Shifty overrides survive Play Again without lea
     'Activating a Gridlock nudge button must restore keyboard focus to the rebuilt nudge button'
   );
 });
+
+test('Deep WASM UI coverage: Growing aiCount isolation, Accessibility presets & System light theme, Challenge HUD, MP in-dev collapse reset, fullRackBonus 0, and custom Theme Name', async () => {
+  const { byId, document, sandbox, localStorage } = await bootApp('');
+
+  // 1. Growing Competitive aiCount survives Play Again and does NOT leak to Pass & Play Standard
+  document.querySelector('[data-launch-mode="GROWING_SOLO"]').click();
+  const compCard = byId.get('mode-cards-grid').children.find((c) => /Competitive/i.test(c.textContent));
+  assert.ok(compCard);
+  compCard.click();
+  byId.get('cfg-players').value = '3';
+  byId.get('cfg-players').dispatchEvent({ type: 'change', target: byId.get('cfg-players') });
+  byId.get('cfg-growing-ai-count').value = '1';
+  byId.get('cfg-growing-ai-count').dispatchEvent({ type: 'change', target: byId.get('cfg-growing-ai-count') });
+  byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  assert.equal(
+    await waitForCondition(() => !byId.get('screen-match').classList.contains('hidden') && byId.get('scoreboard').children.length === 3),
+    true
+  );
+  // Resign -> Play Again preserves 3 seats with 1 AI
+  byId.get('btn-resign').click();
+  assert.equal(await waitForCondition(() => !byId.get('gameover-banner').classList.contains('hidden')), true);
+  byId.get('gameover-banner').querySelector('button').click();
+  assert.equal(
+    await waitForCondition(() => byId.get('gameover-banner').classList.contains('hidden') && byId.get('scoreboard').children.length === 3),
+    true,
+    'Play Again on Growing Competitive must retain 3 seats'
+  );
+  assert.equal(
+    byId.get('scoreboard').children.filter((c) => /AI/i.test(c.textContent)).length,
+    1,
+    'Play Again on Growing Competitive must retain 1 AI bot'
+  );
+  // Return Home and start 3P Pass & Play Standard -> must have 0 AI seats
+  byId.get('btn-back-home').click();
+  byId.get('btn-quick-customize').click();
+  byId.get('cfg-mode').value = 'PASS_AND_PLAY';
+  byId.get('cfg-mode').dispatchEvent({ type: 'change', target: byId.get('cfg-mode') });
+  byId.get('cfg-players').value = '3';
+  byId.get('cfg-players').dispatchEvent({ type: 'change', target: byId.get('cfg-players') });
+  byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  assert.equal(
+    await waitForCondition(() => !byId.get('screen-match').classList.contains('hidden') && byId.get('scoreboard').children.length === 3),
+    true
+  );
+  assert.equal(
+    byId.get('scoreboard').children.filter((c) => /AI/i.test(c.textContent)).length,
+    0,
+    'Growing Competitive aiCount must never leak into Pass & Play Standard'
+  );
+  byId.get('btn-back-home').click();
+
+  // 2. Display & Accessibility: all 5 presets, Easy-Read OFF reset, Reset Defaults, and System theme matching light
+  byId.get('btn-home-display').click();
+  const rootDs = document.documentElement.dataset;
+  const activeScaleVal = () => Number(
+    document.querySelectorAll('[data-display-scale]').find((b) => b.classList.contains('active'))?.dataset?.displayScale || 1
+  );
+  const presetExpectations = [
+    ['LOW_VISION', () => rootDs.highContrast === 'true' && rootDs.bonusPatterns === 'true' && byId.get('display-reading-font').value === 'HYPERLEGIBLE' && activeScaleVal() >= 1.4],
+    ['SCREEN_READER', () => rootDs.reduceMotion === 'true' && rootDs.bonusPatterns === 'true' && byId.get('display-show-coords').checked === true],
+    ['MOTOR_ONE_HANDED', () => rootDs.reduceMotion === 'true' && activeScaleVal() >= 1.25],
+    ['DEAF_HOH', () => rootDs.bonusPatterns === 'true' && byId.get('display-show-coords').checked === true],
+    ['FOCUS_CALM', () => rootDs.reduceMotion === 'true' && byId.get('display-reading-font').value === 'HYPERLEGIBLE' && rootDs.bonusPatterns === 'false']
+  ];
+  for (const [presetId, check] of presetExpectations) {
+    const btn = document.querySelector(`[data-display-preset="${presetId}"]`);
+    assert.ok(btn, `Missing Accessibility Preset button ${presetId}`);
+    btn.click();
+    assert.equal(check(), true, `Accessibility Preset ${presetId} did not apply expected DOM attributes`);
+  }
+  // Easy-Read ON then OFF resets Easy-Read preferences
+  byId.get('display-easy-read').checked = true;
+  byId.get('display-easy-read').dispatchEvent({ type: 'change', target: byId.get('display-easy-read') });
+  assert.equal(rootDs.highContrast, 'true');
+  byId.get('display-easy-read').checked = false;
+  byId.get('display-easy-read').dispatchEvent({ type: 'change', target: byId.get('display-easy-read') });
+  assert.equal(rootDs.highContrast, 'false');
+  assert.equal(rootDs.bonusPatterns, 'false');
+  assert.equal(rootDs.reduceMotion, 'false');
+
+  // Reset Defaults button clears preferences and unchecks Easy-Read
+  byId.get('display-easy-read').checked = true;
+  byId.get('display-easy-read').dispatchEvent({ type: 'change', target: byId.get('display-easy-read') });
+  byId.get('btn-display-reset').click();
+  assert.equal(byId.get('display-easy-read').checked, false, 'Reset Defaults must uncheck Easy-Read');
+  assert.equal(rootDs.highContrast, 'false');
+
+  // System theme resolves dataset.theme="light" when matchMedia prefers-color-scheme: light matches
+  sandbox.window.matchMedia = (q) => ({ matches: /prefers-color-scheme:\s*light/i.test(q), addEventListener() {}, removeEventListener() {} });
+  const sysThemeBtn = byId.get('display-theme-system');
+  assert.ok(sysThemeBtn, 'Expected System theme button');
+  sysThemeBtn.click();
+  assert.equal(localStorage.getItem('cw-theme'), 'system');
+  assert.equal(rootDs.theme, 'light', 'System theme must follow prefers-color-scheme: light');
+  byId.get('modal-display').classList.add('hidden');
+
+  // 3. Ruleset Editor JSON import/save preserves fullRackBonus: 0 AND Challenge + Clock HUD works live
+  byId.get('btn-home-new-rules').click();
+  byId.get('btn-re-import-json').click();
+  byId.get('re-io-text').value = JSON.stringify({
+    name: 'Zero Bingo Challenge',
+    width: 7,
+    height: 7,
+    fullRackBonus: 0,
+    challengePolicy: 'DOUBLE_CHALLENGE',
+    clockMode: 'PER_TURN',
+    perTurnSeconds: 60,
+    customTileDistribution: [
+      { symbol: 'Q', count: 15, points: 10, isBlank: false },
+      { symbol: 'Z', count: 15, points: 10, isBlank: false }
+    ]
+  });
+  byId.get('btn-re-io-apply').click();
+  assert.match(byId.get('re-acc-bag-title').textContent, /Full-Rack Bonus:\s*\+0/, 'Importing fullRackBonus:0 must display +0');
+  byId.get('ruleset-editor-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+
+  const savedCustomList = JSON.parse(localStorage.getItem('cw-custom-rulesets') || '[]');
+  const savedZero = savedCustomList.find((r) => r.name === 'Zero Bingo Challenge');
+  assert.ok(savedZero, 'Expected saved Zero Bingo Challenge ruleset in localStorage');
+  assert.equal(savedZero.fullRackBonus, 0, 'Saved ruleset must preserve fullRackBonus === 0 instead of defaulting to 50');
+  assert.equal(savedZero.challengePolicy, 'DOUBLE_CHALLENGE');
+
+  // Launch saved custom ruleset in 2P Pass & Play -> play bluff -> verify Clock & Challenge HUD + retract via #btn-mode-extra
+  byId.get('btn-quick-customize').click();
+  byId.get('cfg-mode').value = 'PASS_AND_PLAY';
+  byId.get('cfg-mode').dispatchEvent({ type: 'change', target: byId.get('cfg-mode') });
+  byId.get('cfg-players').value = '2';
+  byId.get('cfg-players').dispatchEvent({ type: 'change', target: byId.get('cfg-players') });
+  byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  assert.equal(
+    await waitForCondition(() => !byId.get('screen-match').classList.contains('hidden') && byId.get('board-grid').children.length === 49),
+    true
+  );
+  assert.match(byId.get('mode-hud').textContent, /Turn Clock/i, 'Per-turn clock ruleset must render Turn Clock chip in #mode-hud');
+
+  // Place two tiles on center (3,3) and (4,3) and submit provisional play
+  const rackTiles = byId.get('rack-row').children;
+  assert.ok(rackTiles.length >= 2);
+  rackTiles[0].click();
+  byId.get('board-grid').children[3 * 7 + 3].click();
+  byId.get('rack-row').children[1].click();
+  byId.get('board-grid').children[3 * 7 + 4].click();
+  byId.get('btn-play').click();
+  assert.equal(
+    await waitForCondition(() => !byId.get('modal-handoff').classList.contains('hidden') || /Challengeable:/i.test(byId.get('mode-hud').textContent)),
+    true
+  );
+  if (!byId.get('modal-handoff').classList.contains('hidden')) {
+    byId.get('btn-handoff-reveal').click();
+  }
+  assert.equal(
+    await waitForCondition(() =>
+      /Challengeable:/i.test(byId.get('mode-hud').textContent) &&
+      !byId.get('btn-mode-extra').classList.contains('hidden') &&
+      /Challenge Play/i.test(byId.get('btn-mode-extra').textContent)
+    ),
+    true,
+    'Opponent seat should see Challengeable chip in #mode-hud and Challenge Play button'
+  );
+  byId.get('btn-mode-extra').click();
+  assert.equal(
+    await waitForCondition(() => byId.get('btn-mode-extra').classList.contains('hidden')),
+    true,
+    'Clicking Challenge Play on an invalid bluff must retract the play and clear pendingChallenge'
+  );
+  byId.get('btn-back-home').click();
+
+  // 4. Multiplayer Host In-Development toggle collapse resets selected in-dev mode back to STANDARD
+  byId.get('btn-home-play-friends').click();
+  const mpHostToggle = byId.get('btn-mp-host-in-dev-toggle');
+  assert.equal(mpHostToggle.getAttribute('aria-expanded'), 'false');
+  mpHostToggle.click();
+  assert.equal(mpHostToggle.getAttribute('aria-expanded'), 'true');
+  const mpHostMode = byId.get('mp-host-mode');
+  assert.equal(mpHostMode.children.some((o) => o.value === 'TERRITORY'), true, 'Expanding MP in-dev toggle must expose TERRITORY');
+  mpHostMode.value = 'TERRITORY';
+  mpHostMode.dispatchEvent({ type: 'change', target: mpHostMode });
+  // Collapsing toggle must reset selected in-dev mode back to STANDARD
+  mpHostToggle.click();
+  assert.equal(mpHostToggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(mpHostMode.value, 'STANDARD', 'Collapsing MP in-dev toggle must fall back from TERRITORY to STANDARD');
+  byId.get('modal-multiplayer').classList.add('hidden');
+
+  // 5. Theme Mode with custom Theme Name + 15+ words reflects custom name in match header
+  document.querySelector('[data-launch-mode="THEME_MODE"]').click();
+  byId.get('cfg-theme-category').value = 'CUSTOM';
+  byId.get('cfg-theme-category').dispatchEvent({ type: 'change', target: byId.get('cfg-theme-category') });
+  byId.get('cfg-custom-theme-name').value = 'Space Club';
+  byId.get('cfg-custom-theme-words').value = [
+    'STAR', 'MOON', 'MARS', 'ORBIT', 'COMET',
+    'SOLAR', 'LUNAR', 'VENUS', 'PLUTO', 'QUASAR',
+    'PULSAR', 'GALAXY', 'NEBULA', 'ROCKET', 'COSMOS'
+  ].join('\n');
+  byId.get('cfg-custom-theme-words').dispatchEvent({ type: 'input', target: byId.get('cfg-custom-theme-words') });
+  byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  assert.equal(
+    await waitForCondition(() =>
+      !byId.get('screen-match').classList.contains('hidden') &&
+      /Space Club/i.test(byId.get('active-ruleset-pill').textContent)
+    ),
+    true,
+    'Custom Theme Mode should display custom theme name Space Club in active match header'
+  );
+  byId.get('btn-back-home').click();
+});
+
+test('Deep Accessibility Audit regressions: landmarks, live regions, labels, 44px touch targets, reduced-motion media query, modal focus trap & inert, keyboard resume, tablist & aria-pressed sync', async () => {
+  // 1. Static HTML landmark, skip-link, live-region, tablist, and label assertions
+  assert.match(indexHtml, /id="skip-to-main"[^>]*class="skip-link"/, 'Expected #skip-to-main skip link');
+  assert.match(indexHtml, /id="a11y-announcer"[^>]*role="status"[^>]*aria-live="polite"/, 'Expected #a11y-announcer polite live region');
+  assert.match(indexHtml, /<main id="home-main-content"[^>]*tabindex="-1"/, 'Home <main> landmark must have id and tabindex=-1');
+  assert.match(indexHtml, /<main id="match-main-content"[^>]*tabindex="-1"/, 'Match <main> landmark must have id and tabindex=-1');
+  assert.match(indexHtml, /id="home-nav-rail"[^>]*aria-label="Primary navigation sidebar"/, 'Nav rail must have distinct aria-label');
+  assert.match(indexHtml, /id="home-bottom-nav"[^>]*aria-label="Primary navigation bar"/, 'Bottom nav must have distinct aria-label');
+  for (const liveId of ['reaction-toast', 'shifty-banner', 'gameover-banner']) {
+    assert.match(indexHtml, new RegExp(`id="${liveId}"[^>]*aria-live="polite"`), `#${liveId} must declare aria-live="polite"`);
+  }
+  assert.match(indexHtml, /id="mp-error-box"[^>]*role="alert"[^>]*aria-live="assertive"/, '#mp-error-box must be an assertive alert');
+  assert.match(indexHtml, /id="lookup-result"[^>]*role="status"[^>]*aria-live="polite"/, '#lookup-result must be a polite status live region');
+  assert.match(indexHtml, /id="re-io-status"[^>]*role="status"[^>]*aria-live="polite"/, '#re-io-status must be a polite status live region');
+  for (const inputId of ['mp-chat-input', 'lookup-input', 're-io-text']) {
+    assert.match(indexHtml, new RegExp(`id="${inputId}"[^>]*aria-label="[^"]+"`), `#${inputId} must have an accessible aria-label`);
+  }
+  const brushMatches = indexHtml.match(/class="[^"]*re-brush-btn[^"]*"[^>]*aria-label="[^"]+"/g) || [];
+  assert.equal(brushMatches.length, 7, 'All 7 Ruleset Editor board brushes must have descriptive aria-label');
+  assert.match(indexHtml, /id="bag-tab-tiles"[^>]*aria-selected="true"[^>]*aria-controls="bag-pane-tiles"/);
+  assert.match(indexHtml, /id="bag-tab-history"[^>]*aria-selected="false"[^>]*aria-controls="bag-pane-history"/);
+  assert.match(indexHtml, /id="bag-pane-tiles"[^>]*role="tabpanel"[^>]*aria-labelledby="bag-tab-tiles"/);
+  assert.match(indexHtml, /id="bag-pane-history"[^>]*role="tabpanel"[^>]*aria-labelledby="bag-tab-history"/);
+
+  // 2. Static CSS reduced-motion media query, sr-only/skip-link, and >=44px touch targets
+  assert.match(stylesCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)/, 'styles.css must honor OS prefers-reduced-motion');
+  assert.match(stylesCss, /\.sr-only\s*\{/, 'styles.css must define .sr-only utility');
+  assert.match(stylesCss, /\.skip-link:focus-visible\s*\{/, 'styles.css must reveal .skip-link on focus-visible');
+  for (const sel of [
+    '\\.btn-chip', '\\.btn-sm', '\\.gl-arrow-btn', '\\.gl-word-btn',
+    '\\.mode-tab', '\\.m3-seg-btn', '\\.ruleset-icon-btn', '\\.ladder-lvl-btn',
+    '\\.re-brush-btn', '\\.re-step-btn', '\\.re-chip', '\\.checkbox-row'
+  ]) {
+    const blockMatch = stylesCss.match(new RegExp(`${sel}[^{]*\\{[^}]*min-height:\\s*(\\d+)px`));
+    assert.ok(blockMatch && Number(blockMatch[1]) >= 44, `${sel} must enforce min-height >= 44px`);
+  }
+
+  // 3. Runtime reduced-motion OS default when no preference is stored
+  {
+    const dom = buildDomFromIndexHtml('');
+    dom.sandbox.window.matchMedia = (q) => ({
+      matches: /prefers-reduced-motion:\s*reduce/i.test(q),
+      addEventListener() {},
+      removeEventListener() {}
+    });
+    vm.runInNewContext(appJsSource, dom.sandbox, { filename: 'app.js' });
+    const booted = await waitForCondition(() => !dom.byId.get('screen-home').classList.contains('hidden'));
+    assert.equal(booted, true);
+    assert.equal(
+      dom.document.documentElement.dataset.reduceMotion,
+      'true',
+      'First-run display prefs must honor prefers-reduced-motion: reduce'
+    );
+  }
+
+  // 4. Runtime modal focus management, inert background, Tab trapping, Escape close & focus restoration
+  const { byId, document, sandbox } = await bootApp('');
+  const triggerBtn = byId.get('btn-home-display');
+  const displayModal = byId.get('modal-display');
+  // Nest two focusable controls inside displayModal so getModalFocusableElements exercises real trap behavior
+  const firstModalBtn = document.createElement('button');
+  firstModalBtn.id = 'test-modal-first';
+  const lastModalBtn = document.createElement('button');
+  lastModalBtn.id = 'test-modal-last';
+  displayModal.appendChild(firstModalBtn);
+  displayModal.appendChild(lastModalBtn);
+
+  triggerBtn.focus();
+  assert.equal(document.activeElement, triggerBtn);
+  triggerBtn.click();
+  assert.equal(displayModal.classList.contains('hidden'), false, 'Display modal should open');
+  assert.equal(byId.get('screen-home').inert, true, 'Background #screen-home must be inert while modal is open');
+  assert.equal(byId.get('screen-home').getAttribute('aria-hidden'), 'true', 'Background #screen-home must set aria-hidden=true');
+  assert.equal(document.activeElement, firstModalBtn, 'Opening modal must focus first focusable element inside modal');
+
+  // Shift+Tab from first element wraps to last element
+  let tabPrevented = false;
+  sandbox.dispatchEvent({ type: 'keydown', key: 'Tab', shiftKey: true, target: firstModalBtn, preventDefault() { tabPrevented = true; } });
+  assert.equal(tabPrevented, true, 'Shift+Tab on first modal focusable must preventDefault');
+  assert.equal(document.activeElement, lastModalBtn, 'Shift+Tab on first focusable must wrap focus to last');
+
+  // Tab from last element wraps back to first element
+  tabPrevented = false;
+  sandbox.dispatchEvent({ type: 'keydown', key: 'Tab', shiftKey: false, target: lastModalBtn, preventDefault() { tabPrevented = true; } });
+  assert.equal(tabPrevented, true, 'Tab on last modal focusable must preventDefault');
+  assert.equal(document.activeElement, firstModalBtn, 'Tab on last focusable must wrap focus to first');
+
+  // Display aria-pressed sync on theme & scale controls
+  byId.get('display-theme-light').click();
+  assert.equal(byId.get('display-theme-light').getAttribute('aria-pressed'), 'true');
+  assert.equal(byId.get('display-theme-dark').getAttribute('aria-pressed'), 'false');
+
+  // Escape closes modal, clears inert/aria-hidden, and restores focus to triggerBtn
+  sandbox.dispatchEvent({ type: 'keydown', key: 'Escape', target: firstModalBtn, preventDefault() {} });
+  assert.equal(displayModal.classList.contains('hidden'), true, 'Escape must close dismissible modal');
+  assert.equal(byId.get('screen-home').inert, false, 'Closing modal must clear inert on #screen-home');
+  assert.equal(byId.get('screen-home').getAttribute('aria-hidden'), null, 'Closing modal must remove aria-hidden on #screen-home');
+  assert.equal(document.activeElement, triggerBtn, 'Closing modal must restore focus to triggering control');
+
+  // 5. New game sheet (#modal-new-game) sets inert, focuses #btn-quick-play, syncs AI aria-pressed, and restores focus on Escape
+  const newGameBtn = byId.get('btn-home-new-game');
+  newGameBtn.focus();
+  newGameBtn.click();
+  assert.equal(byId.get('modal-new-game').classList.contains('hidden'), false, 'New game sheet should open');
+  assert.equal(byId.get('screen-home').inert, true, 'Background #screen-home must be inert while #modal-new-game is open');
+  assert.equal(document.activeElement, byId.get('btn-quick-play'), 'Opening #modal-new-game must focus #btn-quick-play');
+
+  const hardBand = document.querySelector('[data-ai-band="HARD"]');
+  const easyBand = document.querySelector('[data-ai-band="EASY"]');
+  assert.ok(hardBand && easyBand);
+  hardBand.click();
+  assert.equal(hardBand.getAttribute('aria-pressed'), 'true');
+  assert.equal(easyBand.getAttribute('aria-pressed'), 'false');
+
+  sandbox.dispatchEvent({ type: 'keydown', key: 'Escape', target: hardBand, preventDefault() {} });
+  assert.equal(byId.get('modal-new-game').classList.contains('hidden'), true, 'Escape must close #modal-new-game');
+  assert.equal(byId.get('screen-home').inert, false, 'Closing #modal-new-game must clear inert on #screen-home');
+  assert.equal(document.activeElement, newGameBtn, 'Closing #modal-new-game must restore focus to #btn-home-new-game');
+
+  // 6. Start a match via New game sheet, go Home, verify Enter key on #home-resume-card resumes match & updates #skip-to-main href
+  newGameBtn.click();
+  byId.get('btn-quick-play').click();
+  assert.equal(
+    await waitForCondition(() => !byId.get('screen-match').classList.contains('hidden') && byId.get('board-grid').children.length === 225),
+    true
+  );
+  assert.equal(byId.get('skip-to-main').getAttribute('href'), '#match-main-content');
+
+  // Bag modal tabs sync aria-selected
+  byId.get('btn-bag').click();
+  byId.get('bag-tab-history').click();
+  assert.equal(byId.get('bag-tab-history').getAttribute('aria-selected'), 'true');
+  assert.equal(byId.get('bag-tab-tiles').getAttribute('aria-selected'), 'false');
+  byId.get('bag-tab-tiles').click();
+  assert.equal(byId.get('bag-tab-tiles').getAttribute('aria-selected'), 'true');
+  assert.equal(byId.get('bag-tab-history').getAttribute('aria-selected'), 'false');
+  sandbox.dispatchEvent({ type: 'keydown', key: 'Escape', target: byId.get('bag-tab-tiles'), preventDefault() {} });
+
+  byId.get('btn-back-home').click();
+  assert.equal(byId.get('skip-to-main').getAttribute('href'), '#home-main-content');
+  assert.equal(byId.get('home-resume-section').classList.contains('hidden'), false);
+  let resumePrevented = false;
+  byId.get('home-resume-card').dispatchEvent({
+    type: 'keydown',
+    key: 'Enter',
+    target: byId.get('home-resume-card'),
+    preventDefault() { resumePrevented = true; }
+  });
+  assert.equal(resumePrevented, true, 'Enter on #home-resume-card must preventDefault');
+  assert.equal(byId.get('screen-match').classList.contains('hidden'), false, 'Enter on #home-resume-card must resume match');
+});
+
 
 
 

@@ -1,6 +1,8 @@
 package com.competitivewords.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -46,6 +48,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.competitivewords.app.ui.theme.LocalAccessibilitySettings
 import com.competitivewords.app.R
 import com.competitivewords.app.ui.theme.AccessibilitySettings
 import com.competitivewords.app.ui.theme.BoardPalette
@@ -94,16 +97,21 @@ internal fun MatchFloatingScoreBadge(
     val pillH = with(density) { 30.dp.toPx() }
     val marginPx = with(density) { 8.dp.toPx() }
 
+    val reduceMotion = LocalAccessibilitySettings.current.reduceMotion
     AnimatedVisibility(
         visible = visible && center != null && livePreview != null,
         // Pin to the physical top-left: the badge uses an absolute offset, and the board's Box would
         // otherwise place this root at its right edge in RTL.
         modifier = Modifier.fillMaxSize().wrapContentSize(AbsoluteAlignment.TopLeft),
-        enter = fadeIn() + scaleIn(
-            initialScale = 0.72f,
-            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
-        ),
-        exit = fadeOut() + scaleOut(targetScale = 0.8f)
+        enter = if (reduceMotion) {
+            EnterTransition.None
+        } else {
+            fadeIn() + scaleIn(
+                initialScale = 0.72f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
+            )
+        },
+        exit = if (reduceMotion) ExitTransition.None else fadeOut() + scaleOut(targetScale = 0.8f)
     ) {
         if (center != null && bounds != null && livePreview != null) {
             val rawX = center.first + with(density) { 14.dp.toPx() }

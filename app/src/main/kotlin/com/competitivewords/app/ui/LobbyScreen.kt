@@ -7,6 +7,12 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -31,6 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -41,6 +48,7 @@ import com.competitivewords.app.R
 import com.competitivewords.app.firebase.RoomStatus
 import com.competitivewords.app.ui.theme.AccessibilitySettings
 import com.competitivewords.app.ui.theme.BoardPalette
+import com.competitivewords.app.ui.theme.LocalAccessibilitySettings
 import com.competitivewords.app.ui.theme.ThemePreference
 import com.competitivewords.core.ai.AiDifficulty
 import com.competitivewords.core.model.AiStyle
@@ -497,6 +505,9 @@ fun LobbyScreen(
                                 LaunchedEffect(isInDevVariantSelected) {
                                     if (isInDevVariantSelected) inDevVariantsExpanded = true
                                 }
+                                val inDevExpandedState = tr(R.string.a11y_state_expanded)
+                                val inDevCollapsedState = tr(R.string.a11y_state_collapsed)
+                                val lobbyReduceMotion = LocalAccessibilitySettings.current.reduceMotion
                                 Surface(
                                     onClick = { inDevVariantsExpanded = !inDevVariantsExpanded },
                                     shape = RoundedCornerShape(12.dp),
@@ -506,6 +517,9 @@ fun LobbyScreen(
                                         .fillMaxWidth()
                                         .padding(top = 4.dp)
                                         .defaultMinSize(minHeight = 48.dp)
+                                        .semantics {
+                                            stateDescription = if (inDevVariantsExpanded) inDevExpandedState else inDevCollapsedState
+                                        }
                                         .testTag("lobby_in_dev_modes_toggle")
                                 ) {
                                     Row(
@@ -541,7 +555,11 @@ fun LobbyScreen(
                                         )
                                     }
                                 }
-                                AnimatedVisibility(visible = inDevVariantsExpanded) {
+                                AnimatedVisibility(
+                                    visible = inDevVariantsExpanded,
+                                    enter = if (lobbyReduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                                    exit = if (lobbyReduceMotion) ExitTransition.None else fadeOut() + shrinkVertically()
+                                ) {
                                     Column(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)

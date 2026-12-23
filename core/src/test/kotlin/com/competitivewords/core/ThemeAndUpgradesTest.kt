@@ -354,4 +354,28 @@ class ThemeAndUpgradesTest {
         assertTrue(RackLeaveEvaluator.CoachMode.DEFENSIVE_CONTROL in RackLeaveEvaluator.CoachMode.entries)
         assertTrue(RackLeaveEvaluator.CoachMode.BINGO_HUNTER in RackLeaveEvaluator.CoachMode.entries)
     }
+
+    @Test
+    fun customWordInputAndSanitizeName_trimUnicodeNonDecimalDigitsAndEnforceBounds() {
+        // Superscripts/fractions (\p{No}) and emoji surrogate pairs around words should be trimmed,
+        // while embedded decimal digits cause the token to be ignored.
+        val raw = "  apple², 🍌banana½; CHERRY! apple, a, toolongwordexceeding13, café, word9,   star|MOON/sun "
+        val parsed = ThemeModeEngine.parseCustomWordInput(raw)
+
+        assertEquals(listOf("APPLE", "BANANA", "CHERRY", "MOON", "STAR", "SUN"), parsed.words)
+        assertEquals("Duplicate 'apple' must be counted once", 1, parsed.duplicateCount)
+        // Ignored: "a" (len 1), "toolongwordexceeding13" (len > 13), "café" (non A-Z), "word9" (contains digit 9)
+        assertEquals(4, parsed.ignoredTokenCount)
+
+        val emptyParsed = ThemeModeEngine.parseCustomWordInput("   \n\t  ")
+        assertTrue(emptyParsed.words.isEmpty())
+        assertEquals(0, emptyParsed.ignoredTokenCount)
+        assertEquals(0, emptyParsed.duplicateCount)
+
+        // sanitizeCustomName collapses internal whitespace and clamps to MAX_CUSTOM_NAME_LENGTH
+        assertEquals("Space Club", ThemeModeEngine.sanitizeCustomName("  Space   \t\n  Club  "))
+        val longName = ThemeModeEngine.sanitizeCustomName("A".repeat(ThemeModeEngine.MAX_CUSTOM_NAME_LENGTH + 15))
+        assertEquals(ThemeModeEngine.MAX_CUSTOM_NAME_LENGTH, longName.length)
+    }
 }
+

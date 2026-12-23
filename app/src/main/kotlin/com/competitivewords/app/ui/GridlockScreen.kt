@@ -43,8 +43,11 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -440,7 +443,7 @@ private fun GridlockHudStrip(
                                 else tr(R.string.gridlock_delta_negative, scoreDelta),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (scoreDelta > 0) Color(0xFF0D9488) else MaterialTheme.colorScheme.error
+                                color = if (scoreDelta > 0) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
                             )
                         }
                     }
@@ -468,7 +471,7 @@ private fun GridlockHudStrip(
                                 else tr(R.string.gridlock_delta_negative, wordsDelta),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (wordsDelta > 0) Color(0xFF0D9488) else MaterialTheme.colorScheme.error
+                                color = if (wordsDelta > 0) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
                             )
                         }
                     }
@@ -504,7 +507,12 @@ private fun GridlockHudStrip(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.semantics(mergeDescendants = true) {
+                        contentDescription = "$stars of 3 stars"
+                    }
+                ) {
                     repeat(3) { idx ->
                         Icon(
                             imageVector = Icons.Default.Star,
@@ -546,7 +554,10 @@ private fun GridlockResultBanner(
         color = if (stars >= 3) MaterialTheme.colorScheme.tertiaryContainer
         else MaterialTheme.colorScheme.primaryContainer,
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth().testTag("gridlock_result_card")
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .testTag("gridlock_result_card")
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -561,14 +572,21 @@ private fun GridlockResultBanner(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    repeat(3) { idx ->
-                        Icon(
-                            imageVector = Icons.Default.Star,
-                            contentDescription = null,
-                            tint = if (idx < stars) Color(0xFFFFB300)
-                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f),
-                            modifier = Modifier.size(20.dp)
-                        )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.semantics(mergeDescendants = true) {
+                            contentDescription = "$stars of 3 stars"
+                        }
+                    ) {
+                        repeat(3) { idx ->
+                            Icon(
+                                imageVector = Icons.Default.Star,
+                                contentDescription = null,
+                                tint = if (idx < stars) Color(0xFFFFB300)
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                     Spacer(Modifier.width(6.dp))
                     Text(

@@ -73,6 +73,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           cache-provider: basic
+          cache-read-only: ${{ github.event.pull_request.head.repo.fork == true }}
 
       - name: Run core unit tests
         run: ./gradlew :core:test --max-workers=$(nproc) -Pkotlin.incremental=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx2g -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace
@@ -110,9 +111,21 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           cache-provider: basic
+          cache-read-only: ${{ github.event.pull_request.head.repo.fork == true }}
+
+      - name: Cache Kotlin/Wasm toolchains (Node, Yarn, Binaryen)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/nodejs
+            ~/.gradle/yarn
+            ~/.gradle/binaryen
+          key: wasm-toolchains-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'web/build.gradle.kts') }}
+          restore-keys: |
+            wasm-toolchains-${{ runner.os }}-
 
       - name: Build Kotlin/Wasm browser distribution
-        run: ./gradlew :web:wasmJsBrowserDistribution -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx3g -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace
+        run: ./gradlew :web:wasmJsBrowserDistribution --max-workers=$(nproc) -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx3g -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace
 
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
@@ -227,6 +240,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           cache-provider: basic
+          cache-read-only: ${{ github.event.pull_request.head.repo.fork == true }}
 
       - name: Cache Robolectric Android SDK jars
         uses: actions/cache@v4
@@ -341,6 +355,16 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      - name: Cache npm and Firestore Emulator
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.npm
+            ~/.cache/firebase/emulators
+          key: firestore-rules-tools-${{ runner.os }}-${{ hashFiles('firestore.rules', 'firestore.test.js') }}
+          restore-keys: |
+            firestore-rules-tools-${{ runner.os }}-
 
       - name: Install Firebase CLI & Rules Unit Testing SDK
         run: |

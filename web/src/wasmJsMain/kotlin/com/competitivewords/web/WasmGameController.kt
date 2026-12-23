@@ -221,6 +221,18 @@ internal object WasmGameController {
                     }
                 }
             }
+            int("growingBoardTotalStages", GrowingBoardEngine.STAGES.size)
+            arr("growingBoardMilestones") {
+                for (st in GrowingBoardEngine.STAGES.take(15)) {
+                    obj {
+                        int("stageIndex", st.stageIndex)
+                        int("boardSize", st.boardSize)
+                        int("scoreThreshold", st.scoreThreshold)
+                        int("bagTilesAdded", st.bagTilesAdded)
+                        str("rewardType", st.rewardType.name)
+                    }
+                }
+            }
             arr("quickReactions") {
                 for (qr in GameCatalog.quickReactions) {
                     obj {

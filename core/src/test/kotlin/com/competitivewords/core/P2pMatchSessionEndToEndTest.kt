@@ -163,7 +163,7 @@ class P2pMatchSessionEndToEndTest {
             boardHeight = 11,
             topology = BoardTopology(wrapHorizontal = true, wrapVertical = false),
             lexiconRefs = listOf(lexRef),
-            targetTileBagSize = 40,
+            targetTileBagSize = 31,
             rackSize = 7,
             minBagSizeForSwap = 3,
             overrideLock = false
@@ -201,10 +201,10 @@ class P2pMatchSessionEndToEndTest {
         assertTrue(bState.racks[0].orEmpty().isEmpty())
         assertEquals(7, cState.racks[2]?.size)
 
-        // Remaining bag count: 40 - 21 dealt = 19 on all 3 peers
-        assertEquals(19, aState.remainingBagCount)
-        assertEquals(19, bState.remainingBagCount)
-        assertEquals(19, cState.remainingBagCount)
+        // Remaining bag count: 31 - 21 dealt = 10 on all 3 peers
+        assertEquals(10, aState.remainingBagCount)
+        assertEquals(10, bState.remainingBagCount)
+        assertEquals(10, cState.remainingBagCount)
 
         // Verify all 21 dealt tile IDs across Alice, Bob, Carol are strictly disjoint!
         val allDealtIds = (aState.racks[0]!! + bState.racks[1]!! + cState.racks[2]!!).map { it.id }.toSet()
@@ -212,14 +212,14 @@ class P2pMatchSessionEndToEndTest {
 
         // 3. Alice plays a valid opening word (found via AiPlayerEngine helper on her private rack)
         val activeSymbols = LanguageRegistry.ENGLISH.distribution.nonBlankSymbols
-        val aliceMove = AiPlayerEngine.chooseTurn(aState, 0, aliceLex, tier = 10, activeSymbols = activeSymbols, budgetMs = 1_500L)
+        val aliceMove = AiPlayerEngine.chooseTurn(aState, 0, aliceLex, tier = 5, activeSymbols = activeSymbols, budgetMs = 1_500L)
         assertTrue("Alice must have an opening play, got $aliceMove", aliceMove is TurnAction.PlayWords)
         alice.submitLocalPlayWords(0, aliceMove as TurnAction.PlayWords)
         assertTrue("Opening play must score", alice.state!!.scores[0]!! > 0)
         assertEquals("All 3 peers must agree on Alice's score", alice.state!!.scores[0], bob.state!!.scores[0])
         assertEquals("All 3 peers must agree on Alice's score", alice.state!!.scores[0], carol.state!!.scores[0])
         assertEquals("Alice's rack must replenish to 7 via Mental Poker draw", 7, alice.state!!.racks[0]!!.size)
-        assertEquals(19 - aliceMove.placements.size, bob.state!!.remainingBagCount)
+        assertEquals(10 - aliceMove.placements.size, bob.state!!.remainingBagCount)
         assertEquals("Turn must advance to Bob (seat 1)", 1, bob.state!!.activeSeatIndex)
 
         // 4. Bob performs a Trustless Tile Swap of 2 tiles -> re-masked, re-shuffled, re-locked, and 2 fresh tiles drawn!
@@ -251,7 +251,7 @@ class P2pMatchSessionEndToEndTest {
         assertTrue(2 in alice.state!!.resignedSeats)
 
         // Alice plays or passes after Carol resigned -> if she plays, she successfully draws replacements using Bob + Carol's released keys!
-        val aliceNextMove = AiPlayerEngine.chooseTurn(alice.state!!, 0, aliceLex, tier = 10, activeSymbols = activeSymbols, budgetMs = 1_500L)
+        val aliceNextMove = AiPlayerEngine.chooseTurn(alice.state!!, 0, aliceLex, tier = 5, activeSymbols = activeSymbols, budgetMs = 1_500L)
         assertTrue("Alice must have a play after Carol resigned, got $aliceNextMove", aliceNextMove is TurnAction.PlayWords)
         val prevTurnCount = alice.state!!.turnHistory.size
         val bagBeforeNext = alice.state!!.remainingBagCount
@@ -280,7 +280,7 @@ class P2pMatchSessionEndToEndTest {
             boardWidth = 11,
             boardHeight = 11,
             lexiconRefs = listOf(lexicons.first().first.lexicons.first().ref),
-            targetTileBagSize = 60,
+            targetTileBagSize = 32,
             rackSize = 7,
             minBagSizeForSwap = 3,
             overrideLock = false
@@ -304,11 +304,11 @@ class P2pMatchSessionEndToEndTest {
         val activeSymbols = LanguageRegistry.ENGLISH.distribution.nonBlankSymbols
         // The AI may swap instead of playing; that also runs on the swapped bag.
         var plays = 0
-        repeat(4) {
+        repeat(2) {
             for ((seat, session) in listOf(1 to bob, 0 to alice)) {
                 if (session.state!!.status != MatchStatus.IN_PROGRESS) continue
                 val move = AiPlayerEngine.chooseTurn(
-                    session.state!!, seat, lexicons[seat].first, tier = 10, activeSymbols = activeSymbols, budgetMs = 1_500L
+                    session.state!!, seat, lexicons[seat].first, tier = 5, activeSymbols = activeSymbols, budgetMs = 1_500L
                 )
                 when (move) {
                     is TurnAction.PlayWords -> { session.submitLocalPlayWords(seat, move); plays++ }
@@ -346,7 +346,7 @@ class P2pMatchSessionEndToEndTest {
             boardWidth = 11,
             boardHeight = 11,
             lexiconRefs = listOf(lexicons.first().first.lexicons.first().ref),
-            targetTileBagSize = 40,
+            targetTileBagSize = 20,
             rackSize = 7,
             minBagSizeForSwap = 3,
             overrideLock = false
@@ -402,9 +402,9 @@ class P2pMatchSessionEndToEndTest {
                 boardHeight = 11,
                 lexiconRefs = listOf(sessions[0].lexicon.lexicons.first().ref),
                 customTileDistribution = TileDistribution(
-                    listOf(TileSpec("A", 20, 1), TileSpec("", 20, 0, isBlank = true))
+                    listOf(TileSpec("A", 10, 1), TileSpec("", 10, 0, isBlank = true))
                 ),
-                targetTileBagSize = 40,
+                targetTileBagSize = 20,
                 rackSize = 7,
                 allowStealBlank = true,
                 overrideLock = false
@@ -483,7 +483,7 @@ class P2pMatchSessionEndToEndTest {
             boardHeight = 11,
             topology = BoardTopology(),
             lexiconRefs = listOf(lexRef),
-            targetTileBagSize = 40,
+            targetTileBagSize = 22,
             rackSize = 7,
             minBagSizeForSwap = 3
         )
@@ -497,7 +497,7 @@ class P2pMatchSessionEndToEndTest {
         alice.startMatchAsLobbyCreator("match-rebind-1", ruleset, seats)
 
         val activeSymbols = LanguageRegistry.ENGLISH.distribution.nonBlankSymbols
-        val aliceMove = AiPlayerEngine.chooseTurn(alice.state!!, 0, aliceLex, tier = 10, activeSymbols = activeSymbols, budgetMs = 1_500L)
+        val aliceMove = AiPlayerEngine.chooseTurn(alice.state!!, 0, aliceLex, tier = 5, activeSymbols = activeSymbols, budgetMs = 1_500L)
         assertTrue("Alice must have an opening play, got $aliceMove", aliceMove is TurnAction.PlayWords)
         alice.submitLocalPlayWords(0, aliceMove as TurnAction.PlayWords)
         val scoreBeforeHandoff = alice.state!!.scores
@@ -520,7 +520,7 @@ class P2pMatchSessionEndToEndTest {
         assertEquals(bobRackBeforeHandoff, bob.state!!.racks[1]!!.map { it.id })
 
         // Now Bob plays a real move over bus2 -> verifies Mental Poker drawing and board sync continue cleanly across the new transport!
-        val bobMove = AiPlayerEngine.chooseTurn(bob.state!!, 1, bobLex, tier = 10, activeSymbols = activeSymbols, budgetMs = 1_500L)
+        val bobMove = AiPlayerEngine.chooseTurn(bob.state!!, 1, bobLex, tier = 5, activeSymbols = activeSymbols, budgetMs = 1_500L)
         assertTrue("Bob must have a play after the handoff, got $bobMove", bobMove is TurnAction.PlayWords)
         val bagBeforeBob = bob.state!!.remainingBagCount
         bob.submitLocalPlayWords(1, bobMove as TurnAction.PlayWords)

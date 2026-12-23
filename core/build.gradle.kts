@@ -24,7 +24,7 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
   maxHeapSize = "768m"
-  maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 2)
+  maxParallelForks = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
   testLogging {
     events("failed")
     exceptionFormat = TestExceptionFormat.FULL

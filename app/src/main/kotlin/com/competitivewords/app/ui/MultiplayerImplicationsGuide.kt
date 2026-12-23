@@ -2,6 +2,12 @@ package com.competitivewords.app.ui
 
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.competitivewords.app.R
+import com.competitivewords.app.ui.theme.LocalAccessibilitySettings
 
 private enum class ImplicationFilter(@StringRes val labelRes: Int) {
     ALL(R.string.mp_guide_filter_all),
@@ -350,7 +357,7 @@ fun MultiplayerImplicationsDialog(
                                         onClick = { selectedFilter = filter },
                                         label = { Text(tr(filter.labelRes)) },
                                         modifier = Modifier
-                                            .defaultMinSize(minHeight = 44.dp)
+                                            .defaultMinSize(minHeight = 48.dp)
                                             .testTag("mp_guide_filter_${filter.name.lowercase()}")
                                     )
                                 }
@@ -546,7 +553,12 @@ private fun MultiplayerImplicationCard(
                 )
             }
 
-            AnimatedVisibility(visible = isExpanded) {
+            val reduceMotion = LocalAccessibilitySettings.current.reduceMotion
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = if (reduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                exit = if (reduceMotion) ExitTransition.None else fadeOut() + shrinkVertically()
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

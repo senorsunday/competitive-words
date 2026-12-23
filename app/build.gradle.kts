@@ -81,7 +81,7 @@ android {
         // JDK, Conscrypt's server sockets read InetAddress internals by reflection, so the HTTPS web host
         // test needs java.net opened to it.
         test.jvmArgs("--add-opens", "java.base/java.net=ALL-UNNAMED")
-        test.maxHeapSize = "1280m"
+        test.maxHeapSize = "1536m"
         test.maxParallelForks = 1
         test.testLogging {
           events("failed")

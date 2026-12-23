@@ -2017,5 +2017,193 @@ test('PR #3 CodeRabbit Wasm fixes: board pattern export/import, zero-blank dist,
   assert.equal(badMixedRows.ok, false, 'JSON board rows with null elements must be rejected');
 });
 
+test('Deep WASM edge cases: malformed item targets, engine declines, mixed FFA_GROWING, Unicode theme trimming, failed challenges, chess forfeit, and compact # board rows', () => {
+  api.init(2026);
+  assert.equal(j(api.loadLexicon('en', 'English', englishLexText)).ok, true);
 
+  // 1. parseItemTargetOrNull rejects malformed targetTileIds and malformed BOARD_WORD coords
+  const itemStart = j(api.startMode(JSON.stringify({
+    gameMode: 'ITEM_MODE',
+    mode: 'PASS_AND_PLAY',
+    playerCount: 2,
+    language: 'en',
+    boardSize: 9,
+    starterItemsOnly: true,
+    seed: 1201
+  })));
+  assert.equal(itemStart.ok, true);
+  const starterId = itemStart.state.itemMode.inventory[0]?.instanceId;
+  assert.ok(starterId, 'Expected starter item instanceId');
+  const badTileIds = j(api.applySeatAction(0, JSON.stringify({
+    type: 'USE_ITEM',
+    instanceId: starterId,
+    targetKind: 'RACK_TILES',
+    targetTileIds: [1, 'bad']
+  })));
+  assert.equal(badTileIds.ok, false, 'Malformed targetTileIds must be rejected');
+  const badWordCoords = j(api.applySeatAction(0, JSON.stringify({
+    type: 'USE_ITEM',
+    instanceId: starterId,
+    targetKind: 'BOARD_WORD',
+    coords: [{ x: 'nope', y: 0 }]
+  })));
+  assert.equal(badWordCoords.ok, false, 'Malformed BOARD_WORD coords must be rejected');
 
+  // 2. Engine decline checks: GRIDLOCK_SHIFT delta:0, BLITZ_DUMP while paused, BLITZ_PAUSE after FINISH
+  const gl = j(api.startMode(JSON.stringify({ gameMode: 'GRIDLOCK_SMALL', language: 'en', seed: 1202 })));
+  assert.equal(gl.ok, true);
+  const noopShift = j(api.applySeatAction(0, JSON.stringify({ type: 'GRIDLOCK_SHIFT', axis: 'ROW', index: 0, delta: 0 })));
+  assert.equal(noopShift.ok, false, 'GRIDLOCK_SHIFT with delta 0 must be rejected');
+
+  const blitz = j(api.startMode(JSON.stringify({ gameMode: 'SPEED_BLITZ', language: 'en', seed: 1203 })));
+  assert.equal(blitz.ok, true);
+  assert.equal(j(api.applySeatAction(0, JSON.stringify({ type: 'BLITZ_PAUSE' }))).ok, true);
+  assert.equal(j(api.applySeatAction(0, JSON.stringify({ type: 'FINISH' }))).ok, true);
+  const dumpAfterFinish = j(api.applySeatAction(0, JSON.stringify({ type: 'BLITZ_DUMP' })));
+  assert.equal(dumpAfterFinish.ok, false, 'BLITZ_DUMP after FINISH must be rejected');
+  const pauseAfterFinish = j(api.applySeatAction(0, JSON.stringify({ type: 'BLITZ_PAUSE' })));
+  assert.equal(pauseAfterFinish.ok, false, 'BLITZ_PAUSE after FINISH must be rejected');
+
+  // 3. Mixed Humans + AI Bot in FFA_GROWING conserves tiles and scales bag beyond 2-player baseline
+  const ffaGrow2p = j(api.startMode(JSON.stringify({
+    gameMode: 'FFA_GROWING',
+    language: 'en',
+    seed: 1204,
+    seats: [
+      { playerId: 'h1', displayName: 'Host', kind: 'HUMAN' },
+      { playerId: 'h2', displayName: 'Guest', kind: 'HUMAN' }
+    ]
+  })));
+  assert.equal(ffaGrow2p.ok, true);
+  const pool2p = ffaGrow2p.state.remainingBagCount +
+    j(api.getStateForSeat(0)).state.rack.length +
+    j(api.getStateForSeat(1)).state.rack.length;
+
+  const ffaGrowMixed = j(api.startMode(JSON.stringify({
+    gameMode: 'FFA_GROWING',
+    language: 'en',
+    seed: 1204,
+    seats: [
+      { playerId: 'h1', displayName: 'Host', kind: 'HUMAN' },
+      { playerId: 'h2', displayName: 'Guest', kind: 'HUMAN' },
+      { playerId: 'b1', displayName: 'Bot', kind: 'AI', aiTier: 4 }
+    ]
+  })));
+  assert.equal(ffaGrowMixed.ok, true, `Mixed FFA_GROWING failed: ${ffaGrowMixed.error}`);
+  assert.equal(ffaGrowMixed.state.seats.length, 3);
+  assert.equal(ffaGrowMixed.state.seats.filter((s) => s.kind === 'AI').length, 1);
+  const s0 = j(api.getStateForSeat(0)).state;
+  const s1 = j(api.getStateForSeat(1)).state;
+  const s2 = j(api.getStateForSeat(2)).state;
+  const pool3p = s0.remainingBagCount + s0.rack.length + s1.rack.length + s2.rack.length;
+  assert.ok(pool3p > pool2p, `3-seat FFA_GROWING tile pool (${pool3p}) should exceed 2-seat pool (${pool2p})`);
+  const allTileIds = [...s0.rack, ...s1.rack, ...s2.rack].map((t) => t.id);
+  assert.equal(new Set(allTileIds).size, allTileIds.length, 'All 3 FFA_GROWING racks must be disjoint');
+  assert.equal(j(api.tickSession(500)).ok, true);
+
+  // 4. WASM CorePlatform \p{Nd}: superscripts/fractions (², ½) are trimmed in Theme Mode customThemeWords
+  const customWordsRaw = [
+    'APPLE²', 'BANANA½', 'CHERRY!', 'DATES', 'ELDER',
+    'FIGGY', 'GRAPE', 'HONEY', 'KIWIS', 'LEMON',
+    'MANGO', 'OLIVE', 'PEACH', 'PLUMS', 'MELON'
+  ].join(', ');
+  const themeRes = j(api.startMode(JSON.stringify({
+    gameMode: 'THEME_MODE',
+    mode: 'PASS_AND_PLAY',
+    playerCount: 2,
+    language: 'en',
+    customThemeName: 'Fruit Lab',
+    customThemeWords: customWordsRaw,
+    seed: 1205
+  })));
+  assert.equal(themeRes.ok, true, `Custom theme with Unicode superscripts/fractions failed: ${themeRes.error}`);
+  assert.match(themeRes.state.rulesetName, /Fruit Lab/);
+  assert.equal(j(api.lookupWord('apple')).valid, true, 'APPLE² must trim ² and be valid in custom theme');
+  assert.equal(j(api.lookupWord('banana')).valid, true, 'BANANA½ must trim ½ and be valid in custom theme');
+  assert.equal(j(api.lookupWord('quartz')).valid, false, 'Out-of-theme word must be invalid in custom theme');
+
+  // 5. Standard CHALLENGE failed paths: FIVE_POINT_PENALTY (+5 to mover, challenger keeps turn) & DOUBLE_CHALLENGE (challenger loses turn)
+  const makeValidChallengeMatch = (policy) => {
+    const res = j(api.startMode(JSON.stringify({
+      gameMode: 'STANDARD',
+      mode: 'PASS_AND_PLAY',
+      playerCount: 2,
+      language: 'en',
+      seed: 1206,
+      customRuleset: JSON.stringify({
+        id: `failed-chall-${policy}`,
+        name: `Challenge ${policy}`,
+        width: 7,
+        height: 7,
+        challengePolicy: policy,
+        customTileDistribution: [
+          { symbol: 'A', count: 15, points: 1, isBlank: false },
+          { symbol: 'T', count: 15, points: 1, isBlank: false }
+        ]
+      })
+    })));
+    assert.equal(res.ok, true);
+    const r0 = res.state.rack;
+    const tileA = r0.find((t) => t.symbol === 'A');
+    const tileT = r0.find((t) => t.symbol === 'T');
+    assert.ok(tileA && tileT, 'Rack should contain A and T');
+    const play = j(api.applySeatAction(0, JSON.stringify({
+      type: 'PLAY',
+      placements: [
+        { x: 3, y: 3, tileId: tileA.id },
+        { x: 4, y: 3, tileId: tileT.id }
+      ]
+    })));
+    assert.equal(play.ok, true, `Valid provisional play AT failed: ${play.error}`);
+    return play.state;
+  };
+
+  const fivePtAfterPlay = makeValidChallengeMatch('FIVE_POINT_PENALTY');
+  const moverScoreBeforeFive = fivePtAfterPlay.seats[0].score;
+  const fivePtFailed = j(api.applySeatAction(1, JSON.stringify({ type: 'CHALLENGE' })));
+  assert.equal(fivePtFailed.ok, true);
+  assert.equal(fivePtFailed.state.seats[0].score, moverScoreBeforeFive + 5, 'Failed FIVE_POINT_PENALTY challenge awards +5 pts to mover');
+  assert.equal(fivePtFailed.state.activeSeatIndex, 1, 'Challenger keeps turn after failed FIVE_POINT_PENALTY challenge');
+  assert.equal(fivePtFailed.state.board.tiles.length, 2, 'Valid tiles remain on board after failed challenge');
+
+  const dblAfterPlay = makeValidChallengeMatch('DOUBLE_CHALLENGE');
+  const moverScoreBeforeDbl = dblAfterPlay.seats[0].score;
+  const dblFailed = j(api.applySeatAction(1, JSON.stringify({ type: 'CHALLENGE' })));
+  assert.equal(dblFailed.ok, true);
+  assert.equal(dblFailed.state.seats[0].score, moverScoreBeforeDbl, 'DOUBLE_CHALLENGE does not add 5 pts');
+  assert.equal(dblFailed.state.activeSeatIndex, 0, 'Challenger forfeits turn back to seat 0 on failed DOUBLE_CHALLENGE');
+  assert.equal(dblFailed.state.board.tiles.length, 2);
+
+  // 6. CHESS_CLOCK with FORFEIT_ON_EXPIRY finishes the match when active player's clock hits 0 (min chessTotalSeconds = 60)
+  const chessForfeit = j(api.startMode(JSON.stringify({
+    gameMode: 'STANDARD',
+    mode: 'PASS_AND_PLAY',
+    playerCount: 2,
+    language: 'en',
+    seed: 1207,
+    customRuleset: JSON.stringify({
+      id: 'chess-forfeit-test',
+      name: 'Chess Forfeit 60s',
+      width: 7,
+      height: 7,
+      clockMode: 'CHESS_CLOCK',
+      chessTotalSeconds: 60,
+      overtimePolicy: 'FORFEIT_ON_EXPIRY'
+    })
+  })));
+  assert.equal(chessForfeit.ok, true);
+  let forfeited = null;
+  for (let i = 0; i < 12; i++) {
+    forfeited = j(api.tickSession(5000));
+  }
+  assert.equal(forfeited.ok, true);
+  assert.equal(forfeited.state.status, 'FINISHED', 'FORFEIT_ON_EXPIRY must finish match when chess clock expires');
+
+  // 7. Compact ASCII board rows starting with # (BLOCKED) must NOT be discarded as comments
+  const compactBlocked = j(api.parseBoardPattern('#..#\n....\n....\n#..#'));
+  assert.equal(compactBlocked.ok, true, `Compact # board pattern failed: ${compactBlocked.error}`);
+  assert.equal(compactBlocked.width, 4);
+  assert.equal(compactBlocked.height, 4);
+  const blockedCorners = compactBlocked.overrides.filter((o) => o.bonus === 'BLOCKED');
+  assert.equal(blockedCorners.length, 4, 'All 4 # corner squares must be parsed as BLOCKED');
+});

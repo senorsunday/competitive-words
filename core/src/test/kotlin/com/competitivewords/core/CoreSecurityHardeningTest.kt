@@ -117,7 +117,7 @@ class CoreSecurityHardeningTest {
             boardHeight = 11,
             topology = BoardTopology(wrapHorizontal = false, wrapVertical = false),
             lexiconRefs = listOf(single.ref),
-            targetTileBagSize = 40,
+            targetTileBagSize = 20,
             rackSize = 7,
             minBagSizeForSwap = 3,
             overrideLock = false
@@ -397,7 +397,7 @@ class CoreSecurityHardeningTest {
             boardHeight = 11,
             topology = BoardTopology(),
             lexiconRefs = listOf(single.ref),
-            targetTileBagSize = 40,
+            targetTileBagSize = 20,
             rackSize = 7,
             minBagSizeForSwap = 3
         )

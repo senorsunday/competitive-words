@@ -83,7 +83,7 @@ class GrowingBoardBalanceTest {
         data class TrialKey(val tier: Int, val seed: Int)
         val sub9Tiers = listOf(5, 7, 8)
         val allTrials = (sub9Tiers + 10).flatMap { tier -> seeds.map { seed -> TrialKey(tier, seed) } }
-        val pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(2, 3))
+        val pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
         val trialResults = try {
             val futures = allTrials.associateWith { key ->
                 pool.submit(Callable { runSoloTrial(key.tier, key.seed) })

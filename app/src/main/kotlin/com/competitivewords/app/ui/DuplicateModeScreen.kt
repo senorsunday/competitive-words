@@ -21,6 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -380,13 +383,24 @@ fun DuplicateModeScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
                 ) {
                     remainingRack.forEach { tile ->
+                        val tileDesc = if (tile.isBlank) {
+                            tr(R.string.match_a11y_blank_tile, tile.points)
+                        } else {
+                            tr(R.string.match_a11y_letter_tile, tile.symbol, tile.points)
+                        }
                         Surface(
                             color = BoardPalette.tileFaceColor(a11y.tileTheme),
                             shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(1.5.dp, BoardPalette.tileBorderColor(a11y.tileTheme)),
                             modifier = Modifier
-                                .size(46.dp)
-                                .clickable(enabled = !uiState.duplicateLoading) {
+                                .size(48.dp)
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = tileDesc
+                                }
+                                .clickable(
+                                    enabled = !uiState.duplicateLoading,
+                                    role = Role.Button
+                                ) {
                                     var target: Coord? = cursor
                                     var steps = 0
                                     while (

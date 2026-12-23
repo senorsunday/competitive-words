@@ -71,14 +71,15 @@ class VerifiableTileBagTest {
         val sessions = profiles.mapIndexed { i, prof ->
             P2pMatchSession(prof, bus.register(prof.publicKeyHex), lexicons[i].first, lexicons[i].second, SecureRandom())
         }
+        val rackSize = if (players >= 4) 4 else 5
         val ruleset = Ruleset(
             id = "verifiable-bag",
             name = "Verifiable bag",
             boardWidth = 11,
             boardHeight = 11,
             lexiconRefs = listOf(lexicons.first().first.lexicons.first().ref),
-            targetTileBagSize = 40,
-            rackSize = 7,
+            targetTileBagSize = 20,
+            rackSize = rackSize,
             minBagSizeForSwap = 3,
             overrideLock = false
         )
@@ -164,7 +165,7 @@ class VerifiableTileBagTest {
         // Honest swap by Alice (seat 0).
         val before = alice.state!!.remainingBagCount
         alice.submitLocalTileSwap(0, alice.state!!.racks[0]!!.map { it.id }.take(2))
-        assertEquals(7, alice.state!!.racks[0]!!.size)
+        assertEquals(t.ruleset.rackSize, alice.state!!.racks[0]!!.size)
         assertEquals(before, bob.state!!.remainingBagCount)
         assertEquals(1, carol.state!!.activeSeatIndex)
         assertTrue(t.violations.isEmpty())

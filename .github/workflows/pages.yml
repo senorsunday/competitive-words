@@ -50,8 +50,19 @@ jobs:
         with:
           cache-provider: basic
 
+      - name: Cache Kotlin/Wasm toolchains (Node, Yarn, Binaryen)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/nodejs
+            ~/.gradle/yarn
+            ~/.gradle/binaryen
+          key: wasm-toolchains-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'web/build.gradle.kts') }}
+          restore-keys: |
+            wasm-toolchains-${{ runner.os }}-
+
       - name: Build Kotlin/Wasm web distribution
-        run: ./gradlew :web:wasmJsBrowserDistribution -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx3g -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace
+        run: ./gradlew :web:wasmJsBrowserDistribution --max-workers=$(nproc) -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx3g -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace
 
       - name: Set up Python
         uses: actions/setup-python@v5

@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -18,11 +19,13 @@ import com.competitivewords.app.R
 import com.competitivewords.app.data.MatchHistoryEntry
 import com.competitivewords.app.ui.theme.AccessibilitySettings
 import com.competitivewords.app.ui.theme.CompetitiveWordsTheme
+import com.competitivewords.core.engine.RulesetPresets
 import com.competitivewords.core.model.Axis
 import com.competitivewords.core.model.Board
 import com.competitivewords.core.model.BoardTopology
 import com.competitivewords.core.model.Coord
 import com.competitivewords.core.model.FormedWord
+import com.competitivewords.core.model.MatchStatus
 import com.competitivewords.core.model.PlacedTile
 import com.competitivewords.core.model.Ruleset
 import com.competitivewords.core.model.StartZone
@@ -31,6 +34,7 @@ import com.competitivewords.core.model.TilePlacementInput
 import com.competitivewords.core.model.TurnAction
 import com.competitivewords.core.model.TurnRecord
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -445,5 +449,117 @@ class CoreAppScreensRobolectricTest {
         composeRule.waitForIdle()
         assertTrue(lexiconsOpened)
         composeRule.onNodeWithText(app.getString(R.string.home_display_size_title)).assertDoesNotExist()
+    }
+
+    @Test
+    fun matchScreen_finishedMatchOverflowMenu_hidesNfcAndQrOnlyForUhfRadio() {
+        val vm = createViewModel()
+        vm.startLocalMatch(
+            Ruleset(
+                id = "finished-overflow-9x9",
+                name = "Finished Overflow 9x9",
+                boardWidth = 9,
+                boardHeight = 9
+            )
+        )
+        vm.resignActiveSeat()
+        assertEquals(MatchStatus.FINISHED, vm.uiState.value.activeMatch?.status)
+
+        var modeOverride by mutableStateOf(ConnectionMode.PASS_AND_PLAY)
+        setAppContent {
+            val state by vm.uiState.collectAsState()
+            CompetitiveWordsTheme {
+                MatchScreen(
+                    uiState = state.copy(connectionMode = modeOverride),
+                    viewModel = vm,
+                    onExitToHome = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Non-UHF finished match exposes both NFC handoff and QR show items in overflow menu
+        composeRule.onNodeWithTag("match_overflow_menu_button").assertExists().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("match_finished_nfc_menu_item").assertExists()
+        composeRule.onNodeWithTag("match_finished_qr_show_menu_item").assertExists()
+
+        // Switching to UHF_RADIO hides both NFC and QR items from the finished-match overflow menu
+        composeRule.runOnIdle { modeOverride = ConnectionMode.UHF_RADIO }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("match_finished_nfc_menu_item").assertDoesNotExist()
+        composeRule.onNodeWithTag("match_finished_qr_show_menu_item").assertDoesNotExist()
+    }
+
+    @Test
+    fun homeScreen_catalogPresetOnlyCustomizeAssignsFreshUuidWhileCustomPreservesId() {
+        val vm = createViewModel()
+        vm.completeOnboarding()
+        val customId = "custom-preserve-id-123"
+        val customRuleset = Ruleset.classic(vm.uiState.value.installedLexicons.take(1)).copy(
+            id = customId,
+            name = "My Custom Board"
+        )
+        vm.saveRuleset(customRuleset)
+        // Select Classic so the custom ruleset is not the active top card, and pin a catalog-preset-only ruleset
+        val classic = vm.uiState.value.savedRulesets.first { it.isBuiltIn }
+        vm.selectRuleset(classic)
+        val savedIds = vm.uiState.value.savedRulesets.map { it.id }.toSet()
+        val catalogOnlyPreset = RulesetPresets.allPresets(vm.uiState.value.installedLexicons)
+            .first { !it.ruleset.isBuiltIn && it.ruleset.id !in savedIds }
+        vm.togglePinnedRuleset(catalogOnlyPreset.ruleset.id)
+
+        var editorOpens = 0
+        setAppContent {
+            val state by vm.uiState.collectAsState()
+            CompetitiveWordsTheme {
+                HomeScreen(
+                    uiState = state,
+                    viewModel = vm,
+                    onStartQuickPlay = {},
+                    onQuickPlayVsComputer = {},
+                    onOpenLobby = {},
+                    onOpenRulesetEditor = { editorOpens++ },
+                    onResumeMatch = {},
+                    onOpenHistory = {},
+                    onOpenAchievements = {},
+                    onOpenStats = {},
+                    onOpenWordLookup = {},
+                    onOpenPractice = {},
+                    onOpenGuide = {},
+                    onOpenDuplicate = {},
+                    onOpenFinishedMatch = {},
+                    onOpenLexicons = {},
+                    onOpenSettings = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Rulesets live on the You tab inside the expandable Rulesets section
+        composeRule.onNodeWithText(app.getString(R.string.nav_tab_you)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_rulesets_section").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // Ordered cards: [0] Classic (active, copy icon), [1] pinned catalog-preset-only (copy icon), [2] saved custom (edit icon)
+        val copyDesc = app.getString(R.string.home_copy_customize)
+        composeRule.onAllNodesWithContentDescription(copyDesc)[1].performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, editorOpens)
+        val selectedFromCatalog = vm.uiState.value.activeRuleset
+        assertNotEquals(
+            "Customizing a non-built-in catalog-only preset must assign a fresh UUID",
+            catalogOnlyPreset.ruleset.id,
+            selectedFromCatalog.id
+        )
+        assertEquals(catalogOnlyPreset.ruleset.name, selectedFromCatalog.name)
+
+        // Clicking Edit on the saved custom ruleset preserves its original ID
+        val editDesc = app.getString(R.string.action_edit)
+        composeRule.onNodeWithContentDescription(editDesc).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(2, editorOpens)
+        assertEquals(customId, vm.uiState.value.activeRuleset.id)
     }
 }
