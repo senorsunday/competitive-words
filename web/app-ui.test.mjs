@@ -1774,8 +1774,11 @@ test('Gridlock renders high-contrast 5x5 perimeter arrows, 10x10 nudge controls,
   assert.equal(byId.get('commentary-panel').classList.contains('hidden'), true, 'Gridlock must hide #commentary-panel so Words Formed is not duplicated');
   assert.equal(byId.get('commentary-body').children.length, 0, 'Gridlock must not render duplicate word chips inside #commentary-body');
   assert.equal(byId.get('history-panel').classList.contains('hidden'), true, 'Gridlock must hide irrelevant Turn Log panel');
+  assert.equal(byId.get('scoreboard').classList.contains('hidden'), true, 'Gridlock must hide redundant single-seat scoreboard (score is in #mode-hud)');
   assert.equal(byId.get('btn-bag').classList.contains('hidden'), true, 'Gridlock must hide irrelevant Tile Bag / Turn Log topbar button');
   assert.equal(byId.get('action-bar').classList.contains('hidden'), true, 'Gridlock must hide empty Play/Pass/Swap action bar');
+  assert.doesNotMatch(byId.get('mode-hud').textContent, /Shifts:/, 'Gridlock #mode-hud must not duplicate Shifts already shown in topbar');
+  assert.doesNotMatch(byId.get('mode-hud').textContent, /\bWords\b/, 'Gridlock #mode-hud must not duplicate word count already shown in topbar & Words Formed header');
 
   // Verify Gridlock shift arrow & nudge buttons use distinct high-contrast control tokens + rounded pill shape (not tile styling)
   const glArrowRule = stylesCss.match(/\.gl-arrow-btn\s*\{([^}]*)\}/);
@@ -1817,7 +1820,55 @@ test('Gridlock renders high-contrast 5x5 perimeter arrows, 10x10 nudge controls,
   await new Promise((r) => setTimeout(r, 30));
   assert.notEqual(byId.get('topbar-bag-text').textContent, prevShifts, 'Clicking Row/Col nudge button should shift the Gridlock grid');
 
-  // Switching back to a Standard match restores commentary, Turn Log, and bag button
+  // Verify Daily Puzzle hides irrelevant bag, Turn Log, commentary, and scoreboard (no misleading "0 tiles left")
+  byId.get('btn-back-home').click();
+  document.querySelector('[data-home-tab="daily"]').click();
+  document.querySelector('[data-quick-launch="DAILY_PUZZLE"]').click();
+  assert.equal(
+    await waitForCondition(() => !byId.get('screen-match').classList.contains('hidden') && /Daily Puzzle/i.test(byId.get('active-ruleset-pill').textContent)),
+    true,
+    'Daily Puzzle should launch'
+  );
+  assert.doesNotMatch(byId.get('topbar-bag-text').textContent, /0 tiles left/, 'Daily Puzzle must not display 0 tiles left');
+  assert.equal(byId.get('btn-bag').classList.contains('hidden'), true, 'Daily Puzzle must hide irrelevant Tile Bag button');
+  assert.equal(byId.get('history-panel').classList.contains('hidden'), true, 'Daily Puzzle must hide irrelevant Turn Log');
+  assert.equal(byId.get('commentary-panel').classList.contains('hidden'), true, 'Daily Puzzle must hide irrelevant Table Talk');
+  assert.equal(byId.get('scoreboard').classList.contains('hidden'), true, 'Daily Puzzle must hide redundant single-seat scoreboard');
+  assert.doesNotMatch(byId.get('mode-hud').textContent, /^Daily \d{4}-/, 'Daily Puzzle #mode-hud must not repeat date already in header');
+
+  // Verify Daily Board Clear hides Tile Bag & Table Talk, labels history as Peeled Words, and avoids duplicate tile counts
+  byId.get('btn-back-home').click();
+  document.querySelector('[data-home-tab="daily"]').click();
+  document.querySelector('[data-quick-launch="DAILY_BOARD_CLEAR"]').click();
+  assert.equal(
+    await waitForCondition(() => !byId.get('screen-match').classList.contains('hidden') && /Board Clear/i.test(byId.get('active-ruleset-pill').textContent)),
+    true,
+    'Daily Board Clear should launch'
+  );
+  assert.match(byId.get('topbar-bag-text').textContent, /cleared.*left/i, 'Daily Board Clear topbar must show cleared % and moves left');
+  assert.equal(byId.get('btn-bag').classList.contains('hidden'), true, 'Daily Board Clear must hide Tile Bag button');
+  assert.equal(byId.get('commentary-panel').classList.contains('hidden'), true, 'Daily Board Clear must hide irrelevant Table Talk');
+  assert.equal(byId.get('scoreboard').classList.contains('hidden'), true, 'Daily Board Clear must hide redundant single-seat scoreboard');
+  assert.equal(byId.get('history-panel').classList.contains('hidden'), false, 'Daily Board Clear keeps peeled-words log');
+  assert.equal(byId.get('history-heading').textContent, 'Peeled Words', 'Daily Board Clear should label log as Peeled Words');
+
+  // Verify Rack Practice hides all irrelevant match controls (Hint, Bag, Resign, Scoreboard, Table Talk, Turn Log)
+  byId.get('btn-back-home').click();
+  document.querySelector('[data-home-tab="daily"]').click();
+  byId.get('btn-tools-practice').click();
+  assert.equal(
+    await waitForCondition(() => !byId.get('screen-match').classList.contains('hidden') && !byId.get('practice-stage').classList.contains('hidden')),
+    true,
+    'Rack Practice should launch'
+  );
+  assert.equal(byId.get('btn-hint').classList.contains('hidden'), true, 'Rack Practice must hide Hint button');
+  assert.equal(byId.get('btn-bag').classList.contains('hidden'), true, 'Rack Practice must hide Tile Bag button');
+  assert.equal(byId.get('btn-resign').classList.contains('hidden'), true, 'Rack Practice must hide Resign menu item');
+  assert.equal(byId.get('scoreboard').classList.contains('hidden'), true, 'Rack Practice must hide Scoreboard');
+  assert.equal(byId.get('commentary-panel').classList.contains('hidden'), true, 'Rack Practice must hide Table Talk');
+  assert.equal(byId.get('history-panel').classList.contains('hidden'), true, 'Rack Practice must hide Turn Log');
+
+  // Switching back to a Standard match restores commentary, Turn Log, scoreboard, hint, resign, and bag button
   byId.get('btn-back-home').click();
   document.querySelector('[data-home-tab="play"]').click();
   byId.get('btn-quick-play').click();
@@ -1825,10 +1876,13 @@ test('Gridlock renders high-contrast 5x5 perimeter arrows, 10x10 nudge controls,
     !byId.get('screen-match').classList.contains('hidden') &&
     !byId.get('board-grid').classList.contains('hidden')
   );
-  assert.equal(stdRestored, true, 'Standard match should start after Gridlock');
+  assert.equal(stdRestored, true, 'Standard match should start after Gridlock/Daily/Practice');
+  assert.equal(byId.get('scoreboard').classList.contains('hidden'), false, 'Standard match must restore Scoreboard');
   assert.equal(byId.get('commentary-panel').classList.contains('hidden'), false, 'Standard match must restore #commentary-panel');
   assert.equal(byId.get('history-panel').classList.contains('hidden'), false, 'Standard match must restore Turn Log panel');
   assert.equal(byId.get('btn-bag').classList.contains('hidden'), false, 'Standard match must restore Tile Bag button');
+  assert.equal(byId.get('btn-hint').classList.contains('hidden'), false, 'Standard match must restore Hint button');
+  assert.equal(byId.get('btn-resign').classList.contains('hidden'), false, 'Standard match must restore Resign menu item');
 });
 
 test('PR #3 CodeRabbit UI fixes: Shifty overrides survive Play Again without leaking to Standard, and clock expiry triggers Pass & Play handoff', async () => {

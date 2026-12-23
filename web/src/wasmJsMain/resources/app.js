@@ -2204,6 +2204,12 @@
     const isPractice = matchState.modeFamily === 'RACK_PRACTICE';
     const isGridlock = matchState.modeFamily === 'GRIDLOCK';
     const isBoardClear = matchState.modeFamily === 'DAILY_BOARD_CLEAR';
+    const isPuzzle = matchState.modeFamily === 'DAILY_PUZZLE';
+    const hideBagBtn = isPractice || isGridlock || isBoardClear || isPuzzle;
+    const hideScoreboard = isPractice || isGridlock || isBoardClear || isPuzzle;
+    const hideCommentary = isPractice || isGridlock || isBoardClear || isPuzzle;
+    const hideHistory = isPractice || isGridlock || isPuzzle;
+    const hideFeedStack = hideCommentary && hideHistory && !(mp && mp.isActive());
 
     el('board-frame').classList.toggle('hidden', isPractice);
     el('practice-stage').classList.toggle('hidden', !isPractice);
@@ -2214,10 +2220,12 @@
     el('rack-dock').classList.toggle('hidden', isPractice);
     el('rack-row').classList.toggle('hidden', isBoardClear || isGridlock || isPractice);
     el('action-bar')?.classList.toggle('hidden', isGridlock);
-    el('btn-bag')?.classList.toggle('hidden', isGridlock);
-    el('commentary-panel')?.classList.toggle('hidden', isGridlock);
-    el('history-panel')?.classList.toggle('hidden', isGridlock);
-    document.querySelector('.match-feed-stack')?.classList.toggle('hidden', isGridlock);
+    el('scoreboard')?.classList.toggle('hidden', hideScoreboard);
+    document.querySelector('.pane-divider')?.classList.toggle('hidden', hideScoreboard);
+    el('btn-bag')?.classList.toggle('hidden', hideBagBtn);
+    el('commentary-panel')?.classList.toggle('hidden', hideCommentary);
+    el('history-panel')?.classList.toggle('hidden', hideHistory);
+    document.querySelector('.match-feed-stack')?.classList.toggle('hidden', hideFeedStack);
 
     renderHeader();
     renderScoreboard();
@@ -2228,6 +2236,9 @@
 
     if (isPractice) {
       renderPracticeStage();
+      el('btn-hint')?.classList.add('hidden');
+      el('btn-resign')?.classList.add('hidden');
+      document.querySelector('#match-overflow-menu .m3-menu-divider')?.classList.add('hidden');
     } else if (isGridlock) {
       renderGridlockStage();
     } else {
@@ -2245,6 +2256,9 @@
 
   function renderHeader() {
     const isGridlock = matchState.modeFamily === 'GRIDLOCK' && matchState.gridlock;
+    const isPractice = matchState.modeFamily === 'RACK_PRACTICE';
+    const isPuzzle = matchState.modeFamily === 'DAILY_PUZZLE' && matchState.dailyPuzzle;
+    const isBoardClear = matchState.modeFamily === 'DAILY_BOARD_CLEAR' && matchState.boardClear;
     const topo = matchState.wrapH && matchState.wrapV
       ? ' · Torus'
       : matchState.wrapH
@@ -2257,6 +2271,16 @@
       if (isGridlock) {
         const gl = matchState.gridlock;
         bagSub.textContent = `${gl.wordCount} word${gl.wordCount === 1 ? '' : 's'} · ${gl.shiftsUsed} shift${gl.shiftsUsed === 1 ? '' : 's'}`;
+      } else if (isPractice) {
+        bagSub.textContent = `${matchState.languageCode.toUpperCase()} · ${matchState.dictionaryWordCount.toLocaleString()} words`;
+      } else if (isPuzzle) {
+        const dp = matchState.dailyPuzzle;
+        bagSub.textContent = dp.attempt?.isValid
+          ? `Solved · ${dp.attempt.score} pts`
+          : 'One-move puzzle';
+      } else if (isBoardClear) {
+        const bc = matchState.boardClear;
+        bagSub.textContent = `${bc.clearedPercent}% cleared · ${bc.movesRemaining} move${bc.movesRemaining === 1 ? '' : 's'} left`;
       } else {
         bagSub.textContent = matchState.board.width > 0 ? `${matchState.remainingBagCount} tiles left` : '';
       }
@@ -2266,13 +2290,16 @@
       `${matchState.languageCode.toUpperCase()} · ${matchState.dictionaryWordCount.toLocaleString()} words`;
     el('turn-counter').textContent = matchState.modeFamily === 'GRIDLOCK'
       ? `Shifts: ${matchState.gridlock?.shiftsUsed || 0}`
-      : `Turn ${matchState.turnNumber}`;
+      : matchState.modeFamily === 'DAILY_BOARD_CLEAR'
+        ? `${matchState.history?.length || 0} peeled`
+        : `Turn ${matchState.turnNumber}`;
   }
 
   function renderScoreboard() {
     const sb = el('scoreboard');
     sb.textContent = '';
     const myIdx = localSeatIndex();
+    const isSoloSeat = (matchState.seats?.length || 0) === 1;
     for (const seat of matchState.seats) {
       const card = document.createElement('div');
       card.className = 'seat-card';
@@ -2284,7 +2311,7 @@
 
       const nameRow = document.createElement('div');
       nameRow.className = 'seat-name-row';
-      if (seat.isActive) {
+      if (seat.isActive && !isSoloSeat) {
         const dot = document.createElement('span');
         dot.className = 'seat-active-dot';
         dot.setAttribute('aria-hidden', 'true');
@@ -2300,11 +2327,15 @@
       const meta = document.createElement('div');
       meta.className = 'seat-meta';
       const parts = [];
-      parts.push(seat.kind === 'AI' ? `AI Lv.${seat.aiTier || 5}` : 'Human');
-      if (seat.resigned) parts.push('Resigned');
-      else if (seat.botPhase) parts.push(seat.botPhase.toLowerCase());
-      else if (seat.isActive && !matchState.simultaneousPlay) parts.push(seat.kind === 'AI' ? 'Thinking…' : 'Active');
-      else parts.push(`${seat.rackCount} tiles`);
+      if (!isSoloSeat) {
+        parts.push(seat.kind === 'AI' ? `AI Lv.${seat.aiTier || 5}` : 'Human');
+        if (seat.resigned) parts.push('Resigned');
+        else if (seat.botPhase) parts.push(seat.botPhase.toLowerCase());
+        else if (seat.isActive && !matchState.simultaneousPlay) parts.push(seat.kind === 'AI' ? 'Thinking…' : 'Active');
+        else parts.push(`${seat.rackCount} tiles`);
+      } else if (seat.rackCount > 0) {
+        parts.push(`${seat.rackCount} in rack`);
+      }
 
       if (matchState.special?.kind === 'TERRITORY') parts.push(`${seat.claimedTerritory || 0} sq`);
       if (matchState.special?.kind === 'BOMB_SQUARES' && seat.bombsDefused > 0) parts.push(`💣${seat.bombsDefused}`);
@@ -2314,7 +2345,7 @@
       meta.textContent = parts.join(' · ');
 
       info.appendChild(nameRow);
-      info.appendChild(meta);
+      if (parts.length) info.appendChild(meta);
 
       const score = document.createElement('div');
       score.className = 'seat-score';
@@ -2564,8 +2595,7 @@
 
     if (fam === 'CLEAR_BAG' && matchState.clearBag) {
       const c = matchState.clearBag;
-      chips.appendChild(makeChip(`Tiles Left: ${c.tilesRemaining}`, 'accent'));
-      chips.appendChild(makeChip(`Turns: ${c.turnsTaken}`));
+      chips.appendChild(makeChip(`Remaining: ${c.tilesRemaining} (incl. rack)`, 'accent'));
       chips.appendChild(makeChip(`Swaps Left: ${c.swapsRemaining}`, 'gold'));
       chips.appendChild(makeChip(`Stars: ${'★'.repeat(c.stars) || '—'}`, 'gold'));
       row.appendChild(chips);
@@ -2595,7 +2625,6 @@
 
     if (fam === 'DAILY_PUZZLE' && matchState.dailyPuzzle) {
       const dp = matchState.dailyPuzzle;
-      chips.appendChild(makeChip(`Daily ${dp.isoDate}`, 'accent'));
       chips.appendChild(makeChip(`★ ${dp.oneStar} · ★★ ${dp.twoStar} · ★★★ ${dp.threeStar}`, 'gold'));
       if (dp.revealed) chips.appendChild(makeChip(`Optimal: ${dp.optimalScore} pts`, 'accent'));
       row.appendChild(chips);
@@ -2606,9 +2635,8 @@
 
     if (fam === 'DAILY_BOARD_CLEAR' && matchState.boardClear) {
       const bc = matchState.boardClear;
-      chips.appendChild(makeChip(`Cleared ${bc.clearedPercent}%`, 'accent'));
-      chips.appendChild(makeChip(`Moves Left: ${bc.movesRemaining}`, bc.movesRemaining <= 2 ? 'danger' : 'gold'));
-      chips.appendChild(makeChip(`Tiles Left: ${bc.remainingTiles}`));
+      chips.appendChild(makeChip(`Score ${matchState.seats?.[0]?.score || 0}`, 'accent'));
+      chips.appendChild(makeChip(`Tiles Left: ${bc.remainingTiles}`, bc.movesRemaining <= 2 ? 'danger' : 'gold'));
       row.appendChild(chips);
       hud.appendChild(row);
       hud.appendChild(makeProgress(bc.clearedPercent));
@@ -2630,9 +2658,7 @@
     if (fam === 'GRIDLOCK' && matchState.gridlock) {
       const gl = matchState.gridlock;
       chips.appendChild(makeChip(`Score ${gl.totalScore}`, 'accent'));
-      chips.appendChild(makeChip(`${gl.wordCount} Words`, 'gold'));
-      chips.appendChild(makeChip(`★ ${gl.oneStar} · ★★ ${gl.twoStar} · ★★★ ${gl.threeStar}`));
-      chips.appendChild(makeChip(`Shifts: ${gl.shiftsUsed}`));
+      chips.appendChild(makeChip(`★ ${gl.oneStar} · ★★ ${gl.twoStar} · ★★★ ${gl.threeStar}`, 'gold'));
       row.appendChild(chips);
       hud.appendChild(row);
       hud.classList.remove('hidden');
@@ -4123,7 +4149,9 @@
     if (!matchState.history?.length) {
       const li = document.createElement('li');
       li.className = 'muted';
-      li.textContent = 'No turns played yet.';
+      li.textContent = matchState.modeFamily === 'DAILY_BOARD_CLEAR'
+        ? 'No words peeled yet.'
+        : 'No turns played yet.';
       list.appendChild(li);
       return;
     }
@@ -4159,7 +4187,9 @@
   function renderHistory() {
     el('history-heading').textContent = (matchState.modeFamily === 'DUPLICATE' && matchState.duplicate?.rounds?.length)
       ? 'Duplicate Rounds'
-      : 'Turn Log';
+      : matchState.modeFamily === 'DAILY_BOARD_CLEAR'
+        ? 'Peeled Words'
+        : 'Turn Log';
     populateHistoryListElement(el('history-list'));
     populateHistoryListElement(el('modal-history-list'));
   }
@@ -4764,8 +4794,16 @@
     el('btn-mode-reset').classList.toggle('hidden', !showReset);
     el('btn-mode-reset').disabled = false;
 
-    el('btn-resign').classList.toggle('hidden', isGridlock || isBoardClear || isPuzzle);
+    const hideResign = isGridlock || isBoardClear || isPuzzle;
+    el('btn-resign').classList.toggle('hidden', hideResign);
     el('btn-resign').disabled = !human;
+    document.querySelector('#match-overflow-menu .m3-menu-divider')?.classList.toggle('hidden', hideResign);
+
+    const strip = document.querySelector('.board-controls-strip');
+    if (strip) {
+      const anyVisible = Array.from(strip.children).some((c) => !c.classList.contains('hidden'));
+      strip.classList.toggle('hidden', !anyVisible);
+    }
   }
 
   function recallDraft() {
