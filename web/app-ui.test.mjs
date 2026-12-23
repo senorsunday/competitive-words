@@ -1771,6 +1771,21 @@ test('Gridlock renders high-contrast 5x5 perimeter arrows, 10x10 nudge controls,
   assert.equal(byId.get('gridlock-stage').querySelectorAll('.gl-arrow-btn').length, 20, '5x5 Gridlock should render 20 perimeter shift arrows');
   assert.equal(byId.get('gridlock-stage').querySelectorAll('.gl-nudge-btn').length, 0, '5x5 Gridlock uses perimeter arrows instead of nudge bar');
   assert.ok(byId.get('gridlock-stage').querySelector('.gl-words-strip'), 'Gridlock should render inline Words Formed strip');
+  assert.equal(byId.get('commentary-panel').classList.contains('hidden'), true, 'Gridlock must hide #commentary-panel so Words Formed is not duplicated');
+  assert.equal(byId.get('commentary-body').children.length, 0, 'Gridlock must not render duplicate word chips inside #commentary-body');
+  assert.equal(byId.get('history-panel').classList.contains('hidden'), true, 'Gridlock must hide irrelevant Turn Log panel');
+  assert.equal(byId.get('btn-bag').classList.contains('hidden'), true, 'Gridlock must hide irrelevant Tile Bag / Turn Log topbar button');
+  assert.equal(byId.get('action-bar').classList.contains('hidden'), true, 'Gridlock must hide empty Play/Pass/Swap action bar');
+
+  // Verify Gridlock shift arrow & nudge buttons use distinct high-contrast control tokens + rounded pill shape (not tile styling)
+  const glArrowRule = stylesCss.match(/\.gl-arrow-btn\s*\{([^}]*)\}/);
+  assert.ok(glArrowRule, 'Expected .gl-arrow-btn rule in styles.css');
+  assert.match(glArrowRule[1], /background:\s*var\(--gl-ctrl-bg\)/, 'Gridlock arrow buttons must use high-contrast --gl-ctrl-bg fill distinct from tiles');
+  assert.match(glArrowRule[1], /color:\s*var\(--gl-ctrl-ink\)/, 'Gridlock arrow buttons must use --gl-ctrl-ink for high arrow contrast');
+  assert.match(glArrowRule[1], /border-radius:\s*999px/, 'Gridlock arrow buttons must use rounded pill/circle geometry distinct from square tiles');
+  const glNudgeRule = stylesCss.match(/\.gl-nudge-btn\s*\{([^}]*)\}/);
+  assert.ok(glNudgeRule, 'Expected .gl-nudge-btn rule in styles.css');
+  assert.match(glNudgeRule[1], /background:\s*var\(--gl-ctrl-bg\)/, 'Gridlock nudge buttons must use high-contrast --gl-ctrl-bg fill');
 
   // If any word is formed initially (or after shifting), clicking its chip highlights its tiles with .gl-word-spotlight
   const findWordBtn = () => byId.get('gridlock-stage').querySelector('.gl-word-btn');
@@ -1795,10 +1810,25 @@ test('Gridlock renders high-contrast 5x5 perimeter arrows, 10x10 nudge controls,
   assert.equal(gl10Loaded, true, '10x10 Gridlock should render 100 .gl-cell elements');
   assert.equal(byId.get('gridlock-stage').querySelectorAll('.gl-arrow-btn').length, 0, '10x10 Gridlock must omit cramped perimeter arrows to keep tiles legible');
   assert.equal(byId.get('gridlock-stage').querySelectorAll('.gl-nudge-btn').length, 4, '10x10 Gridlock must render 4 accessible Row/Column nudge buttons');
+  assert.equal(byId.get('commentary-panel').classList.contains('hidden'), true, '10x10 Gridlock must also keep duplicate #commentary-panel hidden');
+  assert.equal(byId.get('history-panel').classList.contains('hidden'), true, '10x10 Gridlock must also keep Turn Log hidden');
   const prevShifts = byId.get('topbar-bag-text').textContent;
   byId.get('gridlock-stage').querySelector('.gl-nudge-btn').click();
   await new Promise((r) => setTimeout(r, 30));
   assert.notEqual(byId.get('topbar-bag-text').textContent, prevShifts, 'Clicking Row/Col nudge button should shift the Gridlock grid');
+
+  // Switching back to a Standard match restores commentary, Turn Log, and bag button
+  byId.get('btn-back-home').click();
+  document.querySelector('[data-home-tab="play"]').click();
+  byId.get('btn-quick-play').click();
+  const stdRestored = await waitForCondition(() =>
+    !byId.get('screen-match').classList.contains('hidden') &&
+    !byId.get('board-grid').classList.contains('hidden')
+  );
+  assert.equal(stdRestored, true, 'Standard match should start after Gridlock');
+  assert.equal(byId.get('commentary-panel').classList.contains('hidden'), false, 'Standard match must restore #commentary-panel');
+  assert.equal(byId.get('history-panel').classList.contains('hidden'), false, 'Standard match must restore Turn Log panel');
+  assert.equal(byId.get('btn-bag').classList.contains('hidden'), false, 'Standard match must restore Tile Bag button');
 });
 
 test('PR #3 CodeRabbit UI fixes: Shifty overrides survive Play Again without leaking to Standard, and clock expiry triggers Pass & Play handoff', async () => {
@@ -2252,25 +2282,38 @@ test('Deep Accessibility Audit regressions: landmarks, live regions, labels, 44p
   assert.equal(byId.get('screen-match').classList.contains('hidden'), false, 'Enter on #home-resume-card must resume match');
 });
 
-test('Regression guards: bottom nav centering/fixed/single-tap, Gridlock 3 sizes, Custom Boards reachability, Mixed Human+AI setup, and Multiplayer Shifty without FFA_GROWING', async () => {
-  // 1. Bottom nav CSS & DOM anti-regression (centered 3-column fixed bar, no sticky scroll drift, no mobile double-tap hover trap)
+test('Regression guards: bottom nav centering/locked app-shell/single-tap, Gridlock 3 sizes, Custom Boards reachability, Mixed Human+AI setup, and Multiplayer Shifty without FFA_GROWING', async () => {
+  // 1. Bottom nav CSS & DOM anti-regression (centered 3-column in-flow flex bar inside locked mobile viewport shell; never position:fixed/sticky over root scroll)
   const bottomNavBlock = stylesCss.match(/\.m3-bottom-nav\s*\{([^}]*)\}/);
   assert.ok(bottomNavBlock, 'Expected .m3-bottom-nav rule in styles.css');
   assert.match(bottomNavBlock[1], /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/, 'Bottom nav must have 3 equal columns matching Play, Daily, You');
   assert.doesNotMatch(bottomNavBlock[1], /repeat\(4,/, 'Bottom nav must not have stale 4-column grid that pushes tabs off-center');
-  assert.match(bottomNavBlock[1], /position:\s*fixed/, 'Bottom nav must use position: fixed so scrolling does not shift it');
-  assert.match(bottomNavBlock[1], /bottom:\s*0/, 'Bottom nav must anchor to bottom: 0');
+  assert.match(bottomNavBlock[1], /position:\s*static/, 'Bottom nav must be an in-flow flex item (position: static) inside the locked viewport shell so mobile dynamic toolbars cannot detach it');
+  assert.doesNotMatch(bottomNavBlock[1], /position:\s*(fixed|sticky)/, 'Bottom nav must not use position: fixed/sticky over document scroll');
+  assert.match(bottomNavBlock[1], /flex-shrink:\s*0/, 'Bottom nav must set flex-shrink: 0 so scrolling content cannot compress or shift it');
   assert.match(bottomNavBlock[1], /touch-action:\s*manipulation/, 'Bottom nav must set touch-action: manipulation for single-tap response');
+  assert.match(bottomNavBlock[1], /overscroll-behavior:\s*none/, 'Bottom nav must block overscroll chaining');
   assert.match(
     stylesCss,
     /@media\s*\(hover:\s*hover\)\s*and\s*\(pointer:\s*fine\)\s*\{\s*\.m3-nav-item:hover\s+\.m3-nav-pill/,
     'Bottom nav :hover pill highlight must be scoped to fine-pointer hover devices to prevent two-tap selection on touchscreens'
   );
+  const mobileMediaMatch = stylesCss.match(/@media\s*\(max-width:\s*840px\)\s*\{([\s\S]*?)\n\}/);
+  assert.ok(mobileMediaMatch, 'Expected @media (max-width: 840px) block in styles.css');
   assert.match(
-    stylesCss,
-    /@media\s*\(max-width:\s*840px\)\s*\{[\s\S]*?\.home-main\s*\{[\s\S]*?padding:\s*12px\s+12px\s+calc\(84px/,
-    'Mobile .home-main must reserve bottom padding for the fixed bottom nav'
+    mobileMediaMatch[1],
+    /\.home-screen\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0;[^}]*overflow:\s*hidden;/,
+    'Mobile .home-screen must lock to a fixed full-viewport flex shell so root document scroll never triggers browser toolbar jitter'
   );
+  assert.match(
+    mobileMediaMatch[1],
+    /\.home-main\s*\{[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/,
+    'Mobile .home-main must be the isolated internal scroll container above the bottom nav'
+  );
+  const btnBlock = stylesCss.match(/^\.btn\s*\{([^}]*)\}/m);
+  assert.ok(btnBlock, 'Expected .btn rule in styles.css');
+  assert.match(btnBlock[1], /user-select:\s*none/, 'Buttons must disable text selection on mobile hold');
+  assert.match(btnBlock[1], /touch-action:\s*manipulation/, 'Buttons must set touch-action: manipulation');
   assert.match(
     stylesCss,
     /#modal-ruleset-editor\s*\{[^}]*z-index:\s*65/,
@@ -2278,8 +2321,10 @@ test('Regression guards: bottom nav centering/fixed/single-tap, Gridlock 3 sizes
   );
 
   const { byId, document, sandbox } = await bootApp('');
+  assert.equal(document.documentElement.classList.contains('home-viewport-locked'), true, 'Home screen must lock root viewport class on boot');
+  assert.equal(document.body.classList.contains('home-viewport-locked'), true, 'Home screen must lock body viewport class on boot');
 
-  // Verify exact 3 bottom nav buttons in index.html and single-click switching
+  // Verify exact 3 bottom nav buttons in index.html, single-click switching, and internal scroll reset
   const bottomNavHtmlMatch = indexHtml.match(/<nav[^>]*id="home-bottom-nav"[^>]*>([\s\S]*?)<\/nav>/);
   assert.ok(bottomNavHtmlMatch, 'Expected <nav id="home-bottom-nav"> in index.html');
   const bottomNavTabsInHtml = Array.from(bottomNavHtmlMatch[1].matchAll(/data-home-tab="([^"]+)"/g), (m) => m[1]);
@@ -2288,9 +2333,11 @@ test('Regression guards: bottom nav centering/fixed/single-tap, Gridlock 3 sizes
     const btns = document.querySelectorAll(`[data-home-tab="${tabId}"]`);
     assert.ok(btns.length >= 1, `Missing nav button for ${tabId}`);
     const btn = btns[btns.length - 1];
+    byId.get('home-main-content').scrollTop = 240;
     btn.click();
     assert.equal(byId.get(`home-tab-${tabId}`).classList.contains('hidden'), false, `Single click must immediately reveal ${tabId} tab`);
     assert.equal(btn.getAttribute('aria-current'), 'page', `Active nav tab ${tabId} must set aria-current="page"`);
+    assert.equal(byId.get('home-main-content').scrollTop, 0, `Switching to ${tabId} tab must reset internal .home-main scrollTop to 0`);
   }
 
   // 2. Gridlock offers all 3 sizes (5x5, 10x10, 15x15) on Daily tab AND switchable live in-game
@@ -2307,6 +2354,7 @@ test('Regression guards: bottom nav centering/fixed/single-tap, Gridlock 3 sizes
     true,
     'GRIDLOCK_MEDIUM should launch 10x10 board'
   );
+  assert.equal(document.documentElement.classList.contains('home-viewport-locked'), false, 'Match screen must release home-viewport-locked so match scrolling works normally');
   const glSizeBar = byId.get('gridlock-stage').querySelector('.gl-size-bar');
   assert.ok(glSizeBar, 'In-game Gridlock stage must render #gridlock-size-selector');
   assert.equal(glSizeBar.id, 'gridlock-size-selector');
@@ -2325,6 +2373,7 @@ test('Regression guards: bottom nav centering/fixed/single-tap, Gridlock 3 sizes
     'Switching Gridlock in-game to Large must rebuild a 15x15 (225-cell) grid'
   );
   byId.get('btn-back-home').click();
+  assert.equal(document.documentElement.classList.contains('home-viewport-locked'), true, 'Returning to Home screen must re-lock home-viewport-locked');
 
   // 3. Custom Boards & Rulesets Studio reachable from New Game sheet, Match Setup, Multiplayer, and You tab (open by default)
   assert.notEqual(byId.get('home-rulesets-section').getAttribute('open'), null, 'Game Rules section on You tab must start expanded');

@@ -278,11 +278,16 @@
     closeMatchOverflowMenu();
     el('screen-home')?.classList.toggle('hidden', activeScreen !== 'home');
     el('screen-match')?.classList.toggle('hidden', activeScreen !== 'match');
+    document.documentElement?.classList?.toggle('home-viewport-locked', activeScreen === 'home');
+    document.body?.classList?.toggle('home-viewport-locked', activeScreen === 'home');
     const skipLink = el('skip-to-main');
     if (skipLink) {
       skipLink.setAttribute('href', activeScreen === 'match' ? '#match-main-content' : '#home-main-content');
     }
     if (activeScreen === 'home') {
+      if (typeof window.scrollTo === 'function') {
+        window.scrollTo(0, 0);
+      }
       stopTicker();
       renderHomeScreen();
     } else {
@@ -304,6 +309,8 @@
       if (isAct) btn.setAttribute('aria-current', 'page');
       else btn.removeAttribute('aria-current');
     });
+    const homeMain = el('home-main-content');
+    if (homeMain) homeMain.scrollTop = 0;
     if (typeof window.scrollTo === 'function') {
       window.scrollTo(0, 0);
     }
@@ -2206,6 +2213,11 @@
     el('preview-bar').classList.toggle('hidden', isPractice || isGridlock);
     el('rack-dock').classList.toggle('hidden', isPractice);
     el('rack-row').classList.toggle('hidden', isBoardClear || isGridlock || isPractice);
+    el('action-bar')?.classList.toggle('hidden', isGridlock);
+    el('btn-bag')?.classList.toggle('hidden', isGridlock);
+    el('commentary-panel')?.classList.toggle('hidden', isGridlock);
+    el('history-panel')?.classList.toggle('hidden', isGridlock);
+    document.querySelector('.match-feed-stack')?.classList.toggle('hidden', isGridlock);
 
     renderHeader();
     renderScoreboard();
@@ -4081,24 +4093,9 @@
       return;
     }
     if (matchState.modeFamily === 'GRIDLOCK' && matchState.gridlock) {
-      el('commentary-heading').textContent = 'Words Formed';
-      const body = el('commentary-body');
-      body.textContent = '';
-      const words = matchState.gridlock.words || [];
-      if (!words.length) {
-        const p = document.createElement('p');
-        p.className = 'muted';
-        p.style.margin = '0';
-        p.textContent = 'Shift rows & columns to align 3+ letter words.';
-        body.appendChild(p);
-      } else {
-        const chips = document.createElement('div');
-        chips.className = 'practice-word-chips';
-        for (const w of words) {
-          chips.appendChild(buildGridlockWordButton(w));
-        }
-        body.appendChild(chips);
-      }
+      // Words Formed are rendered once inline inside #gridlock-stage (.gl-words-strip);
+      // #commentary-panel and #history-panel stay hidden in Gridlock.
+      el('commentary-body').textContent = '';
       return;
     }
     el('commentary-heading').textContent = 'Table Talk';
