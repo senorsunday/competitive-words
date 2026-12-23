@@ -207,6 +207,6 @@ To let mixed Android, iOS, and desktop players join a Match with zero app instal
 
 ### R8 / ProGuard & Continuous Integration (`.github/workflows/android.yml`)
 - `app/proguard-rules.pro` explicitly preserves `:core` domain models/enums, `BoardTheme` enums, WebRTC JNI classes (`org.webrtc.**`), and Google Nearby Connections while silencing optional OkHttp/Okio platform warnings.
-- GitHub Actions runs two parallel CI jobs on every push:
+- GitHub Actions runs the CI jobs in parallel on every push and pull request. A push to a branch that already has an open pull request is skipped by the `pr-dedupe` gate job, since the pull request run builds the same commit:
   1. **`build-and-test`**: `gradle :core:test` → `gradle :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease` (validating full R8 release minification) + Debug APK artifact upload.
   2. **`signaling-server-ci`**: `go test -race -v ./...` + static Linux binary build (`CGO_ENABLED=0 GOOS=linux go build`).
