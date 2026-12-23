@@ -115,6 +115,7 @@ class WasmHostUiRobolectricTest {
         setAppContent {
             val state by vm.uiState.collectAsState()
             ProfileAndSettingsScreen(
+                initialCategory = SettingsCategory.MULTIPLAYER,
                 uiState = state,
                 viewModel = vm,
                 onOpenLexicons = {},
@@ -155,6 +156,7 @@ class WasmHostUiRobolectricTest {
 
         setAppContent {
             ProfileAndSettingsScreen(
+                initialCategory = SettingsCategory.MULTIPLAYER,
                 uiState = state,
                 viewModel = vm,
                 onOpenLexicons = {},
@@ -187,6 +189,7 @@ class WasmHostUiRobolectricTest {
         )
         setAppContent {
             ProfileAndSettingsScreen(
+                initialCategory = SettingsCategory.MULTIPLAYER,
                 uiState = installedStopped,
                 viewModel = vm,
                 onOpenLexicons = {},
@@ -227,6 +230,7 @@ class WasmHostUiRobolectricTest {
 
         setAppContent {
             ProfileAndSettingsScreen(
+                initialCategory = SettingsCategory.MULTIPLAYER,
                 uiState = runningState,
                 viewModel = vm,
                 onOpenLexicons = {},

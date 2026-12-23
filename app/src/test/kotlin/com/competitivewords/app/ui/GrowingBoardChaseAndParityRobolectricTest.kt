@@ -239,11 +239,10 @@ class GrowingBoardChaseAndParityRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        // Switch across all 4 Home tabs (Play -> Compete -> Progress -> Tools -> Play)
+        // Switch across all 3 Home tabs (Play -> Daily -> You -> Play)
         val tabLabels = listOf(
-            app.getString(R.string.nav_tab_compete),
-            app.getString(R.string.nav_tab_progress),
-            app.getString(R.string.nav_tab_tools),
+            app.getString(R.string.nav_tab_daily),
+            app.getString(R.string.nav_tab_you),
             app.getString(R.string.nav_tab_play)
         )
         for (label in tabLabels) {

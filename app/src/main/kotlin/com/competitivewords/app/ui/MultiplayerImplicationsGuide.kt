@@ -268,7 +268,9 @@ fun MultiplayerImplicationsDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        // decorFitsSystemWindows = false hands the system bar insets to the Scaffold, so the
+        // last card scrolls clear of the navigation bar instead of ending behind it.
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         Scaffold(
             modifier = Modifier
