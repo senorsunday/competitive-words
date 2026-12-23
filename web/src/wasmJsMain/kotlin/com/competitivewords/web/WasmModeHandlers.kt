@@ -132,9 +132,10 @@ internal object WasmModeHandlers {
         }
 
         return when (gameMode) {
-            GameCatalog.MODE_ID_STANDARD -> {
+            GameCatalog.MODE_ID_STANDARD, GameCatalog.MODE_ID_SHIFTY -> {
+                val isShiftyMode = gameMode == GameCatalog.MODE_ID_SHIFTY
                 val installedRefs = loadedLexicons.values.map { it.ref }
-                val rawCustomRuleset = cfg["customRuleset"]?.takeIf { it.isNotBlank() }
+                val rawCustomRuleset = if (isShiftyMode) null else cfg["customRuleset"]?.takeIf { it.isNotBlank() }
                 val ruleset: Ruleset
                 val targetLangs: List<String>
                 val selected: List<SingleLexicon>
@@ -153,7 +154,11 @@ internal object WasmModeHandlers {
                     selected = targetLangs.mapNotNull { loadedLexicons[it] }
                         .ifEmpty { loadedLexicons[langCode]?.let { listOf(it) } ?: loadedLexicons.values.take(1).toList() }
                 } else {
-                    val presetKey = cfg["preset"] ?: RulesetPresets.PresetId.STANDARD.name
+                    val presetKey = if (isShiftyMode) {
+                        RulesetPresets.PresetId.SHIFTY_BOARD.name
+                    } else {
+                        cfg["preset"] ?: RulesetPresets.PresetId.STANDARD.name
+                    }
                     val presetDesc = RulesetPresets.allPresets(installedRefs).firstOrNull { it.id.name == presetKey }
                         ?: RulesetPresets.allPresets(installedRefs).first()
                     targetLangs = if (presetDesc.id == RulesetPresets.PresetId.BILINGUAL_EN_ES &&
@@ -169,12 +174,17 @@ internal object WasmModeHandlers {
                     }
                     selected = targetLangs.map { loadedLexicons.getValue(it) }
                     val base = presetDesc.ruleset
+                    val defaultShiftyInterval = if (isShiftyMode && base.shiftyIntervalTurns <= 0) 3 else base.shiftyIntervalTurns
                     val parsedShiftyInterval = cfg["shiftyIntervalTurns"]?.toIntOrNull()?.let { raw ->
-                        if (raw <= 0) 0 else raw.coerceIn(
-                            ShiftyBoardEngine.SUPPORTED_INTERVALS.first(),
-                            ShiftyBoardEngine.SUPPORTED_INTERVALS.last()
-                        )
-                    } ?: base.shiftyIntervalTurns
+                        if (raw <= 0) {
+                            if (isShiftyMode) defaultShiftyInterval else 0
+                        } else {
+                            raw.coerceIn(
+                                ShiftyBoardEngine.SUPPORTED_INTERVALS.first(),
+                                ShiftyBoardEngine.SUPPORTED_INTERVALS.last()
+                            )
+                        }
+                    } ?: defaultShiftyInterval
                     val rawLines = cfg["shiftyLineShiftsEnabled"]?.toBooleanStrictOrNull() ?: base.shiftyLineShiftsEnabled
                     val rawRings = cfg["shiftyRingRotationEnabled"]?.toBooleanStrictOrNull() ?: base.shiftyRingRotationEnabled
                     val effectiveLines = if (!rawLines && !rawRings) true else rawLines

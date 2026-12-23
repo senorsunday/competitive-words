@@ -14,6 +14,7 @@ import com.competitivewords.core.model.AiStyle
 object GameCatalog {
 
     const val MODE_ID_STANDARD = "STANDARD"
+    const val MODE_ID_SHIFTY = "SHIFTY"
 
     data class ModeCategory(
         val id: String,
@@ -78,10 +79,20 @@ object GameCatalog {
             categoryId = "standard",
             title = "Standard & Board Variants",
             shortTitle = "Standard",
-            description = "15×15 Standard, Quick Blitz 9×9, Full Wrap, Side Wrap, Shifty 11×11, 4-Way Words, Mirror & Palindromes, Mega 25×25.",
+            description = "15×15 Standard, Quick Blitz 9×9, Full Wrap, Side Wrap, 4-Way Words, Mirror & Palindromes, Mega 25×25.",
             welcomeMessage = "Play your opening word through the center Start Zone.",
             supportsMultiplayer = true,
             usesPresets = true
+        ),
+        GameModeDescriptor(
+            id = MODE_ID_SHIFTY,
+            categoryId = "standard",
+            title = "Shifty Mode",
+            shortTitle = "Shifty",
+            description = "Rows, columns, or 90° rings slide every few turns — telegraphed in advance.",
+            welcomeMessage = "Watch the upcoming shift telegraph — rows, columns, or rings slide on schedule!",
+            supportsMultiplayer = true,
+            usesBoardSize = true
         ),
 
         // Live & Competitive
@@ -113,7 +124,7 @@ object GameCatalog {
             shortTitle = "FFA Growing",
             description = "Real-time simultaneous play on a board that expands as scores climb.",
             welcomeMessage = "Real-time Free-for-All on an expanding board — score points to widen the grid!",
-            supportsMultiplayer = true,
+            supportsMultiplayer = false,
             alwaysNeedsAi = true
         ),
         GameModeDescriptor(

@@ -2252,6 +2252,206 @@ test('Deep Accessibility Audit regressions: landmarks, live regions, labels, 44p
   assert.equal(byId.get('screen-match').classList.contains('hidden'), false, 'Enter on #home-resume-card must resume match');
 });
 
+test('Regression guards: bottom nav centering/fixed/single-tap, Gridlock 3 sizes, Custom Boards reachability, Mixed Human+AI setup, and Multiplayer Shifty without FFA_GROWING', async () => {
+  // 1. Bottom nav CSS & DOM anti-regression (centered 3-column fixed bar, no sticky scroll drift, no mobile double-tap hover trap)
+  const bottomNavBlock = stylesCss.match(/\.m3-bottom-nav\s*\{([^}]*)\}/);
+  assert.ok(bottomNavBlock, 'Expected .m3-bottom-nav rule in styles.css');
+  assert.match(bottomNavBlock[1], /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/, 'Bottom nav must have 3 equal columns matching Play, Daily, You');
+  assert.doesNotMatch(bottomNavBlock[1], /repeat\(4,/, 'Bottom nav must not have stale 4-column grid that pushes tabs off-center');
+  assert.match(bottomNavBlock[1], /position:\s*fixed/, 'Bottom nav must use position: fixed so scrolling does not shift it');
+  assert.match(bottomNavBlock[1], /bottom:\s*0/, 'Bottom nav must anchor to bottom: 0');
+  assert.match(bottomNavBlock[1], /touch-action:\s*manipulation/, 'Bottom nav must set touch-action: manipulation for single-tap response');
+  assert.match(
+    stylesCss,
+    /@media\s*\(hover:\s*hover\)\s*and\s*\(pointer:\s*fine\)\s*\{\s*\.m3-nav-item:hover\s+\.m3-nav-pill/,
+    'Bottom nav :hover pill highlight must be scoped to fine-pointer hover devices to prevent two-tap selection on touchscreens'
+  );
+  assert.match(
+    stylesCss,
+    /@media\s*\(max-width:\s*840px\)\s*\{[\s\S]*?\.home-main\s*\{[\s\S]*?padding:\s*12px\s+12px\s+calc\(84px/,
+    'Mobile .home-main must reserve bottom padding for the fixed bottom nav'
+  );
+  assert.match(
+    stylesCss,
+    /#modal-ruleset-editor\s*\{[^}]*z-index:\s*65/,
+    'Ruleset & Custom Board Studio must stack above Match Setup and Multiplayer modals'
+  );
+
+  const { byId, document, sandbox } = await bootApp('');
+
+  // Verify exact 3 bottom nav buttons in index.html and single-click switching
+  const bottomNavHtmlMatch = indexHtml.match(/<nav[^>]*id="home-bottom-nav"[^>]*>([\s\S]*?)<\/nav>/);
+  assert.ok(bottomNavHtmlMatch, 'Expected <nav id="home-bottom-nav"> in index.html');
+  const bottomNavTabsInHtml = Array.from(bottomNavHtmlMatch[1].matchAll(/data-home-tab="([^"]+)"/g), (m) => m[1]);
+  assert.deepEqual(bottomNavTabsInHtml, ['play', 'daily', 'you'], 'Bottom nav must have exactly 3 tabs (Play, Daily, You)');
+  for (const tabId of ['daily', 'you', 'play']) {
+    const btns = document.querySelectorAll(`[data-home-tab="${tabId}"]`);
+    assert.ok(btns.length >= 1, `Missing nav button for ${tabId}`);
+    const btn = btns[btns.length - 1];
+    btn.click();
+    assert.equal(byId.get(`home-tab-${tabId}`).classList.contains('hidden'), false, `Single click must immediately reveal ${tabId} tab`);
+    assert.equal(btn.getAttribute('aria-current'), 'page', `Active nav tab ${tabId} must set aria-current="page"`);
+  }
+
+  // 2. Gridlock offers all 3 sizes (5x5, 10x10, 15x15) on Daily tab AND switchable live in-game
+  document.querySelector('[data-home-tab="daily"]').click();
+  for (const glId of ['GRIDLOCK_SMALL', 'GRIDLOCK_MEDIUM', 'GRIDLOCK_LARGE']) {
+    assert.ok(
+      document.querySelector(`[data-quick-launch="${glId}"]`),
+      `Daily tab must offer quick launch for ${glId}`
+    );
+  }
+  document.querySelector('[data-quick-launch="GRIDLOCK_MEDIUM"]').click();
+  assert.equal(
+    await waitForCondition(() => byId.get('gridlock-stage').querySelectorAll('.gl-cell').length === 100),
+    true,
+    'GRIDLOCK_MEDIUM should launch 10x10 board'
+  );
+  const glSizeBar = byId.get('gridlock-stage').querySelector('.gl-size-bar');
+  assert.ok(glSizeBar, 'In-game Gridlock stage must render #gridlock-size-selector');
+  assert.equal(glSizeBar.id, 'gridlock-size-selector');
+  const glSizeChips = glSizeBar.querySelectorAll('.gl-size-chip');
+  assert.equal(glSizeChips.length, 3, 'In-game Gridlock selector must offer Small, Medium, and Large');
+  glSizeChips.find((b) => b.dataset.gridlockSize === 'GRIDLOCK_SMALL').click();
+  assert.equal(
+    await waitForCondition(() => byId.get('gridlock-stage').querySelectorAll('.gl-cell').length === 25),
+    true,
+    'Switching Gridlock in-game to Small must rebuild a 5x5 (25-cell) grid'
+  );
+  byId.get('gridlock-stage').querySelectorAll('.gl-size-chip').find((b) => b.dataset.gridlockSize === 'GRIDLOCK_LARGE').click();
+  assert.equal(
+    await waitForCondition(() => byId.get('gridlock-stage').querySelectorAll('.gl-cell').length === 225),
+    true,
+    'Switching Gridlock in-game to Large must rebuild a 15x15 (225-cell) grid'
+  );
+  byId.get('btn-back-home').click();
+
+  // 3. Custom Boards & Rulesets Studio reachable from New Game sheet, Match Setup, Multiplayer, and You tab (open by default)
+  assert.notEqual(byId.get('home-rulesets-section').getAttribute('open'), null, 'Game Rules section on You tab must start expanded');
+
+  // From New Game sheet
+  byId.get('btn-home-new-game').click();
+  byId.get('btn-new-game-custom-rules').click();
+  assert.equal(byId.get('modal-ruleset-editor').classList.contains('hidden'), false, '+ Custom Board from New Game sheet must open Ruleset Studio');
+  sandbox.dispatchEvent({ type: 'keydown', key: 'Escape', target: byId.get('re-name'), preventDefault() {} });
+  assert.equal(byId.get('modal-ruleset-editor').classList.contains('hidden'), true);
+
+  // From Match Setup -> create & save a 9x9 custom board -> auto-selected in cfg-preset & mp-host-preset
+  byId.get('btn-home-new-game').click();
+  byId.get('btn-quick-customize').click();
+  byId.get('btn-setup-new-rules').click();
+  assert.equal(byId.get('modal-ruleset-editor').classList.contains('hidden'), false, '+ New Custom Board / Rules from Match Setup must open Ruleset Studio');
+  byId.get('re-name').value = 'Pocket 9x9 Custom';
+  byId.get('re-width').value = '9';
+  byId.get('re-width').dispatchEvent({ type: 'change', target: byId.get('re-width') });
+  byId.get('re-height').value = '9';
+  byId.get('re-height').dispatchEvent({ type: 'change', target: byId.get('re-height') });
+  byId.get('ruleset-editor-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  assert.equal(byId.get('modal-ruleset-editor').classList.contains('hidden'), true, 'Saving custom board should close Ruleset Studio');
+  assert.equal(byId.get('modal-new-match').classList.contains('hidden'), false, 'Match Setup should remain open with newly saved custom board selected');
+  const savedPresetId = byId.get('cfg-preset').value;
+  assert.match(savedPresetId, /^custom-/, 'Newly created custom board must be auto-selected in #cfg-preset');
+  assert.equal(byId.get('mp-host-preset').value, savedPresetId, 'Newly created custom board must also be synced into #mp-host-preset');
+  byId.get('btn-setup-edit-rules').click();
+  assert.equal(byId.get('modal-ruleset-editor').classList.contains('hidden'), false, 'Customize Selected must reopen Ruleset Studio for the selected ruleset');
+  assert.equal(byId.get('re-name').value, 'Pocket 9x9 Custom');
+  byId.get('btn-re-save-play').click();
+  assert.equal(
+    await waitForCondition(() => !byId.get('screen-match').classList.contains('hidden') && byId.get('board-grid').children.length === 81),
+    true,
+    'Save & Play Now from Ruleset Studio must launch the custom 9x9 (81-cell) board'
+  );
+  byId.get('btn-back-home').click();
+
+  // From Multiplayer modal
+  byId.get('btn-home-play-friends').click();
+  byId.get('btn-mp-new-rules').click();
+  assert.equal(byId.get('modal-ruleset-editor').classList.contains('hidden'), false, '+ Custom Board / Rules from Multiplayer must open Ruleset Studio');
+  sandbox.dispatchEvent({ type: 'keydown', key: 'Escape', target: byId.get('re-name'), preventDefault() {} });
+  sandbox.dispatchEvent({ type: 'keydown', key: 'Escape', target: byId.get('mp-display-name'), preventDefault() {} });
+
+  // 4. Mixed AI + Human players in Wasm game setups (Standard & Item Mode)
+  byId.get('btn-home-new-game').click();
+  byId.get('btn-quick-customize').click();
+  byId.get('cfg-preset').value = 'STANDARD';
+  byId.get('cfg-preset').dispatchEvent({ type: 'change', target: byId.get('cfg-preset') });
+  byId.get('cfg-players').value = '3';
+  byId.get('cfg-players').dispatchEvent({ type: 'change', target: byId.get('cfg-players') });
+  byId.get('cfg-mode').value = 'MIXED';
+  byId.get('cfg-mode').dispatchEvent({ type: 'change', target: byId.get('cfg-mode') });
+  assert.equal(byId.get('cfg-seat-roster-section').classList.contains('hidden'), false, 'Seat Roster must be visible for 3-player Standard setup');
+  assert.match(byId.get('cfg-seat-roster-summary').textContent, /2 Humans.*1 AI/, '3-player MIXED should default to 2 Humans + 1 AI');
+  byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  assert.equal(
+    await waitForCondition(() => !byId.get('screen-match').classList.contains('hidden') && byId.get('scoreboard').children.length === 3),
+    true,
+    'Mixed 3P Standard match should launch with 3 seats'
+  );
+  const stdSeatLabels = byId.get('scoreboard').children.map((c) => c.textContent);
+  assert.equal(stdSeatLabels.filter((t) => /AI/i.test(t)).length, 1, 'Mixed 3P Standard should have 1 AI seat and 2 Human seats');
+  byId.get('btn-back-home').click();
+
+  // Item Mode also allows mixing Humans + AI via per-seat toggles
+  document.querySelector('[data-launch-mode="ITEM_MODE"]').click();
+  byId.get('cfg-players').value = '3';
+  byId.get('cfg-players').dispatchEvent({ type: 'change', target: byId.get('cfg-players') });
+  const itemSeat2HumanBtn = byId.get('cfg-seat-roster-list')
+    .querySelectorAll('.seat-kind-btn')
+    .find((b) => b.dataset.seatIndex === '1' && b.dataset.seatKind === 'HUMAN');
+  assert.ok(itemSeat2HumanBtn, 'Item Mode must expose Human/AI toggle for Seat 2');
+  itemSeat2HumanBtn.click();
+  assert.match(byId.get('cfg-seat-roster-summary').textContent, /2 Humans.*1 AI/);
+  byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  assert.equal(
+    await waitForCondition(() => !byId.get('screen-match').classList.contains('hidden') && byId.get('scoreboard').children.length === 3),
+    true,
+    'Mixed 3P Item Mode should launch with 3 seats'
+  );
+  const itemSeatLabels = byId.get('scoreboard').children.map((c) => c.textContent);
+  assert.equal(itemSeatLabels.filter((t) => /AI/i.test(t)).length, 1, 'Mixed 3P Item Mode should have 1 AI seat and 2 Human seats');
+  byId.get('btn-back-home').click();
+
+  // 5. Browser Multiplayer menu includes SHIFTY and never mixes Free-for-All + Growing Board (FFA_GROWING)
+  byId.get('btn-home-play-friends').click();
+  const hostModesDefault = byId.get('mp-host-mode').children.map((o) => o.value);
+  const lobbyModesDefault = byId.get('mp-lobby-mode').children.map((o) => o.value);
+  assert.equal(hostModesDefault.includes('SHIFTY'), true, 'Browser multiplayer host mode list must include SHIFTY');
+  assert.equal(lobbyModesDefault.includes('SHIFTY'), true, 'Browser multiplayer lobby mode list must include SHIFTY');
+  assert.equal(hostModesDefault.includes('FFA_GROWING'), false, 'Browser multiplayer host mode list must not mix FFA and Growing Board');
+  assert.equal(lobbyModesDefault.includes('FFA_GROWING'), false, 'Browser multiplayer lobby mode list must not mix FFA and Growing Board');
+
+  // Even after expanding In-Development modes, FFA_GROWING must stay absent
+  byId.get('btn-mp-host-in-dev-toggle').click();
+  assert.equal(byId.get('mp-host-mode').children.map((o) => o.value).includes('FFA_GROWING'), false, 'FFA_GROWING must stay excluded even when Labs modes are expanded');
+  byId.get('btn-mp-host-in-dev-toggle').click();
+
+  // Selecting SHIFTY in Multiplayer Host reveals Shifty options, hides Board Preset, and starts a Local Tab Shifty match with 1 AI bot
+  byId.get('mp-tab-local').click();
+  byId.get('mp-host-mode').value = 'SHIFTY';
+  byId.get('mp-host-mode').dispatchEvent({ type: 'change', target: byId.get('mp-host-mode') });
+  assert.equal(byId.get('mp-host-preset-field').classList.contains('hidden'), true, 'SHIFTY multiplayer hides generic Board Preset');
+  assert.equal(byId.get('mp-host-shifty-options').classList.contains('hidden'), false, 'SHIFTY multiplayer shows Shifty Mode Options');
+  byId.get('mp-shifty-size').value = '9';
+  byId.get('btn-mp-host').click();
+  assert.equal(
+    await waitForCondition(() => !byId.get('mp-lobby-view').classList.contains('hidden')),
+    true,
+    'Hosting a SHIFTY Local Tab room should enter lobby view'
+  );
+  assert.equal(byId.get('mp-lobby-mode').value, 'SHIFTY');
+  byId.get('mp-lobby-bots').value = '1';
+  byId.get('mp-lobby-bots').dispatchEvent({ type: 'change', target: byId.get('mp-lobby-bots') });
+  assert.equal(await waitForCondition(() => !byId.get('btn-mp-start').disabled), true);
+  byId.get('btn-mp-start').click();
+  assert.equal(
+    await waitForCondition(() => !byId.get('screen-match').classList.contains('hidden') && byId.get('board-grid').children.length === 81),
+    true,
+    'Starting a 9x9 SHIFTY browser multiplayer room must launch an 81-cell Shifty match'
+  );
+  byId.get('btn-mp-leave').click();
+});
+
+
 
 
 

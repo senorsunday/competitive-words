@@ -73,6 +73,14 @@ class GameCatalogTest {
         }
         assertEquals(16, GameCatalog.bundledLexiconFiles.size)
         assertTrue(GameCatalog.multiplayerModes.any { it.id == GameCatalog.MODE_ID_STANDARD })
+        assertTrue(
+            "Shifty Mode must be available in multiplayerModes",
+            GameCatalog.multiplayerModes.any { it.id == GameCatalog.MODE_ID_SHIFTY && !it.isInDevelopment }
+        )
+        assertFalse(
+            "FFA_GROWING must not mix Free-for-All and Growing Board in multiplayerModes",
+            GameCatalog.multiplayerModes.any { it.id == "FFA_GROWING" }
+        )
         assertFalse(GameCatalog.multiplayerModes.any { it.isSoloOnly })
     }
 

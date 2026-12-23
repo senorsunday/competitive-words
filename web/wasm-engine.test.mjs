@@ -2207,3 +2207,52 @@ test('Deep WASM edge cases: malformed item targets, engine declines, mixed FFA_G
   const blockedCorners = compactBlocked.overrides.filter((o) => o.bonus === 'BLOCKED');
   assert.equal(blockedCorners.length, 4, 'All 4 # corner squares must be parsed as BLOCKED');
 });
+
+test('Regression guard: standalone SHIFTY mode and mixed Human+AI seats across Standard, Shifty, and Item Mode', () => {
+  // 1. Standalone SHIFTY gameMode works directly (used by browser multiplayer and direct launches)
+  const shiftyRes = j(api.startMode(JSON.stringify({
+    gameMode: 'SHIFTY',
+    language: 'en',
+    boardSize: 9,
+    shiftyIntervalTurns: 2,
+    shiftyLineShiftsEnabled: true,
+    shiftyRingRotationEnabled: true,
+    seed: 202601,
+    seats: [
+      { playerId: 'human-0', displayName: 'Alice', kind: 'HUMAN' },
+      { playerId: 'human-1', displayName: 'Bob', kind: 'HUMAN' },
+      { playerId: 'ai-2', displayName: 'AI Club', kind: 'AI', aiTier: 6, aiStyle: 'BALANCED' }
+    ]
+  })));
+  assert.equal(shiftyRes.ok, true, `Standalone SHIFTY mode failed: ${shiftyRes.error}`);
+  assert.equal(shiftyRes.state.board.width, 9);
+  assert.equal(shiftyRes.state.board.height, 9);
+  assert.equal(shiftyRes.state.shiftyEnabled, true, 'Standalone SHIFTY mode must enable shiftyEnabled in state');
+  assert.deepEqual(
+    shiftyRes.state.seats.map((s) => s.kind),
+    ['HUMAN', 'HUMAN', 'AI'],
+    'SHIFTY mode must honor mixed Human + AI seats'
+  );
+
+  // 2. Mixed Human + AI seats in STANDARD and ITEM_MODE
+  for (const gameMode of ['STANDARD', 'ITEM_MODE']) {
+    const res = j(api.startMode(JSON.stringify({
+      gameMode,
+      language: 'en',
+      boardSize: 11,
+      seed: 202602,
+      seats: [
+        { playerId: 'human-0', displayName: 'You', kind: 'HUMAN' },
+        { playerId: 'human-1', displayName: 'Player 2', kind: 'HUMAN' },
+        { playerId: 'ai-2', displayName: 'AI Intermediate', kind: 'AI', aiTier: 5, aiStyle: 'BALANCED' }
+      ]
+    })));
+    assert.equal(res.ok, true, `${gameMode} mixed Human+AI failed: ${res.error}`);
+    assert.deepEqual(
+      res.state.seats.map((s) => s.kind),
+      ['HUMAN', 'HUMAN', 'AI'],
+      `${gameMode} must preserve exact 2 Humans + 1 AI seat mix`
+    );
+  }
+});
+

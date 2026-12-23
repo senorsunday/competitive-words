@@ -619,3 +619,56 @@ test('Direct P2P guest security & stability: guest DataChannel ignores spoofed l
   inviteHost.leaveRoom();
 });
 
+test('Regression guard: browser multiplayer lists SHIFTY, excludes FFA_GROWING, and runs a SHIFTY Local Tab match', async () => {
+  loadBundledEnglishLexicon();
+  assert.equal(CwMultiplayerManager.MULTIPLAYER_MODES.includes('SHIFTY'), true, 'MULTIPLAYER_MODES must include SHIFTY');
+  assert.equal(CwMultiplayerManager.MULTIPLAYER_MODES.includes('FFA_GROWING'), false, 'MULTIPLAYER_MODES must not mix Free-for-All and Growing Board');
+
+  const bus = new FakeBroadcastBus();
+  let hostState = null;
+  let guestState = null;
+  const host = new CwMultiplayerManager({
+    broadcastChannelFactory: bus.factory(),
+    onHostStartMatch: async (fullConfig) => {
+      const res = callJson(wasm.startMode, JSON.stringify({ ...fullConfig, seed: 7742 }));
+      return res;
+    },
+    onHostGetSeatState: (seatIndex) => {
+      const res = callJson(wasm.getStateForSeat, seatIndex);
+      return res.ok ? res.state : null;
+    },
+    onMatchStarted: ({ state }) => { hostState = state; }
+  });
+  const guest = new CwMultiplayerManager({
+    broadcastChannelFactory: bus.factory(),
+    onMatchStarted: ({ state }) => { guestState = state; }
+  });
+
+  const hosted = await host.hostLocalTabRoom({
+    displayName: 'ShiftyHost',
+    matchConfig: {
+      gameMode: 'SHIFTY',
+      language: 'en',
+      boardSize: 9,
+      shiftyIntervalTurns: 2,
+      shiftyLineShiftsEnabled: true,
+      shiftyRingRotationEnabled: false
+    }
+  });
+  await guest.joinLocalTabRoom({ roomCode: hosted.roomCode, displayName: 'ShiftyGuest' });
+  assert.equal(await waitFor(() => host.getLobbyView().seats.length === 2), true);
+
+  await host.startMatch();
+  assert.equal(await waitFor(() => hostState && guestState), true);
+  assert.equal(hostState.board.width, 9);
+  assert.equal(hostState.shiftyEnabled, true, 'Host SHIFTY multiplayer state must enable shiftyEnabled');
+  assert.equal(guestState.board.width, 9);
+  assert.equal(guestState.shiftyEnabled, true, 'Guest SHIFTY multiplayer state must enable shiftyEnabled');
+  assert.equal(hostState.visibleRackSeat, 0);
+  assert.equal(guestState.visibleRackSeat, 1);
+
+  host.leaveRoom();
+  guest.leaveRoom();
+});
+
+

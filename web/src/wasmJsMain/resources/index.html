@@ -143,7 +143,17 @@
             </summary>
             <div class="home-expander-body">
               <button type="button" class="btn btn-tonal btn-full" data-quick-launch="DAILY_PUZZLE">Daily One-Move Puzzle</button>
-              <button type="button" class="btn btn-tonal btn-full" data-quick-launch="GRIDLOCK_MEDIUM">Daily Gridlock</button>
+              <div class="daily-gridlock-group" role="group" aria-label="Daily Gridlock sizes">
+                <div class="daily-gridlock-head">
+                  <span class="daily-gridlock-title">Daily Gridlock</span>
+                  <span class="muted-label">Pick board size</span>
+                </div>
+                <div class="daily-gridlock-sizes">
+                  <button type="button" class="btn btn-tonal btn-sm" data-quick-launch="GRIDLOCK_SMALL">5×5 Small</button>
+                  <button type="button" class="btn btn-tonal btn-sm" data-quick-launch="GRIDLOCK_MEDIUM">10×10 Med</button>
+                  <button type="button" class="btn btn-tonal btn-sm" data-quick-launch="GRIDLOCK_LARGE">15×15 Large</button>
+                </div>
+              </div>
               <button type="button" class="btn btn-tonal btn-full" data-quick-launch="DAILY_BRIDGE">Daily Bridge</button>
               <button type="button" class="btn btn-tonal btn-full" data-quick-launch="DAILY_BOARD_CLEAR">Daily Board Clear</button>
             </div>
@@ -234,7 +244,7 @@
           </div>
 
           <div class="home-pane">
-            <details id="home-rulesets-section" class="m3-card m3-card-elevated home-expander">
+            <details id="home-rulesets-section" class="m3-card m3-card-elevated home-expander" open>
               <summary class="home-expander-head">
                 <span class="home-expander-copy">
                   <span class="home-expander-title">Game Rules</span>
@@ -315,7 +325,10 @@
             <span class="home-link-title">Rules</span>
             <span id="quick-play-summary" class="home-link-sub">Standard • 15×15 • English • Level 5</span>
           </span>
-          <button id="btn-quick-customize" type="button" class="btn btn-tonal btn-sm" aria-label="Change rules and options">Change</button>
+          <div class="new-game-rules-actions">
+            <button id="btn-new-game-custom-rules" type="button" class="btn btn-outlined btn-sm" aria-label="Create custom board and ruleset">+ Custom Board</button>
+            <button id="btn-quick-customize" type="button" class="btn btn-tonal btn-sm" aria-label="Change rules and options">Change</button>
+          </div>
         </div>
 
         <!-- Computer skill sits with the rules: Standard on the web always has one bot. -->
@@ -594,6 +607,7 @@
             <select id="cfg-mode">
               <option value="SOLO_AI">Solo vs AI</option>
               <option value="PASS_AND_PLAY">Pass &amp; Play (same device)</option>
+              <option value="MIXED">Mixed (Humans + AI)</option>
               <option value="SOLO_SOLITAIRE">Solo Solitaire (1P)</option>
             </select>
           </label>
@@ -607,10 +621,22 @@
             </select>
           </label>
 
-          <label id="cfg-preset-field" class="field field-full">
-            <span>Ruleset &amp; Board Preset</span>
+          <div id="cfg-seat-roster-section" class="field field-full re-subcard seat-roster-card hidden">
+            <div class="re-studio-head">
+              <span class="re-subcard-title">Player Seats (Human / AI Mix)</span>
+              <span id="cfg-seat-roster-summary" class="muted-label">1 Human · 1 AI</span>
+            </div>
+            <div id="cfg-seat-roster-list" class="seat-roster-list" role="group" aria-label="Configure human and AI player seats"></div>
+          </div>
+
+          <div id="cfg-preset-field" class="field field-full">
+            <label for="cfg-preset">Ruleset &amp; Board Preset</label>
             <select id="cfg-preset"></select>
-          </label>
+            <div class="preset-action-row">
+              <button id="btn-setup-new-rules" type="button" class="btn btn-tonal btn-sm">+ New Custom Board / Rules</button>
+              <button id="btn-setup-edit-rules" type="button" class="btn btn-outlined btn-sm">Customize Selected</button>
+            </div>
+          </div>
 
           <label id="cfg-language-field" class="field field-full">
             <span>Language &amp; Dictionary</span>
@@ -934,10 +960,38 @@
                 </span>
                 <span class="in-dev-toggle-chevron" aria-hidden="true">▾</span>
               </button>
-              <label id="mp-host-preset-field" class="field">
-                <span>Board Preset</span>
+              <div id="mp-host-preset-field" class="field">
+                <label for="mp-host-preset">Board Preset</label>
                 <select id="mp-host-preset"></select>
-              </label>
+                <div class="preset-action-row">
+                  <button id="btn-mp-new-rules" type="button" class="btn btn-outlined btn-sm">+ Custom Board / Rules</button>
+                </div>
+              </div>
+              <div id="mp-host-shifty-options" class="field re-subcard hidden">
+                <div class="re-subcard-title">Shifty Mode Options</div>
+                <label class="field">
+                  <span>Board Size</span>
+                  <select id="mp-shifty-size">
+                    <option value="9">9×9 Quick</option>
+                    <option value="11" selected>11×11 Medium (Default)</option>
+                    <option value="15">15×15 Standard</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Shift Frequency</span>
+                  <select id="mp-shifty-interval">
+                    <option value="2">Every 2 turns</option>
+                    <option value="3" selected>Every 3 turns</option>
+                    <option value="4">Every 4 turns</option>
+                    <option value="5">Every 5 turns</option>
+                    <option value="6">Every 6 turns</option>
+                  </select>
+                </label>
+                <div class="re-check-grid">
+                  <label class="checkbox-row"><input id="mp-shifty-lines" type="checkbox" checked><span>Row &amp; Column Shifts</span></label>
+                  <label class="checkbox-row"><input id="mp-shifty-rings" type="checkbox"><span>90° Ring Rotations</span></label>
+                </div>
+              </div>
               <label class="field">
                 <span>Language</span>
                 <select id="mp-host-language"></select>

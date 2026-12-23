@@ -32,6 +32,7 @@
   let setupFocusMode = null; // null = full hub; string = focused mode setup launched from Home card
   let cfgShiftyInterval = 3;
   let cfgShiftyRingCenterOnly = false;
+  let cfgSeatKinds = ['HUMAN', 'AI', 'AI', 'AI'];
 
   let lastMatchConfig = {
     gameMode: 'STANDARD',
@@ -303,6 +304,9 @@
       if (isAct) btn.setAttribute('aria-current', 'page');
       else btn.removeAttribute('aria-current');
     });
+    if (typeof window.scrollTo === 'function') {
+      window.scrollTo(0, 0);
+    }
   }
 
   function normalizeModeId(raw) {
@@ -1136,6 +1140,146 @@
     sel.value = String(clamped);
   }
 
+  function isSeatMixableMode(modeId) {
+    const norm = normalizeModeId(modeId);
+    const meta = catalogMode(norm);
+    if (meta?.isSoloOnly) return false;
+    return norm !== 'FREE_FOR_ALL' && norm !== 'FFA_GROWING' && norm !== 'GROWING_COOPERATIVE';
+  }
+
+  function applyModeSelectionToSeatKinds(modeVal, totalPlayers) {
+    const count = Math.max(2, Math.min(4, Number(totalPlayers) || 2));
+    cfgSeatKinds[0] = 'HUMAN';
+    if (modeVal === 'PASS_AND_PLAY') {
+      for (let i = 1; i < 4; i++) cfgSeatKinds[i] = 'HUMAN';
+    } else if (modeVal === 'SOLO_AI') {
+      for (let i = 1; i < 4; i++) cfgSeatKinds[i] = 'AI';
+    } else if (modeVal === 'MIXED') {
+      const active = cfgSeatKinds.slice(1, count);
+      const hasHuman = active.includes('HUMAN');
+      const hasAi = active.includes('AI');
+      if (count >= 3 && (!hasHuman || !hasAi)) {
+        cfgSeatKinds[1] = 'HUMAN';
+        for (let i = 2; i < 4; i++) cfgSeatKinds[i] = 'AI';
+      } else if (count === 2 && !hasAi) {
+        cfgSeatKinds[1] = 'AI';
+      }
+    }
+  }
+
+  function syncSeatKindsFromGrowingAiCount() {
+    const totalPlayers = Math.max(2, Math.min(4, Number(el('cfg-players')?.value) || 2));
+    const bots = Math.max(0, Math.min(totalPlayers - 1, Number(el('cfg-growing-ai-count')?.value) || 0));
+    const humans = totalPlayers - bots;
+    for (let i = 0; i < 4; i++) {
+      cfgSeatKinds[i] = i < humans ? 'HUMAN' : 'AI';
+    }
+  }
+
+  function renderSetupSeatRoster(totalPlayers, { isGrowingComp = false, isItemMode = false } = {}) {
+    const list = el('cfg-seat-roster-list');
+    const summaryEl = el('cfg-seat-roster-summary');
+    if (!list) return;
+    const count = Math.max(2, Math.min(4, Number(totalPlayers) || 2));
+    cfgSeatKinds[0] = 'HUMAN';
+    let humanCount = 1;
+    let aiCount = 0;
+    for (let i = 1; i < count; i++) {
+      if (cfgSeatKinds[i] === 'HUMAN') humanCount++;
+      else {
+        cfgSeatKinds[i] = 'AI';
+        aiCount++;
+      }
+    }
+    if (summaryEl) {
+      const hLbl = humanCount === 1 ? '1 Human' : `${humanCount} Humans`;
+      const aLbl = aiCount === 0 ? '0 AI' : (aiCount === 1 ? '1 AI' : `${aiCount} AI`);
+      summaryEl.textContent = `${hLbl} · ${aLbl}`;
+    }
+
+    list.textContent = '';
+    const hostName = el('cfg-player-name')?.value?.trim() || 'You';
+    for (let i = 0; i < count; i++) {
+      const row = document.createElement('div');
+      row.className = 'seat-roster-row';
+
+      const lbl = document.createElement('span');
+      lbl.className = 'seat-roster-label';
+      lbl.textContent = i === 0 ? `Seat 1 · ${hostName}` : `Seat ${i + 1}`;
+      row.appendChild(lbl);
+
+      if (i === 0) {
+        const hostBadge = document.createElement('span');
+        hostBadge.className = 'pill';
+        hostBadge.textContent = 'Human (Host)';
+        row.appendChild(hostBadge);
+      } else {
+        const toggleWrap = document.createElement('div');
+        toggleWrap.className = 'seat-kind-toggle';
+        toggleWrap.setAttribute('role', 'group');
+        toggleWrap.setAttribute('aria-label', `Seat ${i + 1} player type`);
+
+        for (const [kind, label] of [['HUMAN', 'Human'], ['AI', 'AI Bot']]) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          const isAct = cfgSeatKinds[i] === kind;
+          btn.className = `seat-kind-btn${isAct ? ' active' : ''}`;
+          btn.dataset.seatIndex = String(i);
+          btn.dataset.seatKind = kind;
+          btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+          btn.textContent = label;
+          btn.addEventListener('click', () => {
+            cfgSeatKinds[i] = kind;
+            const nextActive = cfgSeatKinds.slice(1, count);
+            const nextAiCount = nextActive.filter((k) => k === 'AI').length;
+            if (isGrowingComp && el('cfg-growing-ai-count')) {
+              el('cfg-growing-ai-count').value = String(nextAiCount);
+            } else if (!isItemMode && el('cfg-mode')) {
+              if (nextAiCount === 0) el('cfg-mode').value = 'PASS_AND_PLAY';
+              else if (nextAiCount === count - 1) el('cfg-mode').value = 'SOLO_AI';
+              else el('cfg-mode').value = 'MIXED';
+            }
+            updateSetupFieldVisibility();
+          });
+          toggleWrap.appendChild(btn);
+        }
+        row.appendChild(toggleWrap);
+      }
+      list.appendChild(row);
+    }
+  }
+
+  function buildConfiguredSeats(totalPlayers, playerName, aiLevel, aiStyle) {
+    const count = Math.max(2, Math.min(4, Number(totalPlayers) || 2));
+    const profileName = catalog?.aiLevels?.find((p) => p.level === aiLevel)?.name || `Lv.${aiLevel}`;
+    const totalBots = cfgSeatKinds.slice(1, count).filter((k) => k === 'AI').length;
+    let botNum = 0;
+    let humanNum = 0;
+    const seats = [];
+    for (let i = 0; i < count; i++) {
+      const kind = i === 0 ? 'HUMAN' : (cfgSeatKinds[i] === 'HUMAN' ? 'HUMAN' : 'AI');
+      if (kind === 'HUMAN') {
+        humanNum++;
+        seats.push({
+          playerId: `human-${i}`,
+          displayName: i === 0 ? (playerName || 'You') : `Player ${humanNum}`,
+          kind: 'HUMAN'
+        });
+      } else {
+        botNum++;
+        const suffix = totalBots > 1 ? ` #${botNum}` : '';
+        seats.push({
+          playerId: `ai-${i}`,
+          displayName: `AI ${profileName}${suffix}`,
+          kind: 'AI',
+          aiTier: aiLevel,
+          aiStyle
+        });
+      }
+    }
+    return seats;
+  }
+
   function clearPendingCustomDict() {
     pendingCustomDictFile = null;
     const input = el('cfg-custom-dict');
@@ -1208,6 +1352,14 @@
       el('cfg-preset').value = presetId;
     }
     if (el('cfg-language')) el('cfg-language').value = lastMatchConfig.language || 'en';
+    if (hubSelectedMode === 'ITEM_MODE') {
+      applyModeSelectionToSeatKinds('SOLO_AI', el('cfg-players')?.value || 2);
+    } else if (hubSelectedMode === 'GROWING_COMPETITIVE') {
+      syncGrowingAiCountOptions();
+      syncSeatKindsFromGrowingAiCount();
+    } else if (isSeatMixableMode(hubSelectedMode)) {
+      applyModeSelectionToSeatKinds(el('cfg-mode')?.value || 'SOLO_AI', el('cfg-players')?.value || 2);
+    }
     if (el('cfg-ai-level')) {
       el('cfg-ai-level').value = String(lastMatchConfig.aiLevel || 5);
       updateAiDifficultyPreview(Number(el('cfg-ai-level').value));
@@ -1642,6 +1794,7 @@
     syncMpInDevToggleButtons();
     const hostDesc = catalogMode(nextHost);
     el('mp-host-preset-field')?.classList.toggle('hidden', !hostDesc?.usesPresets);
+    el('mp-host-shifty-options')?.classList.toggle('hidden', nextHost !== 'SHIFTY');
   }
 
   function syncHomeInDevToggle() {
@@ -1691,6 +1844,14 @@
       card.appendChild(desc);
       card.addEventListener('click', () => {
         hubSelectedMode = item.id;
+        if (hubSelectedMode === 'ITEM_MODE') {
+          applyModeSelectionToSeatKinds('SOLO_AI', el('cfg-players')?.value || 2);
+        } else if (hubSelectedMode === 'GROWING_COMPETITIVE') {
+          syncGrowingAiCountOptions();
+          syncSeatKindsFromGrowingAiCount();
+        } else if (isSeatMixableMode(hubSelectedMode) && el('cfg-mode')?.value !== 'MIXED') {
+          applyModeSelectionToSeatKinds(el('cfg-mode')?.value || 'SOLO_AI', el('cfg-players')?.value || 2);
+        }
         renderModeCards();
         updateSetupFieldVisibility();
       });
@@ -1716,6 +1877,7 @@
     const isSoloOnly = Boolean(meta.isSoloOnly);
     const isFfa = hubSelectedMode === 'FREE_FOR_ALL' || hubSelectedMode === 'FFA_GROWING';
     const isItemMode = hubSelectedMode === 'ITEM_MODE';
+    const isShiftyMode = hubSelectedMode === 'SHIFTY';
     const isGrowingCoop = hubSelectedMode === 'GROWING_COOPERATIVE';
     const isGrowingComp = hubSelectedMode === 'GROWING_COMPETITIVE';
     const isGrowingAny = hubSelectedMode === 'GROWING_SOLO' || isGrowingCoop || isGrowingComp;
@@ -1723,7 +1885,7 @@
     const isThemeMode = hubSelectedMode === 'THEME_MODE';
     const isStandard = hubSelectedMode === 'STANDARD';
     const selectedPresetId = el('cfg-preset')?.value || 'STANDARD';
-    const isShiftyPreset = isStandard && selectedPresetId === 'SHIFTY_BOARD';
+    const isShiftyPreset = isShiftyMode || (isStandard && selectedPresetId === 'SHIFTY_BOARD');
 
     // Only Standard mode supports 1P Solo Solitaire (matches Android setup screens)
     const cfgModeEl = el('cfg-mode');
@@ -1742,17 +1904,28 @@
 
     if (isGrowingComp) {
       syncGrowingAiCountOptions();
+      syncSeatKindsFromGrowingAiCount();
     }
 
     const modeVal = cfgModeEl?.value || 'SOLO_AI';
-    const growingCompAiCount = isGrowingComp ? (Number(el('cfg-growing-ai-count')?.value) || 0) : 0;
-    const needsAi = isGrowingComp
-      ? growingCompAiCount > 0
-      : (!isGrowingCoop && (Boolean(meta.alwaysNeedsAi) || isItemMode || (!isSoloOnly && modeVal === 'SOLO_AI')));
+    const effectivePlayers = isCoopCrossword
+      ? 2
+      : (modeVal === 'SOLO_SOLITAIRE' ? 1 : Math.max(2, Math.min(4, Number(el('cfg-players')?.value) || 2)));
+    const showSeatRoster = isSeatMixableMode(hubSelectedMode) && !isSoloOnly && modeVal !== 'SOLO_SOLITAIRE' && effectivePlayers >= 2;
+    if (showSeatRoster) {
+      renderSetupSeatRoster(effectivePlayers, { isGrowingComp, isItemMode });
+    }
+    const rosterAiCount = showSeatRoster
+      ? cfgSeatKinds.slice(1, effectivePlayers).filter((k) => k === 'AI').length
+      : 0;
+    const needsAi = showSeatRoster
+      ? rosterAiCount > 0
+      : (!isGrowingCoop && (Boolean(meta.alwaysNeedsAi) || (!isSoloOnly && modeVal === 'SOLO_AI')));
 
     el('setup-in-dev-badge')?.classList.toggle('hidden', !meta.isInDevelopment);
     el('cfg-match-type-field')?.classList.toggle('hidden', isSoloOnly || isFfa || isItemMode || isGrowingCoop || isGrowingComp);
     el('cfg-players-field')?.classList.toggle('hidden', isSoloOnly || isCoopCrossword || modeVal === 'SOLO_SOLITAIRE');
+    el('cfg-seat-roster-section')?.classList.toggle('hidden', !showSeatRoster);
     el('cfg-growing-ai-count-field')?.classList.toggle('hidden', !isGrowingComp);
     el('cfg-preset-field')?.classList.toggle('hidden', !meta.usesPresets || setupFocusMode === 'SHIFTY_BOARD');
     el('cfg-shifty-section')?.classList.toggle('hidden', !isShiftyPreset);
@@ -1760,7 +1933,7 @@
     el('cfg-ai-section')?.classList.toggle('hidden', !needsAi);
     el('cfg-style-field')?.classList.toggle('hidden', !needsAi || !meta.supportsAiStyle);
 
-    const showBoardSize = Boolean(meta.usesBoardSize) || isFfa;
+    const showBoardSize = (!isShiftyMode && Boolean(meta.usesBoardSize)) || isFfa;
     if (showBoardSize) {
       syncBoardSizeOptionsForMode(hubSelectedMode);
     }
@@ -1888,10 +2061,13 @@
           }
         }
       }
-      if (!catalogMode(normalizedConfig.gameMode)?.usesBoardSize && !normalizedConfig.shiftyOverrideActive) {
+      const isShiftyLaunch = normalizedConfig.gameMode === 'SHIFTY' ||
+        normalizedConfig.shiftyOverrideActive ||
+        normalizedConfig.preset === 'SHIFTY_BOARD';
+      if (!catalogMode(normalizedConfig.gameMode)?.usesBoardSize && !isShiftyLaunch) {
         delete payload.boardSize;
       }
-      if (!normalizedConfig.shiftyOverrideActive && normalizedConfig.preset !== 'SHIFTY_BOARD') {
+      if (!isShiftyLaunch) {
         delete payload.shiftyBoardSize;
         delete payload.shiftyIntervalTurns;
         delete payload.shiftyLineShiftsEnabled;
@@ -1912,6 +2088,7 @@
       const {
         customRuleset: _ephemeralCustomRuleset,
         aiCount: _ephemeralAiCount,
+        seats: _ephemeralSeats,
         shiftyOverrideActive,
         shiftyBoardSize,
         shiftyIntervalTurns,
@@ -1938,7 +2115,8 @@
               shiftyRingCenterOnly
             }
           : { ...lastMatchConfig }),
-        ...(_ephemeralAiCount !== undefined ? { aiCount: _ephemeralAiCount } : {})
+        ...(_ephemeralAiCount !== undefined ? { aiCount: _ephemeralAiCount } : {}),
+        ...(Array.isArray(_ephemeralSeats) ? { seats: _ephemeralSeats } : {})
       };
       lastRecordedFinishKey = null;
       matchState = res.state;
@@ -3150,6 +3328,51 @@
     const hSet = new Set(gl.horizontalCells.map((c) => `${c.x},${c.y}`));
     const vSet = new Set(gl.verticalCells.map((c) => `${c.x},${c.y}`));
     const iSet = new Set(gl.intersectionCells.map((c) => `${c.x},${c.y}`));
+
+    // 0. Android-matched Gridlock size switcher (5x5 Small, 10x10 Medium, 15x15 Large)
+    const gridlockSizes = catalog?.gridlockSizes?.length
+      ? catalog.gridlockSizes
+      : [
+          { id: 'GRIDLOCK_SMALL', label: 'Small (5×5)' },
+          { id: 'GRIDLOCK_MEDIUM', label: 'Medium (10×10)' },
+          { id: 'GRIDLOCK_LARGE', label: 'Large (15×15)' }
+        ];
+    const activeGlId = matchState.modeKind || (size <= 5 ? 'GRIDLOCK_SMALL' : (size >= 15 ? 'GRIDLOCK_LARGE' : 'GRIDLOCK_MEDIUM'));
+    const sizeBar = document.createElement('div');
+    sizeBar.id = 'gridlock-size-selector';
+    sizeBar.className = 'gl-size-bar';
+    sizeBar.setAttribute('role', 'group');
+    sizeBar.setAttribute('aria-label', 'Daily Gridlock board size');
+    const sizeBarLbl = document.createElement('span');
+    sizeBarLbl.className = 'gl-size-bar-label';
+    sizeBarLbl.textContent = 'Board Size';
+    sizeBar.appendChild(sizeBarLbl);
+    const sizeChips = document.createElement('div');
+    sizeChips.className = 'gl-size-chips';
+    for (const gs of gridlockSizes) {
+      const isAct = gs.id === activeGlId;
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = `gl-size-chip${isAct ? ' active' : ''}`;
+      chip.dataset.gridlockSize = gs.id;
+      chip.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+      chip.textContent = gs.label;
+      chip.addEventListener('click', () => {
+        if (gs.id === activeGlId) return;
+        gridlockSelectedCoord = null;
+        gridlockHighlightedWordKey = null;
+        if (el('cfg-gridlock-size')) el('cfg-gridlock-size').value = gs.id;
+        startModeSession({
+          ...lastMatchConfig,
+          gameMode: gs.id,
+          mode: 'SOLO_AI',
+          playerCount: 1
+        });
+      });
+      sizeChips.appendChild(chip);
+    }
+    sizeBar.appendChild(sizeChips);
+    stage.appendChild(sizeBar);
 
     // 1. Visual legend (color + directional bar shape so meaning never relies on color alone)
     const legend = document.createElement('div');
@@ -6434,6 +6657,9 @@
     closeModal('modal-ruleset-editor');
 
     if (playImmediately) {
+      closeModal('modal-new-match');
+      closeModal('modal-new-game');
+      closeModal('modal-multiplayer');
       startModeSession({
         ...lastMatchConfig,
         language: saved.language || lastMatchConfig.language || 'en',
@@ -6973,6 +7199,10 @@
       closeNewGameSheet();
       openSetupModalForMode('STANDARD', lastMatchConfig.preset, { focused: false });
     });
+    el('btn-new-game-custom-rules')?.addEventListener('click', () => {
+      closeNewGameSheet();
+      openRulesetEditor(findRulesetById(lastMatchConfig.preset) || findRulesetById('STANDARD'), { copyAsNew: true });
+    });
     document.querySelectorAll('#home-skill-segmented .m3-seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const lv = Number(btn.dataset.aiLevel) || 5;
@@ -6994,6 +7224,16 @@
     };
     el('btn-home-play-friends')?.addEventListener('click', openMultiplayerModal);
     el('btn-home-new-rules')?.addEventListener('click', () => {
+      openRulesetEditor(findRulesetById('STANDARD'), { copyAsNew: true });
+    });
+    el('btn-setup-new-rules')?.addEventListener('click', () => {
+      openRulesetEditor(findRulesetById('STANDARD'), { copyAsNew: true });
+    });
+    el('btn-setup-edit-rules')?.addEventListener('click', () => {
+      const selected = findRulesetById(el('cfg-preset')?.value) || findRulesetById('STANDARD');
+      openRulesetEditor(selected, { copyAsNew: !selected?.isCustom });
+    });
+    el('btn-mp-new-rules')?.addEventListener('click', () => {
       openRulesetEditor(findRulesetById('STANDARD'), { copyAsNew: true });
     });
     el('btn-home-rulesets-toggle')?.addEventListener('click', () => {
@@ -7037,11 +7277,16 @@
             playerCount: 1
           });
         } else {
+          if (String(mode).startsWith('GRIDLOCK_')) {
+            gridlockSelectedCoord = null;
+            gridlockHighlightedWordKey = null;
+            if (el('cfg-gridlock-size')) el('cfg-gridlock-size').value = mode;
+          }
           startModeSession({
             ...lastMatchConfig,
             gameMode: mode,
             mode: 'SOLO_AI',
-            playerCount: 2
+            playerCount: String(mode).startsWith('GRIDLOCK_') ? 1 : 2
           });
         }
       });
@@ -7306,9 +7551,34 @@
       closeModal('modal-handoff');
     });
 
-    el('cfg-mode').addEventListener('change', updateSetupFieldVisibility);
-    el('cfg-players')?.addEventListener('change', updateSetupFieldVisibility);
-    el('cfg-growing-ai-count')?.addEventListener('change', updateSetupFieldVisibility);
+    el('cfg-mode').addEventListener('change', () => {
+      applyModeSelectionToSeatKinds(el('cfg-mode').value, el('cfg-players')?.value || 2);
+      updateSetupFieldVisibility();
+    });
+    el('cfg-players')?.addEventListener('change', () => {
+      if (hubSelectedMode === 'GROWING_COMPETITIVE') {
+        syncGrowingAiCountOptions();
+        syncSeatKindsFromGrowingAiCount();
+      } else if (el('cfg-mode')?.value === 'MIXED') {
+        applyModeSelectionToSeatKinds('MIXED', el('cfg-players').value);
+      } else if (hubSelectedMode !== 'ITEM_MODE') {
+        applyModeSelectionToSeatKinds(el('cfg-mode')?.value || 'SOLO_AI', el('cfg-players').value);
+      }
+      updateSetupFieldVisibility();
+    });
+    el('cfg-growing-ai-count')?.addEventListener('change', () => {
+      syncSeatKindsFromGrowingAiCount();
+      updateSetupFieldVisibility();
+    });
+    el('cfg-player-name')?.addEventListener('input', () => {
+      if (!el('cfg-seat-roster-section')?.classList.contains('hidden')) {
+        const count = hubSelectedMode === 'COOP_CROSSWORD' ? 2 : (Number(el('cfg-players')?.value) || 2);
+        renderSetupSeatRoster(count, {
+          isGrowingComp: hubSelectedMode === 'GROWING_COMPETITIVE',
+          isItemMode: hubSelectedMode === 'ITEM_MODE'
+        });
+      }
+    });
     el('cfg-preset')?.addEventListener('change', updateSetupFieldVisibility);
     el('cfg-hard-decay').addEventListener('change', updateSetupFieldVisibility);
     el('cfg-theme-category')?.addEventListener('change', updateCustomThemeWordCount);
@@ -7373,28 +7643,48 @@
       const isGrowingCompSubmit = selectedMode === 'GROWING_COMPETITIVE';
       const isCoopCrosswordSubmit = selectedMode === 'COOP_CROSSWORD';
       const presetVal = el('cfg-preset').value;
-      const isShiftySubmit = selectedMode === 'STANDARD' && presetVal === 'SHIFTY_BOARD';
+      const isShiftySubmit = selectedMode === 'SHIFTY' || (selectedMode === 'STANDARD' && presetVal === 'SHIFTY_BOARD');
       const shiftySize = Number(el('cfg-shifty-size')?.value) || 11;
       const shiftyLines = el('cfg-shifty-lines') ? Boolean(el('cfg-shifty-lines').checked) : true;
       const shiftyRings = el('cfg-shifty-rings') ? Boolean(el('cfg-shifty-rings').checked) : false;
-      const growingCompAiCount = isGrowingCompSubmit ? (Number(el('cfg-growing-ai-count')?.value) || 0) : 0;
+      const rawModeVal = el('cfg-mode').value;
+      const playerCountVal = isCoopCrosswordSubmit
+        ? 2
+        : (rawModeVal === 'SOLO_SOLITAIRE' ? 1 : Number(el('cfg-players').value));
+      if (isGrowingCompSubmit) {
+        syncSeatKindsFromGrowingAiCount();
+      } else if (!isItemSubmit && isSeatMixableMode(selectedMode) && rawModeVal !== 'SOLO_SOLITAIRE') {
+        applyModeSelectionToSeatKinds(rawModeVal, playerCountVal);
+      }
+      const aiLevelVal = Number(el('cfg-ai-level').value);
+      const aiStyleVal = el('cfg-ai-style').value;
+      const playerNameVal = el('cfg-player-name').value.trim() || 'You';
+      const useCustomRoster = isSeatMixableMode(selectedMode) && rawModeVal !== 'SOLO_SOLITAIRE' && playerCountVal >= 2;
+      const configuredSeats = useCustomRoster
+        ? buildConfiguredSeats(playerCountVal, playerNameVal, aiLevelVal, aiStyleVal)
+        : null;
+      const rosterAiCount = configuredSeats
+        ? configuredSeats.filter((s) => s.kind === 'AI').length
+        : (isGrowingCompSubmit ? (Number(el('cfg-growing-ai-count')?.value) || 0) : 0);
+
+      const resolvedMode = isFfaSubmit
+        ? 'SOLO_AI'
+        : (isGrowingCoopSubmit
+          ? 'PASS_AND_PLAY'
+          : (configuredSeats
+            ? (rosterAiCount === 0 ? 'PASS_AND_PLAY' : 'SOLO_AI')
+            : rawModeVal));
 
       const submitCfg = {
         gameMode: selectedMode,
-        mode: (isFfaSubmit || isItemSubmit)
-          ? 'SOLO_AI'
-          : (isGrowingCoopSubmit
-            ? 'PASS_AND_PLAY'
-            : (isGrowingCompSubmit
-              ? (growingCompAiCount > 0 ? 'SOLO_AI' : 'PASS_AND_PLAY')
-              : el('cfg-mode').value)),
-        playerCount: isCoopCrosswordSubmit ? 2 : Number(el('cfg-players').value),
-        ...(isGrowingCompSubmit ? { aiCount: growingCompAiCount } : {}),
-        preset: presetVal,
+        mode: resolvedMode,
+        playerCount: playerCountVal,
+        ...(configuredSeats ? { seats: configuredSeats, aiCount: rosterAiCount } : {}),
+        preset: isShiftySubmit ? 'SHIFTY_BOARD' : presetVal,
         language: el('cfg-language').value,
-        aiLevel: Number(el('cfg-ai-level').value),
-        aiStyle: el('cfg-ai-style').value,
-        playerName: el('cfg-player-name').value.trim() || 'You',
+        aiLevel: aiLevelVal,
+        aiStyle: aiStyleVal,
+        playerName: playerNameVal,
         boardSize: isShiftySubmit ? shiftySize : (Number(rawBoardVal) || 11),
         coopTarget: Number(el('cfg-coop-target').value) || 350,
         hardModeDecay: el('cfg-hard-decay').checked,
@@ -7438,8 +7728,20 @@
     setMpTransportTab(selectedMpTransport);
 
     el('mp-host-mode').addEventListener('change', (ev) => {
-      const desc = catalogMode(ev.target.value);
-      el('mp-host-preset-field').classList.toggle('hidden', !desc?.usesPresets);
+      const modeId = normalizeModeId(ev.target.value);
+      const desc = catalogMode(modeId);
+      el('mp-host-preset-field')?.classList.toggle('hidden', !desc?.usesPresets);
+      el('mp-host-shifty-options')?.classList.toggle('hidden', modeId !== 'SHIFTY');
+    });
+    el('mp-shifty-lines')?.addEventListener('change', (ev) => {
+      if (!ev.target.checked && el('mp-shifty-rings') && !el('mp-shifty-rings').checked) {
+        el('mp-shifty-rings').checked = true;
+      }
+    });
+    el('mp-shifty-rings')?.addEventListener('change', (ev) => {
+      if (!ev.target.checked && el('mp-shifty-lines') && !el('mp-shifty-lines').checked) {
+        el('mp-shifty-lines').checked = true;
+      }
     });
     const toggleMpInDev = () => {
       showMpInDevModes = !showMpInDevModes;
@@ -7461,9 +7763,23 @@
     el('btn-mp-host').addEventListener('click', async () => {
       el('mp-error-box').classList.add('hidden');
       const displayName = el('mp-display-name').value.trim() || 'Host';
+      const hostMode = normalizeModeId(el('mp-host-mode').value);
+      const hostPreset = el('mp-host-preset').value;
+      const selectedHostRule = hostMode === 'STANDARD' ? findRulesetById(hostPreset) : null;
+      const mpShiftyLines = el('mp-shifty-lines') ? Boolean(el('mp-shifty-lines').checked) : true;
+      const mpShiftyRings = el('mp-shifty-rings') ? Boolean(el('mp-shifty-rings').checked) : false;
       const matchConfig = {
-        gameMode: normalizeModeId(el('mp-host-mode').value),
-        preset: el('mp-host-preset').value,
+        gameMode: hostMode,
+        preset: hostMode === 'SHIFTY' ? 'SHIFTY_BOARD' : hostPreset,
+        ...(selectedHostRule?.isCustom ? { customRuleset: JSON.stringify(selectedHostRule) } : {}),
+        ...(hostMode === 'SHIFTY' ? {
+          boardSize: Number(el('mp-shifty-size')?.value) || 11,
+          shiftyOverrideActive: true,
+          shiftyIntervalTurns: Number(el('mp-shifty-interval')?.value) || 3,
+          shiftyLineShiftsEnabled: mpShiftyLines || !mpShiftyRings,
+          shiftyRingRotationEnabled: mpShiftyRings,
+          shiftyRingCenterOnly: false
+        } : {}),
         language: el('mp-host-language').value,
         aiLevel: lastMatchConfig.aiLevel || 5,
         aiStyle: lastMatchConfig.aiStyle || 'BALANCED'

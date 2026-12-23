@@ -3133,6 +3133,7 @@ kbd {
 /* Home Screen Shell (NavigationRail on wide >= 840px, NavigationBar on compact < 840px) */
 .home-screen {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
 }
@@ -3157,14 +3158,19 @@ kbd {
 
 .m3-bottom-nav {
   display: none;
-  position: sticky;
+  position: fixed;
+  left: 0;
+  right: 0;
   bottom: 0;
+  width: 100%;
   z-index: 40;
   background: var(--bg-panel);
   border-top: 1px solid var(--outline-variant);
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
+  touch-action: manipulation;
+  transform: translateZ(0);
 }
 
 .m3-nav-item {
@@ -3181,6 +3187,10 @@ kbd {
   align-items: center;
   justify-content: center;
   gap: 4px;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .m3-nav-pill {
@@ -3194,8 +3204,10 @@ kbd {
   transition: background-color 0.16s ease, color 0.16s ease;
 }
 
-.m3-nav-item:hover .m3-nav-pill {
-  background: var(--surface-variant);
+@media (hover: hover) and (pointer: fine) {
+  .m3-nav-item:hover .m3-nav-pill {
+    background: var(--surface-variant);
+  }
 }
 
 .m3-nav-item.active {
@@ -4230,7 +4242,7 @@ kbd {
     display: grid;
   }
   .home-main {
-    padding: 12px 12px 24px;
+    padding: 12px 12px calc(84px + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -5104,3 +5116,153 @@ html[data-reduce-motion="true"] *::after {
   }
 }
 .new-game-sheet .skill-band-heading { margin: 0; }
+
+.new-game-rules-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+/* Stack Ruleset & Custom Board Studio above Match Setup and Multiplayer modals */
+#modal-ruleset-editor {
+  z-index: 65;
+}
+
+/* Inline Custom Rules & Board action bar in Match Setup and Multiplayer */
+.preset-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+/* Daily Gridlock 3-size quick-launch picker (5x5, 10x10, 15x15) */
+.daily-gridlock-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--outline-variant);
+}
+.daily-gridlock-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.daily-gridlock-title {
+  font-weight: 700;
+  font-size: 0.92rem;
+}
+.daily-gridlock-sizes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.daily-gridlock-sizes .btn {
+  min-height: 44px;
+  padding: 6px 8px;
+}
+
+/* In-game Gridlock size switcher bar (matches Android FilterChip row) */
+.gl-size-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--outline-variant);
+}
+.gl-size-bar-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.gl-size-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gl-size-chip {
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--outline);
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.gl-size-chip.active {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+  border-color: transparent;
+}
+
+/* Mixed Human + AI Seat Roster in Match Setup */
+.seat-roster-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.seat-roster-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.seat-roster-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--bg-panel);
+  border: 1px solid var(--outline-variant);
+}
+.seat-roster-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.seat-kind-toggle {
+  display: inline-flex;
+  border-radius: 999px;
+  border: 1px solid var(--outline);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.seat-kind-btn {
+  min-height: 36px;
+  min-width: 64px;
+  padding: 4px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.seat-kind-btn.active {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+
