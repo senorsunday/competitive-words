@@ -19,6 +19,7 @@ import com.competitivewords.core.engine.AchievementId
 import com.competitivewords.core.engine.AchievementStatsSnapshot
 import com.competitivewords.core.engine.AiLadderProgress
 import com.competitivewords.core.engine.DuplicateMatchEngine
+import com.competitivewords.core.engine.MatchStandings
 import com.competitivewords.core.engine.PlayerAnalyticsEngine
 import com.competitivewords.core.engine.ThemeModeEngine
 import com.competitivewords.core.engine.WordBankEntry
@@ -63,8 +64,15 @@ data class MatchHistoryEntry(
     /** Clock penalties and other score changes with no turn record, so replay frames show them. */
     val scoreAdjustments: List<ScoreAdjustmentRecord> = emptyList(),
     /** Tiles removed mid-match (bomb blasts), so earlier replay frames still show them. */
-    val removedTiles: List<RemovedTileRecord> = emptyList()
+    val removedTiles: List<RemovedTileRecord> = emptyList(),
+    /** Seats that resigned or ran out of time, so they can't be counted as winners. */
+    val resignedSeats: Set<Int> = nonPlayTurnRecords.orEmpty()
+        .filter { it.action is TurnAction.Resign }.map { it.seatIndex }.toSet()
 ) {
+    /** Seats that finished first; more than one when tied. */
+    val winningSeats: Set<Int>
+        get() = MatchStandings.winningSeats(finalScores, resignedSeats)
+
     /** True when [exportTurnRecords] is the complete turn log, not just the word plays. */
     val hasCompleteTurnLog: Boolean
         get() = nonPlayTurnRecords != null
@@ -905,10 +913,18 @@ class LocalStorageRepository(
                         }
                     }.orEmpty(),
                     scoreAdjustments = decodeScoreAdjustments(o.optJSONArray("scoreAdj")),
-                    removedTiles = decodeRemovedTiles(o.optJSONArray("removed"))
+                    removedTiles = decodeRemovedTiles(o.optJSONArray("removed")),
+                    resignedSeats = decodeResignedSeats(o)
                 )
             }
         }.getOrDefault(emptyList())
+    }
+
+    /** Entries saved before "resigned" was stored still list the resignation among their turns. */
+    private fun decodeResignedSeats(entry: JSONObject): Set<Int> {
+        entry.optJSONArray("resigned")?.let { arr -> return (0 until arr.length()).map { arr.getInt(it) }.toSet() }
+        return entry.optJSONArray("nonPlayRecords")?.let { decodeNonPlayTurnRecords(it) }.orEmpty()
+            .filter { it.action is TurnAction.Resign }.map { it.seatIndex }.toSet()
     }
 
     fun recordCompletedMatch(
@@ -964,7 +980,8 @@ class LocalStorageRepository(
             isFavorite = prevFav,
             cloudRoomId = cloudRoomId,
             eloFrozen = state.eloFrozen || state.ruleset.handicapBlankDeficit > 0,
-            shiftHistory = state.shiftHistory
+            shiftHistory = state.shiftHistory,
+            resignedSeats = state.resignedSeats
         )
         val updated = listOf(entry) + existingHistory.filterNot { it.matchId == entry.matchId }
         writeHistoryEntries(updated)
@@ -1032,6 +1049,7 @@ class LocalStorageRepository(
                     e.cloudRoomId?.let { put("cloudRoomId", it) }
                     if (e.eloFrozen) put("eloFrozen", true)
                     e.nonPlayTurnRecords?.let { put("nonPlayRecords", encodeNonPlayTurnRecords(it)) }
+                    if (e.resignedSeats.isNotEmpty()) put("resigned", JSONArray(e.resignedSeats.toList()))
                     if (e.scoreAdjustments.isNotEmpty()) put("scoreAdj", encodeScoreAdjustments(e.scoreAdjustments))
                     if (e.removedTiles.isNotEmpty()) put("removed", encodeRemovedTiles(e.removedTiles))
                     if (e.shiftHistory.isNotEmpty()) {
@@ -1349,8 +1367,7 @@ class LocalStorageRepository(
         for (entry in history) {
             val mySeat = entry.playerIdsBySeat.entries.firstOrNull { it.value == localPublicKeyHex }?.key ?: continue
             val myScore = entry.finalScores[mySeat] ?: 0
-            val maxScore = entry.finalScores.values.maxOrNull() ?: 0
-            val won = myScore >= maxScore
+            val won = mySeat in entry.winningSeats
             if (won) wins++ else losses++
             totalMyScore += myScore
             myCount++
@@ -1444,7 +1461,8 @@ class LocalStorageRepository(
                         peerId = pid,
                         displayName = entry.playerNamesBySeat[seat] ?: "Opponent",
                         aiTier = tier,
-                        score = entry.finalScores[seat]
+                        score = entry.finalScores[seat],
+                        resigned = seat in entry.resignedSeats
                     )
                 }
             val topOppScore = entry.finalScores
@@ -1492,7 +1510,8 @@ class LocalStorageRepository(
                 reverseWordsCount = reverseWordsCount,
                 bidirectionalDoubleCount = bidirectionalDoubleCount,
                 palindromeTripleCount = palindromeTripleCount,
-                eloFrozen = entry.eloFrozen
+                eloFrozen = entry.eloFrozen,
+                resigned = mySeat in entry.resignedSeats
             )
         }
         return PlayerAnalyticsEngine.compute(records)
@@ -1503,9 +1522,7 @@ class LocalStorageRepository(
         for (entry in loadHistory()) {
             val mySeat = entry.playerIdsBySeat.entries.firstOrNull { it.value == localPublicKeyHex }?.key ?: continue
             if (entry.playerIdsBySeat.size <= 1) continue
-            val myScore = entry.finalScores[mySeat] ?: 0
-            val maxScore = entry.finalScores.values.maxOrNull() ?: 0
-            if (myScore >= maxScore) {
+            if (mySeat in entry.winningSeats) {
                 for ((seat, pid) in entry.playerIdsBySeat) {
                     if (seat != mySeat && pid.startsWith("ai-tier-")) {
                         pid.removePrefix("ai-tier-").toIntOrNull()?.let { beaten += it }
@@ -2152,8 +2169,7 @@ class LocalStorageRepository(
             if (entry.playerIdsBySeat.size == 1) {
                 bestSolitaire = maxOf(bestSolitaire, myScore)
             } else {
-                val maxScore = entry.finalScores.values.maxOrNull() ?: 0
-                if (myScore >= maxScore) {
+                if (mySeat in entry.winningSeats) {
                     matchesWon++
                     for ((seat, pid) in entry.playerIdsBySeat) {
                         if (seat != mySeat && pid.startsWith("ai-tier-")) {
@@ -2919,6 +2935,7 @@ class LocalStorageRepository(
                             put("bestWordScore", src.optInt("bestWordScore", 0))
                             put("turns", src.optInt("turns", 0))
                             put("reason", src.optString("reason", ""))
+                            decodeResignedSeats(src).takeIf { it.isNotEmpty() }?.let { put("resigned", JSONArray(it.toList())) }
                             put("rackSize", src.optInt("rackSize", 7))
                             put("fullRackBonus", src.optInt("fullRackBonus", 50))
                             if (src.optBoolean("isReplay", false)) put("isReplay", true)

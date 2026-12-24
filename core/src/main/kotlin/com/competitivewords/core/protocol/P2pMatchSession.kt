@@ -349,6 +349,7 @@ class P2pMatchSession(
             require(tileIds.isNotEmpty() && current.remainingBagCount >= current.ruleset.minBagSizeForSwap) {
                 "Tile Swap preconditions not met"
             }
+            require(tileIds.size <= current.remainingBagCount) { "Cannot swap more Tiles than remain in the Tile Bag" }
 
             val seatSlots = requireNotNull(ownSlotIdsBySeat[seatIndex])
             val reclaimed = reclaimedBlanksBySeat[seatIndex].orEmpty()
@@ -1209,7 +1210,7 @@ class P2pMatchSession(
         if (current.remainingBagCount < current.ruleset.minBagSizeForSwap) return
         val swapOrder = swapPeerOrderFor(msg.swapperSeatIndex)
         if (swapOrder.size < 2 || fromPeerId != swapOrder.last()) return
-        if (msg.returnedSlotIds.size !in 1..current.ruleset.rackSize) return
+        if (msg.returnedSlotIds.size !in 1..minOf(current.ruleset.rackSize, current.remainingBagCount)) return
         if (msg.poolSlotIds.size != msg.remaskedHex.size || msg.poolSlotIds.size > tileCatalog.size) return
         if (msg.poolSlotIds != msg.returnedSlotIds + undrawnSlotQueue.toList()) return
         if (msg.returnedSlotIds.distinct().size != msg.returnedSlotIds.size) return

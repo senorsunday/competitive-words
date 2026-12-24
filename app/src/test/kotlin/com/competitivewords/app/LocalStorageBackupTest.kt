@@ -10,6 +10,7 @@ import com.competitivewords.app.ui.theme.TileTheme
 import com.competitivewords.core.engine.AchievementId
 import com.competitivewords.core.engine.DeterministicBagReplay
 import com.competitivewords.core.engine.DuplicateMatchEngine
+import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.engine.RulesetPresets
 import com.competitivewords.core.engine.WordBankEngine
 import com.competitivewords.core.model.*
@@ -350,5 +351,38 @@ class LocalStorageBackupTest {
         val json = src.exportBackupJson(keyPassphrase = CharArray(0))
         assertTrue(json.contains(profile.privateKeyHex))
         assertTrue(tempRepo().importBackupJson(json).isSuccess)
+    }
+
+    @Test
+    fun aPlayerWhoRanOutOfTimeWhileAheadHasLostEvenAfterACloudRestore() {
+        val repo = LocalStorageRepository(java.nio.file.Files.createTempDirectory("cw-forfeit").toFile())
+        val me = "local-player"
+        val seats = listOf(
+            PlayerSeat(0, me, "You", PlayerKind.HUMAN),
+            PlayerSeat(1, "ai-tier-9", "Bot", PlayerKind.AI, aiTier = 9)
+        )
+        fun finish(id: String, loser: Int) {
+            val state = MatchEngine.createInitialState(
+                id, Ruleset.classic(), seats,
+                mapOf(0 to listOf(Tile(1, "A", 1)), 1 to listOf(Tile(2, "B", 3))), mapOf(0 to 1, 1 to 1), 10
+            ).copy(scores = mapOf(loser to 200, 1 - loser to 100))
+            repo.recordCompletedMatch(MatchEngine.applyResign(state, loser, dueToClockExpiry = true))
+        }
+
+        finish("i-forfeit", loser = 0)
+        assertEquals(setOf(1), repo.loadHistory().single().winningSeats)
+        assertEquals(0 to 1, repo.computeStats(me).let { it.wins to it.losses })
+        assertEquals(0 to 1, repo.computeAnalytics(me).let { it.wins to it.losses })
+        assertTrue(repo.computeAnalytics(me).currentElo < 1200)
+        assertTrue(repo.computeAiLadderProgress(me).beatenLevels.isEmpty())
+
+        val restored = LocalStorageRepository(java.nio.file.Files.createTempDirectory("cw-forfeit-restore").toFile())
+        restored.mergeCloudBackupJson(repo.exportCompactCloudBackupJson(), me)
+        assertEquals(setOf(1), restored.loadHistory().single().winningSeats)
+
+        finish("bot-forfeits", loser = 1)
+        assertEquals(1 to 1, repo.computeStats(me).let { it.wins to it.losses })
+        assertEquals(1 to 1, repo.computeAnalytics(me).let { it.wins to it.losses })
+        assertEquals(setOf(9), repo.computeAiLadderProgress(me).beatenLevels)
     }
 }

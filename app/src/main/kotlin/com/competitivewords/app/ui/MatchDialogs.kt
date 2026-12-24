@@ -82,6 +82,7 @@ import com.competitivewords.core.engine.LetterScorePart
 import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.engine.MatchReplay
 import com.competitivewords.core.engine.MatchShareCardFormatter
+import com.competitivewords.core.engine.MatchStandings
 import com.competitivewords.core.engine.PlayedTileInspection
 import com.competitivewords.core.engine.TileBagTracker
 import com.competitivewords.core.engine.TileInspector
@@ -1148,11 +1149,14 @@ internal fun MatchSummaryDialog(
 ) {
     val res = LocalAppResources.current
     val context = LocalContext.current
-    val rankedSeats = remember(match.seats, match.scores) {
-        match.seats.sortedByDescending { match.scores[it.seatIndex] ?: 0 }
+    val rankedSeats = remember(match.seats, match.scores, match.resignedSeats) {
+        MatchStandings.rankedSeats(match.seats.map { it.seatIndex }, match.scores, match.resignedSeats)
+            .map { seat -> match.seats.first { it.seatIndex == seat } }
     }
-    val topScore = rankedSeats.firstOrNull()?.let { match.scores[it.seatIndex] ?: 0 } ?: 0
-    val winners = rankedSeats.filter { (match.scores[it.seatIndex] ?: 0) == topScore }
+    val winningSeats = remember(match.scores, match.resignedSeats) {
+        MatchStandings.winningSeats(match.scores, match.resignedSeats)
+    }
+    val winners = rankedSeats.filter { it.seatIndex in winningSeats }
     val headline = if (winners.size > 1) {
         tr(R.string.match_summary_tie, winners.joinToString(" & ") { it.displayName })
     } else {
@@ -1294,7 +1298,7 @@ internal fun MatchSummaryDialog(
                     )
                     rankedSeats.forEachIndexed { idx, seat ->
                         val score = match.scores[seat.seatIndex] ?: 0
-                        val isWinner = score == topScore
+                        val isWinner = seat.seatIndex in winningSeats
                         Surface(
                             color = if (isWinner) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                             shape = RoundedCornerShape(10.dp),

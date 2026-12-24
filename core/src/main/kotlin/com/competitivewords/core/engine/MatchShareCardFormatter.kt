@@ -14,7 +14,7 @@ object MatchShareCardFormatter {
         val boardWidth: Int,
         val boardHeight: Int,
         val topologyLabel: String,
-        val rankedScores: List<Pair<String, Int>>, // (displayName, score) descending
+        val rankedScores: List<Pair<String, Int>>, // (displayName, score), first place first
         val highestWordScore: Int,
         val totalTurns: Int,
         val board: Board?,
@@ -27,7 +27,9 @@ object MatchShareCardFormatter {
         val totalWordsPlayed: Int = 0,
         val bingoCount: Int = 0,
         val topPlays: List<String> = emptyList(),
-        val endReason: String? = null
+        val endReason: String? = null,
+        /** False when first place came from the others resigning, not from the score. */
+        val decidedByScore: Boolean = true
     )
 
     fun extractRuleTags(ruleset: com.competitivewords.core.model.Ruleset): List<String> = buildList {
@@ -48,9 +50,8 @@ object MatchShareCardFormatter {
         dailyIsoDate: String? = null
     ): ShareCardInput {
         val nameBySeat = state.seats.associate { it.seatIndex to it.displayName }
-        val ranked = state.seats
-            .map { seat -> seat.displayName to (state.scores[seat.seatIndex] ?: 0) }
-            .sortedByDescending { it.second }
+        val rankedSeats = MatchStandings.rankedSeats(state.seats.map { it.seatIndex }, state.scores, state.resignedSeats)
+        val ranked = rankedSeats.map { seat -> nameBySeat.getValue(seat) to (state.scores[seat] ?: 0) }
         val wordPlays = state.turnHistory.flatMap { rec ->
             val player = nameBySeat[rec.seatIndex] ?: "Player ${rec.seatIndex + 1}"
             rec.formedWords.map { fw -> Triple(fw, player, rec.scoreDelta) }
@@ -91,7 +92,8 @@ object MatchShareCardFormatter {
             totalWordsPlayed = wordPlays.size,
             bingoCount = bingoCount,
             topPlays = topPlays,
-            endReason = state.endReason
+            endReason = state.endReason,
+            decidedByScore = rankedSeats.getOrNull(1)?.let { it !in state.resignedSeats } ?: true
         )
     }
 
@@ -109,12 +111,13 @@ object MatchShareCardFormatter {
         }
         append('\n')
 
-        val topScore = input.rankedScores.firstOrNull()?.second ?: 0
         if (input.rankedScores.size >= 2) {
             val first = input.rankedScores[0]
             val second = input.rankedScores[1]
             val margin = first.second - second.second
-            if (margin == 0) {
+            if (!input.decidedByScore) {
+                append("👑 Winner: ").append(first.first).append('\n')
+            } else if (margin == 0) {
                 append("🤝 Final: Tied at ").append(first.second).append(" pts\n")
             } else {
                 append("👑 Winner: ").append(first.first).append(" (+").append(margin).append(" pts margin)\n")
@@ -122,7 +125,7 @@ object MatchShareCardFormatter {
         }
         input.rankedScores.forEachIndexed { idx, (name, score) ->
             val medal = when {
-                score == topScore && idx == 0 -> "🥇"
+                idx == 0 -> "🥇"
                 idx == 1 -> "🥈"
                 idx == 2 -> "🥉"
                 else -> "•"

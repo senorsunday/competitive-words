@@ -168,8 +168,9 @@ fun MatchScreen(
     var scoreBreakdownSeat by remember(match.matchId) { mutableStateOf<Int?>(null) }
     var dismissedSummaryMatchId by remember { mutableStateOf<String?>(null) }
     var forceShowSummary by remember { mutableStateOf(false) }
-    var swapMode by remember { mutableStateOf(false) }
-    var selectedSwapIds by remember { mutableStateOf(setOf<Int>()) }
+    // A swap being picked belongs to one turn: the clock can end that turn first.
+    var swapMode by remember(match.matchId, match.turnNumber) { mutableStateOf(false) }
+    var selectedSwapIds by remember(match.matchId, match.turnNumber) { mutableStateOf(setOf<Int>()) }
 
     val lastPlayTurn = remember(match.turnHistory) {
         match.turnHistory.lastOrNull { it.action is TurnAction.PlayWords }?.turnNumber

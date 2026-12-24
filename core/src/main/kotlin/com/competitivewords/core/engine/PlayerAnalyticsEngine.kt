@@ -18,7 +18,9 @@ object PlayerAnalyticsEngine {
         val displayName: String,
         val aiTier: Int? = null,
         /** This opponent's own final score. Null when unknown, in which case no head-to-head result is recorded. */
-        val score: Int? = null
+        val score: Int? = null,
+        /** Resigned or ran out of time, so they lost to everyone who stayed in. */
+        val resigned: Boolean = false
     )
 
     data class CompletedMatchRecord(
@@ -39,8 +41,28 @@ object PlayerAnalyticsEngine {
         val reverseWordsCount: Int = 0,
         val bidirectionalDoubleCount: Int = 0,
         val palindromeTripleCount: Int = 0,
-        val eloFrozen: Boolean = false
-    )
+        val eloFrozen: Boolean = false,
+        /** I resigned or ran out of time: a loss whatever my score. */
+        val resigned: Boolean = false
+    ) {
+        /** My final result: positive for a win, 0 for a draw, negative for a loss, null with no opponent. */
+        val result: Int?
+            get() {
+                if (topOpponentScore == null || opponents.isEmpty()) return null
+                if (resigned) return -1
+                if (opponents.none { it.resigned }) return myScore.compareTo(topOpponentScore)
+                val remaining = opponents.filterNot { it.resigned }
+                if (remaining.isEmpty()) return 1
+                return myScore.compareTo(remaining.mapNotNull { it.score }.maxOrNull() ?: topOpponentScore)
+            }
+
+        /** My result against one opponent, or null when their score is unknown. */
+        fun resultAgainst(opponent: OpponentSummary): Int? {
+            if (resigned != opponent.resigned) return if (opponent.resigned) 1 else -1
+            val theirScore = opponent.score ?: (if (opponents.size == 1) topOpponentScore else null)
+            return theirScore?.let { myScore.compareTo(it) }
+        }
+    }
 
     data class BucketStat(
         val label: String,
@@ -167,22 +189,22 @@ object PlayerAnalyticsEngine {
             topoBucket.played++
             topoBucket.scoreSum += rec.myScore
 
-            val oppScore = rec.topOpponentScore
-            if (oppScore != null && rec.opponents.isNotEmpty()) {
+            val result = rec.result
+            if (result != null) {
                 compMatches++
                 val outcomeScore = when {
-                    rec.myScore > oppScore -> 1.0
-                    rec.myScore == oppScore -> 0.5
+                    result > 0 -> 1.0
+                    result == 0 -> 0.5
                     else -> 0.0
                 }
                 when {
-                    rec.myScore > oppScore -> {
+                    result > 0 -> {
                         wins++
                         topoBucket.wins++
                         curStreak++
                         if (curStreak > bestStreak) bestStreak = curStreak
                     }
-                    rec.myScore == oppScore -> {
+                    result == 0 -> {
                         draws++
                         curStreak = 0
                     }
@@ -204,7 +226,7 @@ object PlayerAnalyticsEngine {
                     // Unrated match — Elo remains frozen
                 } else {
                     ratedMatches++
-                    if (rec.myScore > oppScore) {
+                    if (result > 0) {
                         curHintFreeStreak++
                         if (curHintFreeStreak > bestHintFreeStreak) bestHintFreeStreak = curHintFreeStreak
                     } else {
@@ -225,21 +247,21 @@ object PlayerAnalyticsEngine {
 
                 // AI tier & head-to-head tracking
                 for (opp in rec.opponents) {
-                    // Compare against each opponent's own score. With several opponents, the overall
+                    // Compare against each opponent separately. With several opponents, the overall
                     // match result (vs the top score) says nothing about the others.
-                    val pairScore = opp.score ?: if (rec.opponents.size == 1) oppScore else null
+                    val pairResult = rec.resultAgainst(opp)
                     opp.aiTier?.let { tier ->
                         val b = aiMap.getOrPut(tier) { MutableBucket() }
                         b.played++
-                        if (pairScore != null && rec.myScore > pairScore) b.wins++
+                        if (pairResult != null && pairResult > 0) b.wins++
                     }
-                    if (pairScore == null) continue
+                    if (pairResult == null) continue
                     val h = h2hMap.getOrPut(opp.peerId) { MutableH2H(opp.displayName) }
                     h.name = opp.displayName
                     h.scoreSum += rec.myScore
                     when {
-                        rec.myScore > pairScore -> h.wins++
-                        rec.myScore == pairScore -> h.draws++
+                        pairResult > 0 -> h.wins++
+                        pairResult == 0 -> h.draws++
                         else -> h.losses++
                     }
                 }

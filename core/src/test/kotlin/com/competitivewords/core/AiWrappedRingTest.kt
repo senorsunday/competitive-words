@@ -114,4 +114,22 @@ class AiWrappedRingTest {
         assertEquals(setOf(Coord(2, 0), Coord(2, 1)), move.placements.map { it.coord }.toSet())
         assertTrue(MatchEngine.previewPlay(state, 0, move, CoreTestFixtures.lexicon("SCAT", "AT")) is MatchEngine.MovePreviewResult.Valid)
     }
+
+    @Test
+    fun aRowThatIsNotAWordAnywhereDoesNotHideOtherPlays() {
+        // The row of an opening play on a 4x4 wrapped board is a ring only when all 4 squares are filled.
+        val ruleset = Ruleset.classic().copy(
+            boardWidth = 4, boardHeight = 4, topology = BoardTopology(wrapHorizontal = true, wrapVertical = true)
+        )
+        val rack = CoreTestFixtures.tilesOf("FLDRIBG")
+        val state = MatchEngine.createInitialState("open", ruleset, seats, mapOf(0 to rack, 1 to emptyList()), mapOf(0 to 7, 1 to 7), 6)
+        assertEquals(
+            AiPlayerEngine.LegalPlaySearch.FOUND,
+            CoreTestFixtures.withUnboundedAiSearch {
+                AiPlayerEngine.searchLegalPlay(
+                    state, 0, CoreTestFixtures.bundledEnglishLexicon, LanguageRegistry.ENGLISH.distribution.nonBlankSymbols, 5_000L
+                )
+            }
+        )
+    }
 }

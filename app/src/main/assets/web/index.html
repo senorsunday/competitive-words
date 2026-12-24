@@ -4783,9 +4783,12 @@ function openBagHistoryModal(tab = 0) {
 function openMatchSummaryModal() {
   const m = state && state.match;
   if (!m) return;
-  const ranked = m.seats.slice().sort((a, b) => (m.scores[String(b.seatIndex)] ?? 0) - (m.scores[String(a.seatIndex)] ?? 0));
+  // Someone who resigned or ran out of time can't win, whatever their score.
+  const resigned = new Set(m.resignedSeats || []);
+  const isOut = s => resigned.has(s.seatIndex);
+  const ranked = m.seats.slice().sort((a, b) => (isOut(a) - isOut(b)) || (m.scores[String(b.seatIndex)] ?? 0) - (m.scores[String(a.seatIndex)] ?? 0));
   const topScore = ranked.length ? (m.scores[String(ranked[0].seatIndex)] ?? 0) : 0;
-  const winners = ranked.filter(s => (m.scores[String(s.seatIndex)] ?? 0) === topScore);
+  const winners = ranked.filter(s => !(isOut(s) && !isOut(ranked[0])) && (m.scores[String(s.seatIndex)] ?? 0) === topScore);
   const headline = winners.length > 1
     ? t("summaryTie", winners.map(w => w.displayName).join(" & "))
     : t("summaryWinner", (winners[0] && winners[0].displayName) || "");
@@ -4796,7 +4799,7 @@ function openMatchSummaryModal() {
   }
   const standingsHtml = ranked.map((s, idx) => {
     const sc = m.scores[String(s.seatIndex)] ?? 0;
-    const isWin = sc === topScore;
+    const isWin = winners.includes(s);
     return `<div class="standing-row${isWin ? " winner" : ""}"><span>#${idx + 1} ${escapeHtml(s.displayName)}</span><span>${escapeHtml(t("pts", sc))}</span></div>`;
   }).join("");
   const bestHtml = bestRec

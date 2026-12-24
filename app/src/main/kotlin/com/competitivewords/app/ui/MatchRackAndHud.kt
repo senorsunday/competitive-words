@@ -539,7 +539,7 @@ internal fun MatchRackAndActionsPanel(
                         if (swapMode) {
                             if (chosenForSwap) {
                                 onSetSelectedSwapIds(selectedSwapIds - tile.id)
-                            } else if (viewModel.canPickTileForSwap(tile.id)) {
+                            } else if (selectedSwapIds.size < match.remainingBagCount && viewModel.canPickTileForSwap(tile.id)) {
                                 onSetSelectedSwapIds(selectedSwapIds + tile.id)
                             }
                         } else if (accessibility.tapTileFirstMode) {

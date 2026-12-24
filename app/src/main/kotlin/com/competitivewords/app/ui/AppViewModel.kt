@@ -50,6 +50,7 @@ import com.competitivewords.core.engine.DailyPuzzleEngine
 import com.competitivewords.core.engine.DeterministicBagReplay
 import com.competitivewords.core.engine.DuplicateMatchEngine
 import com.competitivewords.core.engine.MatchEngine
+import com.competitivewords.core.engine.MatchStandings
 import com.competitivewords.core.engine.PlayedTileInspection
 import com.competitivewords.core.engine.PlayerAnalyticsEngine
 import com.competitivewords.core.engine.RackPracticeEngine
@@ -521,6 +522,13 @@ class AppViewModel(
     @Volatile private var lastHandledTurnCode: String? = null
     @Volatile private var latestWebCommentary: AiCommentaryMessage? = null
     private var p2pSession: P2pMatchSession? = null
+
+    /**
+     * The live peer-to-peer session when it is the one playing [match]. A finished online match keeps its
+     * session until its room is left, and moves in another game must not go to it.
+     */
+    private fun liveSessionFor(match: MatchState?): P2pMatchSession? =
+        p2pSession?.takeIf { session -> match != null && session.state?.matchId == match.matchId }
     private var reliableWrapper: com.competitivewords.core.protocol.ReliablePeerTransport? = null
     private var liveTurnRelayTransport: com.competitivewords.core.protocol.ReliablePeerTransport? = null
     private var nearbyTransport: NearbyConnectionsTransport? = null
@@ -1915,8 +1923,9 @@ class AppViewModel(
                 val seat = resolveSeatForToken(token)?.first ?: return WebActionResult(false, error = "Session not found")
                 if (seat != match.activeSeatIndex) return WebActionResult(false, error = "Wait for your turn")
                 if (tileIds.isEmpty()) return WebActionResult(false, error = "Pick at least one tile to swap")
-                if (localBagTiles.size < match.ruleset.minBagSizeForSwap) {
-                    return WebActionResult(false, error = res().getString(R.string.status_min_bag_for_swap, match.ruleset.minBagSizeForSwap))
+                val tilesNeeded = maxOf(match.ruleset.minBagSizeForSwap, tileIds.size)
+                if (localBagTiles.size < tilesNeeded) {
+                    return WebActionResult(false, error = res().getString(R.string.status_min_bag_for_swap, tilesNeeded))
                 }
                 val rack = match.racks[seat].orEmpty()
                 if (tileIds.any { id -> rack.none { it.id == id } }) {
@@ -3627,11 +3636,11 @@ class AppViewModel(
         if (fbRoom != null && fbRoom.members.size in 2..4 && firebaseCoordinator.isEnabled) {
             return match.status == MatchStatus.FINISHED
         }
-        return p2pSession?.state == null && match.seats.size in 2..4
+        return liveSessionFor(match) == null && match.seats.size in 2..4
     }
 
     fun canReplayCurrentMatchWithSameTiles(): Boolean =
-        p2pSession?.state == null &&
+        liveSessionFor(_uiState.value.activeMatch) == null &&
             _uiState.value.activeFirebaseRoom == null &&
             currentMatchInitialBag.isNotEmpty() &&
             _uiState.value.activeMatch != null
@@ -3850,14 +3859,14 @@ class AppViewModel(
     // ---- Progressive Hint Coach (offline solo vs AI, Solitaire, & casual local play; disabled in online/tournament) ----
 
     fun isSoloVsAiMatch(match: MatchState): Boolean =
-        p2pSession?.state == null &&
+        liveSessionFor(match) == null &&
             !isActiveFirebaseCloudMatch() &&
             match.seats.count { it.kind == PlayerKind.HUMAN } == 1 &&
             !match.seats.any { it.playerId.startsWith("web-") }
 
     fun canUseSoloHint(match: MatchState): Boolean =
         match.status == MatchStatus.IN_PROGRESS &&
-            p2pSession?.state == null &&
+            liveSessionFor(match) == null &&
             !isActiveFirebaseCloudMatch() &&
             !match.seats.any { it.playerId.startsWith("web-") } &&
             !match.ruleset.overrideLock &&
@@ -4300,7 +4309,7 @@ class AppViewModel(
     }
 
     fun visibleLocalSeatIndex(match: MatchState): Int {
-        if (p2pSession?.state != null || isActiveFirebaseCloudMatch()) {
+        if (liveSessionFor(match) != null || isActiveFirebaseCloudMatch()) {
             FirebaseSessionCoordinator.resolveLocalSeatIndex(
                 room = _uiState.value.activeFirebaseRoom,
                 match = match,
@@ -4323,7 +4332,7 @@ class AppViewModel(
         if (match.status != MatchStatus.IN_PROGRESS) return false
         if (match.activePlayerSeat.kind != PlayerKind.HUMAN) return false
         if (match.activePlayerSeat.playerId.startsWith("web-")) return false
-        if (p2pSession?.state != null || isActiveFirebaseCloudMatch()) {
+        if (liveSessionFor(match) != null || isActiveFirebaseCloudMatch()) {
             val mySeat = FirebaseSessionCoordinator.resolveLocalSeatIndex(
                 room = _uiState.value.activeFirebaseRoom,
                 match = match,
@@ -4507,7 +4516,7 @@ class AppViewModel(
         extraLocalSeats: Set<Int> = emptySet()
     ): MatchState {
         if (!mode.isDeterministic) return state
-        val singleLocalSeat = p2pSession?.state != null || isActiveFirebaseCloudMatch() || isRemoteTurnExchangeMode()
+        val singleLocalSeat = liveSessionFor(state) != null || isActiveFirebaseCloudMatch() || isRemoteTurnExchangeMode()
         val visibleSeat = visibleLocalSeatIndex(state)
         val seatsToSort = buildSet {
             add(visibleSeat)
@@ -4655,8 +4664,9 @@ class AppViewModel(
                             GameSoundEffects.playWordScored(preview.totalScore >= 30)
                         }
                     }
-                    if (p2pSession?.state != null) {
-                        p2pSession?.submitLocalPlayWords(match.activeSeatIndex, action)
+                    val liveSession = liveSessionFor(match)
+                    if (liveSession != null) {
+                        liveSession.submitLocalPlayWords(match.activeSeatIndex, action)
                         _uiState.value = _uiState.value.copy(
                             draftPlacements = emptyList(),
                             draftBlankExchanges = emptyList(),
@@ -4689,8 +4699,9 @@ class AppViewModel(
         synchronized(hostStateLock) {
             val match = _uiState.value.activeMatch ?: return
             if (!isLocalHumansTurn(match)) return
-            if (p2pSession?.state != null) {
-                p2pSession?.submitLocalPass(match.activeSeatIndex)
+            val liveSession = liveSessionFor(match)
+            if (liveSession != null) {
+                liveSession.submitLocalPass(match.activeSeatIndex)
                 return
             }
             // Passing on a going-out play only accepts it and ends the match: not a turn to coach.
@@ -4716,8 +4727,8 @@ class AppViewModel(
      */
     fun canPickTileForSwap(tileId: Int): Boolean {
         val match = _uiState.value.activeMatch ?: return true
-        val session = p2pSession
-        if (session?.state == null || session.canSwapTile(match.activeSeatIndex, tileId)) return true
+        val session = liveSessionFor(match)
+        if (session == null || session.canSwapTile(match.activeSeatIndex, tileId)) return true
         postStatus(res().getString(R.string.status_p2p_swap_reclaimed_blank))
         return false
     }
@@ -4727,8 +4738,15 @@ class AppViewModel(
             val match = _uiState.value.activeMatch ?: return
             if (!isLocalHumansTurn(match)) return
             if (tileIds.isEmpty()) return
-            val session = p2pSession
-            if (session?.state != null) {
+            // The bag must hold a replacement for every tile handed back.
+            val tilesNeeded = maxOf(match.ruleset.minBagSizeForSwap, tileIds.size)
+            if (match.remainingBagCount < tilesNeeded) {
+                if (sfxEnabled()) GameSoundEffects.playInvalidMove()
+                postStatus(res().getString(R.string.status_min_bag_for_swap, tilesNeeded))
+                return
+            }
+            val session = liveSessionFor(match)
+            if (session != null) {
                 if (tileIds.any { !session.canSwapTile(match.activeSeatIndex, it) }) {
                     if (sfxEnabled()) GameSoundEffects.playInvalidMove()
                     postStatus(res().getString(R.string.status_p2p_swap_reclaimed_blank))
@@ -4742,11 +4760,8 @@ class AppViewModel(
                 }
                 return
             }
-            if (localBagTiles.size < match.ruleset.minBagSizeForSwap) {
-                if (sfxEnabled()) GameSoundEffects.playInvalidMove()
-                postStatus(res().getString(R.string.status_min_bag_for_swap, match.ruleset.minBagSizeForSwap))
-                return
-            }
+            val rack = match.racks[match.activeSeatIndex].orEmpty()
+            if (tileIds.any { id -> rack.none { it.id == id } }) return
             if (isSoloVsAiMatch(match)) {
                 soloHumanTurnSnapshots.add(
                     MatchCoach.HumanTurnSnapshot(
@@ -4759,7 +4774,6 @@ class AppViewModel(
                     )
                 )
             }
-            val rack = match.racks[match.activeSeatIndex].orEmpty()
             val returned = rack.filter { it.id in tileIds }
             localBagTiles = ArrayDeque(shuffleBagAfterSwap(match, returned))
             val replacements = drawFromLocalBag(returned.size)
@@ -4770,8 +4784,9 @@ class AppViewModel(
     fun resignActiveSeat() {
         synchronized(hostStateLock) {
             val match = _uiState.value.activeMatch ?: return
-            if (p2pSession?.state != null) {
-                p2pSession?.submitLocalResign(visibleLocalSeatIndex(match))
+            val liveSession = liveSessionFor(match)
+            if (liveSession != null) {
+                liveSession.submitLocalResign(visibleLocalSeatIndex(match))
                 return
             }
             val seatToResign = if (isRemoteTurnExchangeMode() || isActiveFirebaseCloudMatch()) {
@@ -4791,8 +4806,9 @@ class AppViewModel(
                 postStatus(res().getString(R.string.status_override_locked))
                 return
             }
-            if (p2pSession?.state != null) {
-                p2pSession?.proposeMidMatchWordOverride(UUID.randomUUID().toString(), word, isBan)
+            val liveSession = liveSessionFor(match)
+            if (liveSession != null) {
+                liveSession.proposeMidMatchWordOverride(UUID.randomUUID().toString(), word, isBan)
                 return
             }
             // In local mode, unanimous approval applies immediately
@@ -4842,8 +4858,9 @@ class AppViewModel(
             }?.seatIndex ?: 0
             val proposalId = UUID.randomUUID().toString()
 
-            if (p2pSession?.state != null) {
-                p2pSession?.proposeMidMatchSeatScopeChange(
+            val liveSession = liveSessionFor(match)
+            if (liveSession != null) {
+                liveSession.proposeMidMatchSeatScopeChange(
                     proposalId = proposalId,
                     targetSeatIndex = targetSeatIndex,
                     newScope = newScope,
@@ -4897,8 +4914,9 @@ class AppViewModel(
                 }?.seatIndex
                 ?: 0
 
-            if (p2pSession?.state != null) {
-                p2pSession?.voteOnSeatScopeChange(proposal.proposalId, voter, approve)
+            val liveSession = liveSessionFor(match)
+            if (liveSession != null) {
+                liveSession.voteOnSeatScopeChange(proposal.proposalId, voter, approve)
                 return
             }
 
@@ -5082,9 +5100,9 @@ class AppViewModel(
                 var shouldTriggerAi = false
                 var stopTicker = false
                 synchronized(hostStateLock) {
-                    if (p2pSession?.state != null) return@synchronized
                     val state = _uiState.value
                     val current = state.activeMatch
+                    if (liveSessionFor(current) != null) return@synchronized
                     if (current == null || current.status != MatchStatus.IN_PROGRESS || current.ruleset.matchClock.mode == MatchClockMode.NONE) {
                         stopTicker = true
                         return@synchronized
@@ -5094,6 +5112,10 @@ class AppViewModel(
                         return@synchronized
                     }
                     val prevSeat = current.activePlayerSeat
+                    // The opponent's own device runs their clock when turns are sent between devices.
+                    if ((isRemoteTurnExchangeMode() || isActiveFirebaseCloudMatch()) && !isLocalHumansTurn(current)) {
+                        return@synchronized
+                    }
                     val ticked = MatchEngine.tickClock(current, 1_000L)
                     if (ticked === current) return@synchronized
 
@@ -9837,12 +9859,11 @@ class AppViewModel(
         val updatedSeries = state.activeSeries?.let { series ->
             val mySeat = finished.seats.firstOrNull { it.playerId == state.profile.publicKeyHex }
             if (mySeat != null && finished.seats.size > 1) {
-                val myScore = finished.scores[mySeat.seatIndex] ?: 0
-                val oppScore = finished.scores.filterKeys { it != mySeat.seatIndex }.values.maxOrNull() ?: 0
+                val winners = MatchStandings.winningSeats(finished.scores, finished.resignedSeats)
                 series.recordOutcome(
                     matchId = finished.matchId,
-                    humanWon = myScore > oppScore && mySeat.seatIndex !in finished.resignedSeats,
-                    isDraw = myScore == oppScore
+                    humanWon = winners == setOf(mySeat.seatIndex),
+                    isDraw = winners.size > 1 && mySeat.seatIndex in winners
                 )
             } else {
                 series

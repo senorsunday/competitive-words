@@ -19,6 +19,7 @@ import com.competitivewords.app.ui.theme.BoardPalette
 import com.competitivewords.app.ui.theme.BoardTheme
 import com.competitivewords.app.ui.theme.TileTheme
 import com.competitivewords.core.engine.DailyPuzzleEngine
+import com.competitivewords.core.engine.MatchStandings
 import com.competitivewords.core.model.Board
 import com.competitivewords.core.model.BonusSquareType
 import com.competitivewords.core.model.Coord
@@ -41,9 +42,9 @@ object ShareCardRenderer {
         boardTheme: BoardTheme = BoardTheme.CLASSIC_IVORY,
         tileTheme: TileTheme = TileTheme.CLASSIC_IVORY
     ): Bitmap {
-        val ranked = entry.playerNamesBySeat.entries
-            .sortedByDescending { entry.finalScores[it.key] ?: 0 }
-            .map { (seat, name) -> name to (entry.finalScores[seat] ?: 0) }
+        val rankedSeats = MatchStandings.rankedSeats(entry.playerNamesBySeat.keys, entry.finalScores, entry.resignedSeats)
+        val ranked = rankedSeats
+            .map { seat -> entry.playerNamesBySeat.getValue(seat) to (entry.finalScores[seat] ?: 0) }
 
         val subtitle = "${entry.boardSizeLabel} • ${entry.topologyLabel} • ${entry.totalTurns} turns"
         val highlight = if (entry.highestWord.isNotBlank() && entry.highestWordScore > 0) {
@@ -57,7 +58,7 @@ object ShareCardRenderer {
             headerSubtitle = subtitle,
             board = entry.finalBoard,
             rows = ranked,
-            rankByScore = true,
+            ranks = MatchStandings.ranks(rankedSeats, entry.finalScores, entry.resignedSeats),
             highlightLine = highlight,
             footerNote = entry.endReason,
             boardTheme = boardTheme,
@@ -96,9 +97,9 @@ object ShareCardRenderer {
         boardTheme: BoardTheme = BoardTheme.CLASSIC_IVORY,
         tileTheme: TileTheme = TileTheme.CLASSIC_IVORY
     ) {
-        val ranked = match.seats
-            .sortedByDescending { match.scores[it.seatIndex] ?: 0 }
-            .map { it.displayName to (match.scores[it.seatIndex] ?: 0) }
+        val rankedSeats = MatchStandings.rankedSeats(match.seats.map { it.seatIndex }, match.scores, match.resignedSeats)
+        val ranked = rankedSeats
+            .map { seat -> match.seats.first { it.seatIndex == seat }.displayName to (match.scores[seat] ?: 0) }
         val bestWord = match.turnHistory
             .flatMap { it.formedWords }
             .maxByOrNull { it.score }
@@ -115,7 +116,7 @@ object ShareCardRenderer {
             headerSubtitle = subtitle,
             board = match.board,
             rows = ranked,
-            rankByScore = true,
+            ranks = MatchStandings.ranks(rankedSeats, match.scores, match.resignedSeats),
             highlightLine = highlight,
             footerNote = "${match.turnHistory.size} turns",
             boardTheme = boardTheme,
@@ -163,7 +164,7 @@ object ShareCardRenderer {
         footerNote: String,
         boardTheme: BoardTheme,
         tileTheme: TileTheme,
-        rankByScore: Boolean = false
+        ranks: List<Int>? = null
     ): Bitmap {
         val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Bitmap.createBitmap(
@@ -263,7 +264,7 @@ object ShareCardRenderer {
         val maxRows = rows.take(4)
         maxRows.forEachIndexed { idx, (label, pts) ->
             // Match standings share a rank on equal scores (1, 1, 3); other cards keep their row order.
-            val rank = if (rankByScore) 1 + rows.count { it.second > pts } else idx + 1
+            val rank = ranks?.getOrNull(idx) ?: (idx + 1)
             rowBgPaint.color = if (rank == 1) 0xFF1F5347.toInt() else 0xFF13332C.toInt()
             val rowRect = RectF(64f, y, CARD_WIDTH - 64f, y + 68f)
             canvas.drawRoundRect(rowRect, 16f, 16f, rowBgPaint)

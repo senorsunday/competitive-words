@@ -2448,3 +2448,40 @@ test('Replay export shows Shifty boards as they stood on each turn, with styled 
     assert.ok(html.includes(`.cell.b-${type}{`), `Replay page has no style for ${type}`);
   }
 });
+
+test('Hyper Blitz: the person can preview, sort, ask for a hint and play while the computer is the active seat', () => {
+  ensureEnglish();
+  const cfg = { gameMode: 'ITEM_MODE', language: 'en', boardSize: 11, aiLevel: 9, seed: 51 };
+  assert.equal(j(api.startMode(JSON.stringify(cfg))).ok, true);
+  const placements = [15, 51, 2, 27, 46, 14, 10].map((tileId, i) => ({ x: 4 + i, y: 5, tileId, blank: '' }));
+  let s;
+  for (const step of [
+    { kind: 'ACTION', seatIndex: 0, action: { type: 'PASS' } },
+    { kind: 'AI_TURN', decisions: [{ type: 'PLAY', placements }] },
+    { kind: 'ACTION', seatIndex: 0, action: { type: 'PASS' } },
+    { kind: 'AI_TURN' }
+  ]) {
+    const res = j(api.replayStep(JSON.stringify(step)));
+    assert.equal(res.ok, true, res.error);
+    s = res.state;
+  }
+  assert.equal(s.simultaneousPlay, true);
+  assert.equal(s.activeSeatIndex, 1);
+  assert.equal(s.visibleRackSeat, 0);
+
+  const mine = s.rack.map((t) => t.id).sort();
+  const hint = j(api.suggestHint(250));
+  assert.equal(hint.found, true);
+  assert.ok(hint.placements.every((p) => mine.includes(p.tileId)), 'The hint must use my tiles');
+  assert.equal(j(api.previewMove(JSON.stringify(hint.placements))).valid, true);
+
+  const sorted = j(api.sortRack('ALPHABETICAL')).state;
+  assert.deepEqual(sorted.rack.map((t) => t.id).sort(), mine);
+  const letters = sorted.rack.filter((t) => !t.isBlank).map((t) => t.symbol);
+  assert.deepEqual(letters, [...letters].sort());
+
+  const played = j(api.applySeatAction(-1, JSON.stringify({ type: 'PLAY', placements: hint.placements })));
+  assert.equal(played.ok, true, played.error);
+  assert.ok(played.state.seats[0].score > 0);
+  assert.equal(played.state.seats[1].score, s.seats[1].score);
+});

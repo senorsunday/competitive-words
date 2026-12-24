@@ -411,7 +411,7 @@ fun MatchHistoryScreen(
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 items(filteredHistory, key = { it.matchId }) { h ->
-                                    val topScore = h.finalScores.values.maxOrNull() ?: 0
+                                    val winningSeats = h.winningSeats
                                     ElevatedCard(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -479,7 +479,7 @@ fun MatchHistoryScreen(
                                                 .sortedBy { it.key }
                                                 .joinToString("  •  ") { (seat, name) ->
                                                     val s = h.finalScores[seat] ?: 0
-                                                    if (s == topScore) res.getString(R.string.history_winner_score, name, s) else "$name — $s"
+                                                    if (seat in winningSeats) res.getString(R.string.history_winner_score, name, s) else "$name — $s"
                                                 }
                                             Text(scoreLine, style = MaterialTheme.typography.bodyMedium)
                                             Row(

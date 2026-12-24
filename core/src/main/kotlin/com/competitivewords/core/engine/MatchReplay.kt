@@ -388,14 +388,19 @@ object MatchReplay {
         playRecords: List<TurnRecord> = emptyList(),
         finalBoard: Board? = null,
         rackSize: Int = 7,
-        fullRackBonus: Int = 50
+        fullRackBonus: Int = 50,
+        resignedSeats: Set<Int> = emptySet()
     ): String = buildString {
         appendLine("🏆 Competitive Words — $rulesetName ($boardSizeLabel $topologyLabel)")
-        val ranked = playerNamesBySeat.entries.sortedByDescending { finalScores[it.key] ?: 0 }
+        val ranked = MatchStandings.rankedSeats(playerNamesBySeat.keys, finalScores, resignedSeats)
+            .mapNotNull { seat -> playerNamesBySeat.entries.firstOrNull { it.key == seat } }
         val topScore = ranked.firstOrNull()?.let { finalScores[it.key] ?: 0 } ?: 0
+        val winners = MatchStandings.winningSeats(playerNamesBySeat.keys.associateWith { finalScores[it] ?: 0 }, resignedSeats)
         if (ranked.size >= 2) {
             val margin = (finalScores[ranked[0].key] ?: 0) - (finalScores[ranked[1].key] ?: 0)
-            if (margin == 0) {
+            if (ranked[1].key in resignedSeats) {
+                appendLine("Winner: ${ranked[0].value}")
+            } else if (margin == 0) {
                 appendLine("Result: Draw at $topScore pts")
             } else {
                 appendLine("Winner: ${ranked[0].value} (+$margin pts margin)")
@@ -404,7 +409,7 @@ object MatchReplay {
         val playsBySeat = playRecords.filter { it.action is TurnAction.PlayWords }.groupBy { it.seatIndex }
         for ((idx, entry) in ranked.withIndex()) {
             val sc = finalScores[entry.key] ?: 0
-            val medal = if (sc == topScore) "🏆 " else ""
+            val medal = if (entry.key in winners) "🏆 " else ""
             val seatPlays = playsBySeat[entry.key].orEmpty()
             val statsSuffix = if (seatPlays.isNotEmpty()) {
                 val avg = seatPlays.sumOf { it.scoreDelta }.toDouble() / seatPlays.size.toDouble()

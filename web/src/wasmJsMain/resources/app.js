@@ -6,6 +6,9 @@
   let manifestPacks = new Map();
   const loadedLanguages = new Set();
   const languageLoadEpoch = new Map();
+  // Languages whose loaded dictionary is a player's custom word list, which belongs to one match only.
+  const customDictLanguages = new Set();
+  let activeCustomDictFile = null;
 
   let matchState = null;
   // True while matchState came from a multiplayer host. This browser's own engine holds no copy of that
@@ -317,6 +320,19 @@
     const m = String(d.getMonth() + 1).padStart(2, '0');
     const day = String(d.getDate()).padStart(2, '0');
     return `${y}-${m}-${day}`;
+  }
+
+  function dailyIsoDateOf(state) {
+    return state?.dailyIsoDate || state?.dailyPuzzle?.isoDate || state?.boardClear?.isoDate ||
+      state?.bridge?.isoDate || state?.gridlock?.isoDate || null;
+  }
+
+  // Saves made before the date was stored still show it in their title.
+  function savedMatchConfig(saved) {
+    const cfg = saved.config;
+    if (cfg.isoDate || !/^(DAILY_|GRIDLOCK)/.test(normalizeModeId(cfg.gameMode))) return cfg;
+    const isoDate = /\d{4}-\d{2}-\d{2}/.exec(saved.summary?.title || '')?.[0];
+    return isoDate ? { ...cfg, isoDate } : cfg;
   }
 
   function resolveDailyProgressEntry(state, didWin, myScore) {
@@ -1166,6 +1182,15 @@
       throw new Error(result.error || `Failed to parse dictionary for ${langCode}`);
     }
     loadedLanguages.add(result.languageCode);
+  }
+
+  // The next match reloads the real dictionary for any language a custom word list replaced.
+  function forgetCustomDictionaries() {
+    for (const code of customDictLanguages) {
+      languageLoadEpoch.set(code, (languageLoadEpoch.get(code) || 0) + 1);
+      loadedLanguages.delete(code);
+    }
+    customDictLanguages.clear();
   }
 
   async function loadManifestCatalog() {
@@ -2360,6 +2385,7 @@
 
     try {
       const lang = normalizedConfig.language || 'en';
+      forgetCustomDictionaries();
       if (normalizedConfig.gameMode !== 'THEME_MODE') {
         if (customDictFile) {
           if (!prevMatchState) setLoadingMessage(`Importing ${customDictFile.name}…`);
@@ -2376,6 +2402,7 @@
           languageLoadEpoch.set(lang, (languageLoadEpoch.get(lang) || 0) + 1);
           languageLoadEpoch.set(dictRes.languageCode, (languageLoadEpoch.get(dictRes.languageCode) || 0) + 1);
           loadedLanguages.add(dictRes.languageCode);
+          customDictLanguages.add(dictRes.languageCode);
         } else {
           await ensureLanguageLoaded(lang);
           if (reqGen !== setupRequestGeneration) return { ok: false, cancelled: true };
@@ -2485,6 +2512,7 @@
         ...(_ephemeralAiCount !== undefined ? { aiCount: _ephemeralAiCount } : {}),
         ...(Array.isArray(_ephemeralSeats) ? { seats: _ephemeralSeats } : {})
       };
+      activeCustomDictFile = customDictFile;
       lastRecordedFinishKey = null;
       matchState = res.state;
       matchIsHosted = false;
@@ -2494,7 +2522,8 @@
         activeMatchJournal = {
           version: 1,
           savedAt: Date.now(),
-          config: { ...payload },
+          // A Daily keeps the date it was started on, so it can be resumed after midnight.
+          config: { ...payload, ...(dailyIsoDateOf(matchState) ? { isoDate: dailyIsoDateOf(matchState) } : {}) },
           activeMatchConfig: { ...activeMatchConfig },
           actions: [],
           summary: buildSavedSummary(matchState)
@@ -3367,7 +3396,7 @@
           if (isLiveMultiplayerHost()) {
             mp.startMatch().catch((err) => setCommentary('Multiplayer', err.message));
           } else {
-            startModeSession(activeMatchConfig || lastMatchConfig);
+            startModeSession({ ...(activeMatchConfig || lastMatchConfig), customDictFile: activeCustomDictFile });
           }
         });
         btnBox.appendChild(rematchBtn);
@@ -4427,7 +4456,9 @@
     const draftIds = new Set(draftPlacements.map((d) => d.tileId));
     const humanCanAct = canHumanAct();
 
-    for (const tile of matchState.rack || []) {
+    // While the computer plays, whoever holds the device must not see another person's tiles.
+    const hideRack = matchState.activeIsAi && !matchState.simultaneousPlay && isDeviceShared();
+    for (const tile of hideRack ? [] : matchState.rack || []) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'rack-tile';
@@ -5312,11 +5343,19 @@
     }
   }
 
+  // More than one person plays on this device, whether or not computer players are seated too.
+  // Someone who just resigned still has to hand the device over.
+  function isDeviceShared(prevSeat = null) {
+    if (mp && mp.isActive()) return false;
+    const humans = (matchState?.seats || []).filter((s) => s.kind === 'HUMAN');
+    return humans.length > 1 && humans.filter((s) => !s.resigned || s.seatIndex === prevSeat).length > 1;
+  }
+
   function maybePromptHandoff(prevSeat) {
     if (mp && mp.isActive()) return;
-    if (activeMatchConfig?.mode !== 'PASS_AND_PLAY') return;
     if (!matchState || matchState.status !== 'IN_PROGRESS') return;
     if (matchState.activeSeatIndex === prevSeat) return;
+    if (!isDeviceShared(prevSeat)) return;
     const nextSeat = matchState.seats[matchState.activeSeatIndex];
     if (!nextSeat || nextSeat.kind !== 'HUMAN') return;
     el('handoff-title').textContent = `Pass to ${nextSeat.displayName}`;
@@ -5356,6 +5395,7 @@
         if (isLiveMultiplayerHost()) {
           await mp.broadcastAllSeatStates(msg);
         } else {
+          const aiSeat = matchState?.activeSeatIndex;
           matchState = res.state;
           if (activeMatchJournal) {
             journalStep({ kind: 'AI_TURN', budgetMs: 1100 }, res);
@@ -5363,6 +5403,7 @@
           }
           setCommentary(res.speaker, msg);
           renderAll();
+          maybePromptHandoff(aiSeat);
         }
         maybeRunAiTurn();
         ensureTickerRunning();
@@ -7657,7 +7698,8 @@
         el('board-frame')?.classList.remove('hidden');
         setLoadingMessage('Restoring saved game…');
 
-        const cfg = saved.config;
+        const cfg = savedMatchConfig(saved);
+        forgetCustomDictionaries();
         const lang = cfg.language || 'en';
         if (normalizeModeId(cfg.gameMode) !== 'THEME_MODE') {
           await ensureLanguageLoaded(lang);
@@ -7694,6 +7736,7 @@
         if (mp && mp.isActive()) mp.leaveRoom();
         stopTicker();
         savedMatchError = '';
+        activeCustomDictFile = null;
         activeMatchConfig = saved.activeMatchConfig ? { ...saved.activeMatchConfig } : { ...lastMatchConfig, ...cfg };
         activeMatchJournal = {
           version: 1,

@@ -326,6 +326,41 @@ class P2pMatchSessionEndToEndTest {
     }
 
     @Test
+    fun aSwapLargerThanTheBagIsRefusedAndLeavesBothPeersOnTheSameTurn() {
+        val bus = InMemoryBus()
+        val profiles = listOf("Alice", "Bob").map { Ed25519.createProfile(it) }
+        val lexicons = profiles.map { makeTestLexicon() }
+        val (alice, bob) = profiles.mapIndexed { i, prof ->
+            P2pMatchSession(prof, bus.register(prof.publicKeyHex), lexicons[i].first, lexicons.first().second, SecureRandom())
+        }
+        val ruleset = Ruleset(
+            id = "p2p-small-bag",
+            name = "Small bag",
+            boardWidth = 5,
+            boardHeight = 5,
+            lexiconRefs = listOf(lexicons.first().first.lexicons.first().ref),
+            rackSize = 7,
+            minBagSizeForSwap = 3,
+            overrideLock = false
+        )
+        val seats = profiles.mapIndexed { i, prof -> PlayerSeat(i, prof.publicKeyHex, prof.displayName, PlayerKind.HUMAN) }
+        listOf(alice, bob).forEach { it.sendLobbyHello() }
+        alice.startMatchAsLobbyCreator("match-small-bag", ruleset, seats)
+        val bagCount = alice.state!!.remainingBagCount
+        assertTrue("The bag must hold fewer tiles than a rack, got $bagCount", bagCount in 3..6)
+
+        val rackIds = alice.state!!.racks[0]!!.map { it.id }
+        assertTrue(runCatching { alice.submitLocalTileSwap(0, rackIds) }.exceptionOrNull() is IllegalArgumentException)
+        assertEquals(rackIds, alice.state!!.racks[0]!!.map { it.id })
+        assertEquals(alice.state!!.turnNumber, bob.state!!.turnNumber)
+
+        alice.submitLocalTileSwap(0, rackIds.take(bagCount))
+        assertEquals(1, alice.state!!.activeSeatIndex)
+        assertEquals(1, bob.state!!.activeSeatIndex)
+        assertNull(bob.lastError)
+    }
+
+    @Test
     fun aScorelessEndDeductsEveryVerifiedRackTheSameWayOnEveryPeer() {
         val bus = InMemoryBus()
         val profiles = listOf("Alice", "Bob").map { Ed25519.createProfile(it) }
