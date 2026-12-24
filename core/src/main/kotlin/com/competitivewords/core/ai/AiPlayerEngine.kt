@@ -1433,7 +1433,8 @@ object AiPlayerEngine {
                 for (start in 0 until n) {
                     var node: TrieNode? = lexicon.root
                     for (k in 0 until n) {
-                        node = node?.children?.get(ring[(start + dir * k).mod(n)]) ?: break
+                        node = node?.children?.get(ring[(start + dir * k).mod(n)])
+                        if (node == null) break
                     }
                     if (node != null && node.isTerminal && known(node.frequencyRank, n)) {
                         best = minOf(best ?: Int.MAX_VALUE, node.frequencyRank)

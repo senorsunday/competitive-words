@@ -2759,3 +2759,88 @@ test('A guest who loses the host cannot play on into their own earlier game', as
   assert.equal(byId.get('home-resume-badge').textContent, 'Saved Game');
   assert.equal(localStorage.getItem('cw-active-match'), save);
 });
+
+test('A Daily started before midnight resumes on the date it was started', async () => {
+  const session = await bootApp('');
+  const { document, localStorage } = session;
+  const saved = () => JSON.parse(localStorage.getItem('cw-active-match') || 'null');
+  for (const [mode, key] of [['DAILY_MATCH', null], ['DAILY_BRIDGE', 'bridge'], ['DAILY_BOARD_CLEAR', 'boardClear']]) {
+    localStorage.removeItem('cw-active-match');
+    document.querySelector(`[data-quick-launch="${mode}"]`).click();
+    assert.equal(await waitForCondition(() => saved()?.config.gameMode === mode, 200), true, `${mode} must be saved`);
+    const live = JSON.parse(globalThis.cwWasm.getState()).state;
+    const isoDate = key ? live[key].isoDate : live.dailyIsoDate;
+    assert.match(isoDate, /^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(saved().config.isoDate, isoDate, `${mode} must save its date`);
+    session.byId.get('btn-back-home').click();
+  }
+
+  // A save from an earlier day, made before the date was stored, still shows the date in its title.
+  const old = saved();
+  delete old.config.isoDate;
+  old.summary.title = old.summary.title.replace(/\d{4}-\d{2}-\d{2}/, '2026-01-05');
+  assert.match(old.summary.title, /2026-01-05/);
+  const later = await bootApp('', { 'cw-active-match': JSON.stringify(old) });
+  later.byId.get('btn-home-resume').click();
+  assert.equal(await waitForCondition(() => !later.byId.get('screen-match').classList.contains('hidden') &&
+    JSON.parse(globalThis.cwWasm.getState()).state.boardClear?.isoDate === '2026-01-05', 200), true);
+});
+
+test('A custom word list is used for its own match and its rematch only', async () => {
+  const { byId, fetchedUrls } = await bootApp('');
+  await waitForCondition(() => JSON.parse(globalThis.cwWasm.lookupWordInLanguage('QUARTZ', 'en')).valid === true, 200);
+  const isWord = (w) => JSON.parse(globalThis.cwWasm.lookupWordInLanguage(w, 'en')).valid === true;
+  assert.equal(isWord('QUARTZ'), true);
+  byId.get('btn-quick-customize').click();
+  byId.get('cfg-custom-dict').dispatchEvent({
+    type: 'change',
+    target: { files: [{ name: 'mine.txt', async arrayBuffer() { return new TextEncoder().encode('ZZZZZ\nAA\nEE\n').buffer; } }] }
+  });
+  byId.get('cfg-mode').value = 'SOLO_SOLITAIRE';
+  byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  assert.equal(await waitForCondition(() => isWord('ZZZZZ')), true);
+  assert.equal(isWord('QUARTZ'), false);
+
+  // Play Again keeps the list.
+  await waitForCondition(() => !byId.get('btn-resign').disabled);
+  byId.get('btn-resign').click();
+  assert.equal(await waitForCondition(() => !byId.get('gameover-banner').classList.contains('hidden')), true);
+  byId.get('gameover-banner').querySelectorAll('button').find((b) => b.textContent === 'Play Again').click();
+  assert.equal(await waitForCondition(() => byId.get('gameover-banner').classList.contains('hidden')), true);
+  assert.equal(isWord('ZZZZZ'), true);
+
+  // Any other game goes back to the real dictionary.
+  byId.get('btn-back-home').click();
+  const fetches = fetchedUrls.length;
+  byId.get('btn-quick-play').click();
+  assert.equal(await waitForCondition(() => isWord('QUARTZ'), 200), true);
+  assert.equal(isWord('ZZZZZ'), false);
+  assert.ok(fetchedUrls.length > fetches);
+});
+
+test('Two people sharing a device with a computer player get the Pass to screen', async () => {
+  const { byId } = await bootApp('');
+  byId.get('btn-quick-customize').click();
+  byId.get('cfg-players').value = '3';
+  byId.get('cfg-players').dispatchEvent({ type: 'change', target: byId.get('cfg-players') });
+  byId.get('cfg-mode').value = 'MIXED';
+  byId.get('cfg-mode').dispatchEvent({ type: 'change', target: byId.get('cfg-mode') });
+  byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  assert.equal(await waitForCondition(() => byId.get('scoreboard').children.length === 3), true);
+  const handoffShown = () => !byId.get('modal-handoff').classList.contains('hidden');
+  const engine = () => JSON.parse(globalThis.cwWasm.getState()).state;
+  assert.deepEqual(engine().seats.map((s) => s.kind), ['HUMAN', 'HUMAN', 'AI']);
+
+  await waitForCondition(() => !byId.get('btn-pass').disabled);
+  byId.get('btn-pass').click();
+  assert.equal(await waitForCondition(handoffShown), true, 'The second person must be prompted before their tiles show');
+  byId.get('btn-handoff-reveal').click();
+  assert.equal(handoffShown(), false);
+
+  byId.get('btn-pass').click();
+  assert.equal(await waitForCondition(() => engine().activeIsAi), true);
+  assert.equal(byId.get('rack-row').children.length, 0, 'No tiles may show while the computer plays');
+  assert.equal(await waitForCondition(handoffShown, 200), true, 'The first person must be prompted after the computer plays');
+  byId.get('btn-handoff-reveal').click();
+  assert.equal(byId.get('rack-row').children.length, 7);
+});

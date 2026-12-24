@@ -971,6 +971,7 @@ class LocalWebHostServer(
                     for ((s, ms) in match.remainingClockMillis) put(s.toString(), ms)
                 })
                 match.endReason?.let { put("endReason", it) }
+                if (match.resignedSeats.isNotEmpty()) put("resignedSeats", JSONArray(match.resignedSeats.toList()))
                 match.endCode?.let { put("endCode", it.name) }
                 match.endActorName?.let { put("endActorName", it) }
                 put("consecutiveScorelessTurns", match.consecutiveScorelessTurns)

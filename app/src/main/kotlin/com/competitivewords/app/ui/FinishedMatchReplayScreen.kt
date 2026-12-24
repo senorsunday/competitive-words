@@ -193,7 +193,6 @@ fun FinishedMatchBoardScreen(
             showTurnLog -> showTurnLog = false
         }
     }
-    val topScore = displayedScores.values.maxOrNull() ?: 0
     val coachGhostTiles: Map<Coord, Tile> = remember(activeCoachGhost) {
         activeCoachGhost?.suggestedPlacements?.mapIndexed { idx, sp ->
             sp.coord to Tile(
@@ -232,7 +231,8 @@ fun FinishedMatchBoardScreen(
             playRecords = entry.playTurnRecords,
             finalBoard = finalBoard,
             rackSize = entry.rackSize,
-            fullRackBonus = entry.fullRackBonus
+            fullRackBonus = entry.fullRackBonus,
+            resignedSeats = entry.resignedSeats
         )
         try {
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -602,7 +602,7 @@ fun FinishedMatchBoardScreen(
                         Text(tr(R.string.finished_final_scores), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                         for ((seat, name) in entry.playerNamesBySeat.entries.sortedBy { it.key }) {
                             val score = displayedScores[seat] ?: 0
-                            val isWinner = score == topScore && isViewingFinalStep
+                            val isWinner = seat in entry.winningSeats && isViewingFinalStep
                             ElevatedCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = CardDefaults.elevatedCardColors(
@@ -667,7 +667,7 @@ fun FinishedMatchBoardScreen(
                         val sortedSeats = entry.playerNamesBySeat.entries.sortedBy { it.key }
                         items(sortedSeats) { (seat, name) ->
                             val score = displayedScores[seat] ?: 0
-                            val isWinner = score == topScore && isViewingFinalStep
+                            val isWinner = seat in entry.winningSeats && isViewingFinalStep
                             ElevatedCard(
                                 colors = CardDefaults.elevatedCardColors(
                                     containerColor = if (isWinner) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface

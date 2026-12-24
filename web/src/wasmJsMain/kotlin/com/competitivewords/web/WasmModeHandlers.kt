@@ -658,7 +658,7 @@ internal object WasmModeHandlers {
                 }
             }
             is ActiveSession.ItemMode -> {
-                val effSeat = if (seatIndex >= 0) seatIndex else active.session.activeSeatIndex
+                val effSeat = if (seatIndex >= 0) seatIndex else WasmStateSerializer.defaultItemModeSeat(active.session)
                 ItemModeEngine.previewPlay(active.session, effSeat, placements, active.lexicon)
             }
             is ActiveSession.FreeForAll -> {
@@ -889,7 +889,7 @@ internal object WasmModeHandlers {
 
                 is ActiveSession.ItemMode -> {
                     val s = active.session
-                    val effSeat = if (seatIndex >= 0) seatIndex else s.activeSeatIndex
+                    val effSeat = if (seatIndex >= 0) seatIndex else WasmStateSerializer.defaultItemModeSeat(s)
                     when (type) {
                         "PLAY" -> {
                             val placements = parsePlacementsOrNull(actionMap["placements"] ?: "[]")
@@ -1484,7 +1484,7 @@ internal object WasmModeHandlers {
             is ActiveSession.Special -> active.session.matchState
             is ActiveSession.ItemMode -> ItemModeEngine.asSyntheticMatchState(
                 active.session,
-                if (seatIndex >= 0) seatIndex else active.session.activeSeatIndex
+                if (seatIndex >= 0) seatIndex else WasmStateSerializer.defaultItemModeSeat(active.session)
             )
             is ActiveSession.FreeForAll -> FreeForAllEngine.asSyntheticMatchState(
                 active.session,

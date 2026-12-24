@@ -724,7 +724,7 @@ internal object WasmGameController {
                 )
             }
             is ActiveSession.ItemMode -> {
-                val idx = active.session.activeSeatIndex
+                val idx = WasmStateSerializer.defaultItemModeSeat(active.session)
                 val rack = active.session.racks[idx] ?: return errorJson("No rack available")
                 active.session = active.session.copy(racks = active.session.racks + (idx to RackSorter.sort(rack, mode, rng)))
             }

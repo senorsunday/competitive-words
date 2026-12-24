@@ -45,6 +45,10 @@ internal object WasmStateSerializer {
         is ActiveSession.RackPractice -> serializeRackPractice(active)
     }
 
+    /** Whose Item Mode move this is when no seat is named: everyone plays at once in Hyper Blitz. */
+    fun defaultItemModeSeat(s: ItemModeEngine.ItemModeSession): Int =
+        if (s.isFrenzyActive) resolveViewerSeat(s.seats, s.activeSeatIndex, null) else s.activeSeatIndex
+
     private fun resolveViewerSeat(
         seats: List<PlayerSeat>,
         activeSeatIndex: Int,

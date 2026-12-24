@@ -17,6 +17,7 @@ import com.competitivewords.app.ui.theme.BoardPalette
 import com.competitivewords.app.ui.theme.BoardTheme
 import com.competitivewords.app.ui.theme.TileTheme
 import com.competitivewords.core.engine.MatchReplay
+import com.competitivewords.core.engine.MatchStandings
 import com.competitivewords.core.model.Board
 import com.competitivewords.core.model.BonusSquareType
 import com.competitivewords.core.model.Coord
@@ -476,9 +477,6 @@ object ReplayGifExporter {
             } else {
                 frame.scoresBySeat
             }
-            val topFinalScore = if (isMatchFinalFrame) {
-                orderedSeats.maxOfOrNull { displayScores[it.key] ?: 0 } ?: 0
-            } else Int.MIN_VALUE
 
             val pillBg = Paint(Paint.ANTI_ALIAS_FLAG)
             val pillBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -511,7 +509,7 @@ object ReplayGifExporter {
                     val isFocused = options.highlightMode == GifHighlightMode.FOCUS_PLAYER && options.focusSeatIndex == seat
                     val isMuted = options.highlightMode == GifHighlightMode.FOCUS_PLAYER &&
                         options.focusSeatIndex != null && options.focusSeatIndex != seat
-                    val isWinner = isMatchFinalFrame && score == topFinalScore
+                    val isWinner = isMatchFinalFrame && seat in entry.winningSeats
 
                     pillBg.color = when {
                         isActor && !isMuted -> palette.pillActiveBg
@@ -691,12 +689,13 @@ object ReplayGifExporter {
         val finalText = if (isMatchFinalFrame) {
             val settled = entry.finalScores.ifEmpty { frame.scoresBySeat }
             val ranked = entry.playerNamesBySeat.entries.sortedByDescending { settled[it.key] ?: 0 }
-            val topScore = ranked.firstOrNull()?.let { settled[it.key] ?: 0 } ?: 0
-            val winners = ranked.filter { (settled[it.key] ?: 0) == topScore }
+            val winningSeats = MatchStandings.winningSeats(settled, entry.resignedSeats)
+            val winners = ranked.filter { it.key in winningSeats }
+            val winningScore = winners.firstOrNull()?.let { settled[it.key] ?: 0 } ?: 0
             val winnerTag = if (winners.size > 1) {
-                "TIE ($topScore)"
+                "TIE ($winningScore)"
             } else {
-                "★ ${truncate(winners.firstOrNull()?.value ?: "", 12)} WINS ($topScore)"
+                "★ ${truncate(winners.firstOrNull()?.value ?: "", 12)} WINS ($winningScore)"
             }
             "Played: $wordsLine  •  $winnerTag"
         } else {
