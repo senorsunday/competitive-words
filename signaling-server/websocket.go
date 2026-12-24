@@ -33,6 +33,7 @@ const (
 	maxControlFramesPerWin  = 16
 	controlFrameWindow      = 10 * time.Second
 	defaultReadTimeout      = 5 * time.Minute
+	defaultPingInterval     = 25 * time.Second
 	defaultWriteTimeout     = 10 * time.Second
 )
 

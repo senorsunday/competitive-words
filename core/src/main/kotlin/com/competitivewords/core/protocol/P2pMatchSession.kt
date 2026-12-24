@@ -124,6 +124,16 @@ class P2pMatchSession(
     /** Swap steps that arrived before the swap's announcement. */
     private val earlySwapSteps: MutableList<Pair<String, PeerMessage>> = ArrayList()
 
+    /**
+     * Signed turns and resignations that arrived before this peer could take them, by turn number.
+     * Each peer sends its own turns, so a slow link can deliver a later player's turn before an earlier
+     * player's. The transport has already acknowledged them, so dropping one would lose it for good.
+     */
+    private val earlyTurns = java.util.TreeMap<Int, Pair<String, PeerMessage>>()
+    /** Tile Swap announcements that arrived before the swapper's turn began here, by seat. */
+    private val earlySwapAnnounces: MutableMap<Int, Pair<String, PeerMessage.SwapRemaskStep>> = HashMap()
+    private var drainingEarlyTurns = false
+
     init {
         peerChecksums[profile.publicKeyHex] = localLexiconChecksums
     }
@@ -572,20 +582,14 @@ class P2pMatchSession(
                         else handleSwapStep(fromPeerId, message)
                     is PeerMessage.SwapShuffleStep -> handleSwapStep(fromPeerId, message)
                     is PeerMessage.SwapLockStep -> handleSwapStep(fromPeerId, message)
-                    is PeerMessage.SignedTurnBroadcast -> {
-                        val run = activeSwap
-                        if (run != null && message.record.action is TurnAction.TileSwap &&
-                            message.record.seatIndex == run.swapperSeatIndex && fromPeerId == run.ring.last()
-                        ) {
-                            // The swapper finished its swap before this peer verified every step (the
-                            // steps come from several peers and can arrive late). Apply the turn once
-                            // the new bag is in place.
-                            deferredSwapTurn = fromPeerId to message
-                        } else {
-                            applyVerifiedSignedTurn(fromPeerId, message, isLocal = false)
+                    is PeerMessage.SignedTurnBroadcast ->
+                        if (!holdEarlyTurn(fromPeerId, message, message.matchId, message.record)) {
+                            handleSignedTurn(fromPeerId, message)
                         }
-                    }
-                    is PeerMessage.ResignKeyRelease -> handleResignKeyRelease(fromPeerId, message)
+                    is PeerMessage.ResignKeyRelease ->
+                        if (!holdEarlyTurn(fromPeerId, message, message.matchId, message.record)) {
+                            handleResignKeyRelease(fromPeerId, message)
+                        }
                     is PeerMessage.WordOverrideProposed -> handleWordOverrideProposed(fromPeerId, message)
                     is PeerMessage.WordOverrideVoted -> handleWordOverrideVoted(fromPeerId, message)
                     is PeerMessage.EndGameRackReveal -> handleEndGameRackReveal(fromPeerId, message)
@@ -606,6 +610,83 @@ class P2pMatchSession(
             } catch (e: Exception) {
                 lastError = e.message ?: e.javaClass.simpleName
             }
+        }
+    }
+
+    private fun handleSignedTurn(fromPeerId: String, message: PeerMessage.SignedTurnBroadcast) {
+        val run = activeSwap
+        if (run != null && message.record.action is TurnAction.TileSwap &&
+            message.record.seatIndex == run.swapperSeatIndex && fromPeerId == run.ring.last()
+        ) {
+            // The swapper finished its swap before this peer verified every step (the
+            // steps come from several peers and can arrive late). Apply the turn once
+            // the new bag is in place.
+            deferredSwapTurn = fromPeerId to message
+        } else {
+            applyVerifiedSignedTurn(fromPeerId, message, isLocal = false)
+        }
+    }
+
+    /**
+     * Keeps [message] in [earlyTurns] when it is ahead of this peer's match: an earlier turn is still on
+     * its way, the bag setup hasn't finished here, or the match is paused for a disconnect. Only the peer
+     * that controls the seat can have a turn held. Returns false when the turn should be handled now.
+     */
+    private fun holdEarlyTurn(fromPeerId: String, message: PeerMessage, turnMatchId: String, record: TurnRecord): Boolean {
+        if (turnMatchId != matchId) return false
+        val seat = seats.getOrNull(record.seatIndex) ?: return false
+        if (physicalPeerForSeat(seat) != fromPeerId) return false
+        val current = state
+        val nextTurn = current?.turnNumber ?: 1
+        val pausedTurn = current?.status == MatchStatus.PAUSED_DISCONNECTED &&
+            message is PeerMessage.SignedTurnBroadcast && record.turnNumber == nextTurn
+        val ahead = record.turnNumber > nextTurn || (current == null && record.turnNumber == nextTurn)
+        if (!ahead && !pausedTurn) return false
+        if (current?.status == MatchStatus.FINISHED) return false
+        if (record.turnNumber - nextTurn < MAX_EARLY_TURNS) {
+            earlyTurns.putIfAbsent(record.turnNumber, fromPeerId to message)
+        }
+        return true
+    }
+
+    /** Applies held turns and swap announcements that this peer has caught up with. Call under [connectionLock]. */
+    private fun drainEarlyTurns() {
+        if (drainingEarlyTurns) return
+        drainingEarlyTurns = true
+        try {
+            while (true) {
+                val current = state ?: return
+                if (current.status == MatchStatus.FINISHED) {
+                    earlyTurns.clear()
+                    earlySwapAnnounces.clear()
+                    return
+                }
+                if (current.status != MatchStatus.IN_PROGRESS) return
+                earlyTurns.headMap(current.turnNumber).clear()
+                if (activeSwap == null) {
+                    earlySwapAnnounces.remove(current.activeSeatIndex)?.let { (from, announce) ->
+                        runEarly { handleSwapAnnounce(from, announce) }
+                    }
+                }
+                val (from, held) = earlyTurns.remove(state?.turnNumber ?: return) ?: return
+                runEarly {
+                    when (held) {
+                        is PeerMessage.SignedTurnBroadcast -> handleSignedTurn(from, held)
+                        is PeerMessage.ResignKeyRelease -> handleResignKeyRelease(from, held)
+                        else -> Unit
+                    }
+                }
+            }
+        } finally {
+            drainingEarlyTurns = false
+        }
+    }
+
+    private inline fun runEarly(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Exception) {
+            lastError = e.message ?: e.javaClass.simpleName
         }
     }
 
@@ -677,6 +758,8 @@ class P2pMatchSession(
         activeSwap = null
         deferredSwapTurn = null
         earlySwapSteps.clear()
+        earlyTurns.clear()
+        earlySwapAnnounces.clear()
         setupDeck = pokerPeer?.initialPlaintextDeck()
         setupNextStep = 0
         setupAborted = false
@@ -1117,7 +1200,12 @@ class P2pMatchSession(
         val current = state ?: return
         if (pokerPeer == null) return
         if (current.status != MatchStatus.IN_PROGRESS || msg.matchId != current.matchId) return
-        if (msg.swapperSeatIndex != current.activeSeatIndex) return
+        if (msg.swapperSeatIndex != current.activeSeatIndex) {
+            // Possibly ahead of the turn before it: keep it until that seat's turn begins here.
+            val seat = current.seats.getOrNull(msg.swapperSeatIndex) ?: return
+            if (physicalPeerForSeat(seat) == fromPeerId) earlySwapAnnounces[msg.swapperSeatIndex] = fromPeerId to msg
+            return
+        }
         if (current.remainingBagCount < current.ruleset.minBagSizeForSwap) return
         val swapOrder = swapPeerOrderFor(msg.swapperSeatIndex)
         if (swapOrder.size < 2 || fromPeerId != swapOrder.last()) return
@@ -1157,7 +1245,7 @@ class P2pMatchSession(
             is PeerMessage.SwapLockStep -> SwapStepKey(msg.matchId, msg.swapperSeatIndex, msg.stepIndex, 2)
             else -> return
         }
-        if (stepMatchId != current.matchId || seat != current.activeSeatIndex) return
+        if (stepMatchId != current.matchId) return
         if (fromPeerId == profile.publicKeyHex) return
         val run = activeSwap
         val belongsToRun = run != null && run.swapperSeatIndex == seat && when (msg) {
@@ -1166,7 +1254,7 @@ class P2pMatchSession(
             is PeerMessage.SwapLockStep -> msg.newSlotIds == run.newSlotIds
             else -> false
         }
-        if (run == null || !belongsToRun) {
+        if (run == null || seat != current.activeSeatIndex || !belongsToRun) {
             // Possibly ahead of its announcement: keep it (bounded) for the next swap that starts.
             if (earlySwapSteps.size >= MAX_EARLY_STEPS) earlySwapSteps.removeAt(0)
             earlySwapSteps.add(fromPeerId to msg)
@@ -1620,7 +1708,13 @@ class P2pMatchSession(
 
     private inline fun <T> serialized(block: () -> T): T {
         try {
-            return synchronized(connectionLock) { block() }
+            return synchronized(connectionLock) {
+                try {
+                    block()
+                } finally {
+                    drainEarlyTurns()
+                }
+            }
         } finally {
             drainNotifications()
         }
@@ -1678,6 +1772,9 @@ class P2pMatchSession(
 
         /** Bag steps kept while waiting for the message that sets them up (up to 4 peers x 3 passes). */
         const val MAX_EARLY_STEPS = 12
+
+        /** How far ahead of this peer's match a turn may be and still be held. */
+        const val MAX_EARLY_TURNS = 12
 
         val SWAP_PHASES = listOf("remask", "shuffle", "lock")
     }

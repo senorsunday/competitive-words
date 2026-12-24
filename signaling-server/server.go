@@ -121,6 +121,8 @@ type SignalingServer struct {
 	mu              sync.Mutex
 	rooms           map[string]*room
 	roomTTL         time.Duration
+	readTimeout     time.Duration // How long a joined peer may stay silent, pongs included
+	pingInterval    time.Duration // Must be shorter than readTimeout
 	maxRooms        int
 	maxTotalConns   int
 	maxConnsPerIP   int
@@ -145,6 +147,8 @@ func NewSignalingServer(roomTTL time.Duration) *SignalingServer {
 	return &SignalingServer{
 		rooms:          make(map[string]*room),
 		roomTTL:        roomTTL,
+		readTimeout:    defaultReadTimeout,
+		pingInterval:   defaultPingInterval,
 		maxRooms:       MaxActiveRooms,
 		maxTotalConns:  MaxTotalConns,
 		maxConnsPerIP:  MaxConnsPerIP,
@@ -403,11 +407,31 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
+	// Browsers can't send WebSocket pings, but they answer ours. The pongs keep a quiet player (waiting
+	// in a lobby or for a slow turn) inside the read timeout, and a dead socket still runs into it.
+	stopPings := make(chan struct{})
+	defer close(stopPings)
+	go func() {
+		ticker := time.NewTicker(s.pingInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				if err := conn.writeFrame(opPingFrame, nil); err != nil {
+					_ = conn.Close()
+					return
+				}
+			case <-stopPings:
+				return
+			}
+		}
+	}()
+
 	// Absolute pre-join deadline: retrying failed joins must not keep a pre-join slot forever.
 	preJoinDeadline := time.Now().Add(DefaultPreJoinTTL)
 	wasJoined := false
 	for {
-		readTimeout := defaultReadTimeout
+		readTimeout := s.readTimeout
 		allowKeepalive := true
 		if currentRoom == "" {
 			if wasJoined {

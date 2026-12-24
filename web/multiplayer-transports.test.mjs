@@ -671,4 +671,140 @@ test('Regression guard: browser multiplayer lists SHIFTY, excludes FFA_GROWING, 
   guest.leaveRoom();
 });
 
+// A room over the Local Tab transport whose match state is just { seat, turn }.
+async function startLocalRoom(guestNames) {
+  const bus = new FakeBroadcastBus();
+  const table = { turn: 0, actions: [] };
+  const host = new CwMultiplayerManager({
+    broadcastChannelFactory: bus.factory(),
+    onHostStartMatch: async () => { table.turn = 0; return { ok: true }; },
+    onHostGetSeatState: (seat) => ({ seat, turn: table.turn }),
+    onHostSeatAction: async (seat, action) => {
+      table.turn++;
+      table.actions.push([seat, action.type]);
+      return { ok: true };
+    }
+  });
+  const { roomCode } = await host.hostLocalTabRoom({ displayName: 'Hanna' });
+  const join = async (displayName, seatTokenStore) => {
+    const seen = { started: [], states: [], errors: [] };
+    const guest = new CwMultiplayerManager({
+      broadcastChannelFactory: bus.factory(),
+      seatTokenStore,
+      onMatchStarted: (m) => seen.started.push(m),
+      onStateSync: (state) => seen.states.push(state),
+      onError: (e) => seen.errors.push(e)
+    });
+    await guest.joinLocalTabRoom({ roomCode, displayName });
+    assert.equal(await waitFor(() => guest.getEncryptionSummary().encrypted && host.peerKeys.has(guest.peerId)), true);
+    return { guest, seen, store: seatTokenStore };
+  };
+  const guests = [];
+  for (const name of guestNames) guests.push(await join(name, new Map()));
+  return { host, table, join, guests, roomCode };
+}
 
+test('A guest whose connection drops takes their seat back, and a rematch leaves out players who are gone', async () => {
+  const { host, table, join, guests, roomCode } = await startLocalRoom(['Gus', 'Ida']);
+  const [gus, ida] = guests;
+  await host.startMatch();
+  assert.equal(await waitFor(() => gus.seen.started.length === 1 && ida.seen.started.length === 1), true);
+  const token = gus.store.get(roomCode);
+  assert.ok(token);
+  assert.notEqual(token, ida.store.get(roomCode));
+  assert.equal(JSON.stringify(ida.guest.lobbySnapshot).includes(token), false, 'Seat tokens must not reach other players');
+
+  gus.guest.leaveRoom();
+  assert.equal(await waitFor(() => host.humanPeers.some((p) => !p.connected)), true);
+
+  // Someone without the token only waits in the lobby, and Ida keeps her seat while the roster changes.
+  const stranger = await join('Gus', new Map());
+  assert.equal(stranger.seen.started.length, 0);
+  assert.equal(ida.guest.mySeatIndex, 2);
+  stranger.guest.leaveRoom();
+
+  const back = await join('Gus', gus.store);
+  assert.equal(await waitFor(() => back.seen.started.length === 1), true, 'The returning guest must get the match');
+  assert.equal(back.guest.mySeatIndex, 1);
+  assert.deepEqual(back.seen.started[0].state, { seat: 1, turn: 0 });
+  await back.guest.sendGuestAction({ type: 'PASS' });
+  assert.equal(await waitFor(() => table.actions.length === 1), true);
+  assert.deepEqual(table.actions[0], [1, 'PASS']);
+  assert.equal(ida.guest.mySeatIndex, 2);
+
+  // The relay can take a while to notice a dead socket: the token also takes over from it.
+  const again = await join('Gus', gus.store);
+  assert.equal(await waitFor(() => again.seen.started.length === 1 && back.guest.status === 'DISCONNECTED'), true);
+  assert.equal(host.matchSeats[1].peerId, again.guest.peerId);
+
+  ida.guest.leaveRoom();
+  assert.equal(await waitFor(() => host.humanPeers.some((p) => !p.connected)), true);
+  await host.startMatch();
+  assert.deepEqual(host.matchSeats.map((s) => s.displayName), ['Hanna', 'Gus']);
+  host.leaveRoom();
+  again.guest.leaveRoom();
+});
+
+test('A kicked guest cannot use their seat token to come back', async () => {
+  const { host, join, guests } = await startLocalRoom(['Gus']);
+  await host.startMatch();
+  assert.equal(await waitFor(() => guests[0].seen.started.length === 1), true);
+  await host.kickPeer(guests[0].guest.peerId);
+  assert.equal(await waitFor(() => guests[0].guest.status === 'DISCONNECTED'), true);
+  const back = await join('Gus', guests[0].store);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(back.seen.started.length, 0);
+  host.leaveRoom();
+  back.guest.leaveRoom();
+});
+
+test('Encrypted rooms refuse plaintext and re-keying, and apply host updates in order', async () => {
+  const { host, table, guests } = await startLocalRoom(['Gus']);
+  const { guest, seen } = guests[0];
+  await host.startMatch();
+  assert.equal(await waitFor(() => seen.started.length === 1), true);
+  const inject = (to, from, payload) => to.handleRawMessage({ type: 'relay', peerId: from, payload }, null);
+
+  const before = seen.states.length;
+  await inject(guest, host.peerId, { kind: 'state_sync', seatIndex: 0, state: { forged: true } });
+  await inject(host, guest.peerId, { kind: 'seat_action', action: { type: 'RESIGN' } });
+  assert.equal(seen.states.length, before);
+  assert.equal(table.actions.length, 0);
+
+  const attacker = new CwMultiplayerManager();
+  await attacker.initCryptoKeys();
+  const code = guest.safetyCode;
+  await inject(guest, host.peerId, { kind: 'host_welcome', pubKeyJwk: attacker.publicKeyJwk });
+  await inject(host, guest.peerId, { kind: 'hello', displayName: 'Eve', pubKeyJwk: attacker.publicKeyJwk });
+  assert.equal(guest.safetyCode, code);
+  assert.equal(host.safetyCode, code);
+  assert.equal(host.humanPeers[1].displayName, 'Gus');
+
+  // A large update takes longer to decrypt than the small one behind it.
+  for (let i = 0; i < 40; i++) {
+    seen.states.length = 0;
+    const big = await host.encryptForPeer(guest.peerId, { kind: 'state_sync', state: { n: 1, pad: 'x'.repeat(60000) } });
+    const small = await host.encryptForPeer(guest.peerId, { kind: 'state_sync', state: { n: 2 } });
+    await Promise.all([inject(guest, host.peerId, big), inject(guest, host.peerId, small)]);
+    assert.deepEqual(seen.states.map((s) => s.n), [1, 2]);
+  }
+  host.leaveRoom();
+  guest.leaveRoom();
+});
+
+test('A quiet player keeps sending the relay a sign of life until they leave', async () => {
+  const sent = [];
+  const socket = { readyState: 1, send: (raw) => sent.push(JSON.parse(raw)), close() {} };
+  const host = new CwMultiplayerManager({ webSocketFactory: () => socket, relayKeepaliveMs: 10 });
+  const hosting = host.hostRoom({ displayName: 'Hanna' });
+  assert.equal(await waitFor(() => typeof socket.onopen === 'function'), true);
+  socket.onopen();
+  socket.onmessage({ data: JSON.stringify({ type: 'room_created', room: 'K7M9PQ', hostId: host.peerId }) });
+  await hosting;
+  const keepalives = () => sent.filter((m) => m.target === 'cw-keepalive').length;
+  assert.equal(await waitFor(() => keepalives() >= 2), true);
+  host.leaveRoom();
+  const count = keepalives();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(keepalives(), count);
+});
