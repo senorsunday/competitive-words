@@ -248,6 +248,11 @@ object AiPlayerEngine {
         coachMode: RackLeaveEvaluator.CoachMode? = null,
         context: AiTurnContext = AiTurnContext()
     ): AiDecision {
+        if (rng is AiDecisionTape) {
+            return rng.decide { searchRng ->
+                decide(state, seatIndex, lexicon, tier, activeSymbols, budgetMs, searchRng, style, coachMode, context)
+            }
+        }
         require(tier in AiDifficulty.MIN_LEVEL..AiDifficulty.MAX_LEVEL) {
             "AI level must be in ${AiDifficulty.MIN_LEVEL}..${AiDifficulty.MAX_LEVEL}"
         }

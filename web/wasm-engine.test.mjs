@@ -2317,3 +2317,134 @@ test('Deterministic appliedAction AI replay and exportMatchReplay (HTML + JSON)'
 });
 
 
+
+// Plays a match the way app.js does, journaling each step, then replays the journal and compares every position.
+let englishReady = false;
+function ensureEnglish() {
+  if (englishReady) return;
+  api.init(2026);
+  assert.equal(j(api.loadLexicon('en', 'English', englishLexText)).ok, true);
+  englishReady = true;
+}
+
+function playAndReplay(cfg, { steps = 8, tickMsPerTurn = 0 } = {}) {
+  const position = () => {
+    const s = j(api.getState()).state;
+    return {
+      scores: s.seats.map((x) => x.score),
+      tiles: s.board.tiles.map((t) => `${t.x},${t.y},${t.symbol}`).sort(),
+      rack: s.rack.map((t) => t.id),
+      active: s.activeSeatIndex,
+      bag: s.remainingBagCount,
+      clock: s.matchClock?.activeRemainingMs,
+      status: s.status
+    };
+  };
+  ensureEnglish();
+  const journal = [];
+  const positions = [];
+  const record = (step, res) => {
+    assert.equal(res.ok, true, `${cfg.gameMode} ${step.kind} failed: ${res.error}`);
+    journal.push(res.decisions ? { ...step, decisions: res.decisions } : step);
+    positions.push(position());
+    return res.state;
+  };
+  const act = (action, seatIndex = -1) => {
+    const res = j(api.applySeatAction(seatIndex, JSON.stringify(action)));
+    return res.ok ? record({ kind: 'ACTION', seatIndex, action }, res) : null;
+  };
+
+  const start = j(api.startMode(JSON.stringify(cfg)));
+  assert.equal(start.ok, true, `${cfg.gameMode} failed to start: ${start.error}`);
+  let state = start.state;
+  let aiTurns = 0;
+  while (journal.length < steps && state.status === 'IN_PROGRESS') {
+    if (tickMsPerTurn) {
+      state = record({ kind: 'TICK', deltaMs: 1000, count: 1 }, j(api.tickSession(1000)));
+      for (let ms = 1000; ms < tickMsPerTurn; ms += 1000) {
+        state = record({ kind: 'TICK', deltaMs: 1000, count: 1 }, j(api.tickSession(1000)));
+      }
+      if (state.status !== 'IN_PROGRESS') break;
+    }
+    const draftSeat = state.special?.pendingDraftSeatIndex;
+    if (state.seats[draftSeat ?? state.activeSeatIndex].kind === 'AI') {
+      aiTurns++;
+      state = record({ kind: 'AI_TURN', budgetMs: 1100 }, j(api.computeAiTurn(1100)));
+    } else if (draftSeat != null) {
+      state = act({ type: 'DRAFT_AUTO' }, draftSeat);
+    } else {
+      const hint = j(api.suggestHint(300));
+      const next = (hint.found && act({ type: 'PLAY', placements: hint.placements })) || act({ type: 'PASS' });
+      if (!next) break;
+      state = next;
+    }
+  }
+
+  assert.equal(j(api.startMode(JSON.stringify(cfg))).ok, true);
+  journal.forEach((step, i) => {
+    const res = j(api.replayStep(JSON.stringify(step)));
+    assert.equal(res.ok, true, `${cfg.gameMode} step ${i + 1} (${step.kind}) did not replay: ${res.error}`);
+    assert.deepEqual(position(), positions[i], `${cfg.gameMode} differs after step ${i + 1} (${step.kind})`);
+  });
+  return { journal, aiTurns };
+}
+
+test('Saved matches replay exactly in every AI mode', () => {
+  const base = { mode: 'SOLO_AI', playerCount: 2, language: 'en', aiLevel: 5, boardSize: 11, seed: 777 };
+  for (const gameMode of ['STANDARD', 'GROWING_COMPETITIVE', 'DRAFT', 'ITEM_MODE', 'TERRITORY']) {
+    const { journal, aiTurns } = playAndReplay({ ...base, gameMode });
+    assert.ok(aiTurns >= 2, `${gameMode} should include AI turns`);
+    assert.ok(journal.filter((s) => s.kind === 'AI_TURN').every((s) => s.decisions?.length), `${gameMode} must record AI decisions`);
+  }
+  const duplicate = playAndReplay({ ...base, gameMode: 'DUPLICATE' }, { steps: 4 });
+  assert.ok(duplicate.journal.every((s) => s.decisions?.length), 'Duplicate rounds must record the AI decision');
+});
+
+test('Saved AI turns replay the recorded move instead of searching again', () => {
+  const cfg = { gameMode: 'GROWING_COMPETITIVE', mode: 'SOLO_AI', playerCount: 2, language: 'en', aiLevel: 5, seed: 777 };
+  const { journal } = playAndReplay(cfg, { steps: 2 });
+  assert.equal(j(api.startMode(JSON.stringify(cfg))).ok, true);
+  assert.equal(j(api.replayStep(JSON.stringify(journal[0]))).ok, true);
+  const swap = j(api.getStateForSeat(1)).state.rack.slice(0, 2).map((t) => t.id);
+  const res = j(api.replayStep(JSON.stringify({ kind: 'AI_TURN', decisions: [{ type: 'SWAP', tileIds: swap }] })));
+  assert.equal(res.ok, true, res.error);
+  assert.equal(res.state.seats[1].score, 0, 'The AI must take the recorded swap');
+  assert.equal(j(api.replayStep(JSON.stringify({ kind: 'AI_TURN', decisions: [{ type: 'NOPE' }] }))).ok, false);
+});
+
+test('Saved matches replay clock time, including turns that timed out and board decay', () => {
+  const timed = {
+    gameMode: 'STANDARD', mode: 'PASS_AND_PLAY', playerCount: 2, language: 'en', seed: 5,
+    customRuleset: JSON.stringify({ id: 'clock', name: 'Clock', width: 11, height: 11, clockMode: 'PER_TURN', perTurnSeconds: 15 })
+  };
+  playAndReplay(timed, { steps: 40, tickMsPerTurn: 16000 });
+  playAndReplay({
+    gameMode: 'GROWING_COMPETITIVE', mode: 'SOLO_AI', playerCount: 2, language: 'en', aiLevel: 5, hardModeDecay: true, seed: 9
+  }, { steps: 24, tickMsPerTurn: 6000 });
+
+  // A run of ticks is stored as one step
+  assert.equal(j(api.startMode(JSON.stringify(timed))).ok, true);
+  assert.equal(j(api.replayStep(JSON.stringify({ kind: 'TICK', deltaMs: 500, count: 30 }))).ok, true);
+  assert.equal(j(api.getState()).state.activeSeatIndex, 1, '15 seconds of ticks must time out the first turn');
+});
+
+test('Replay export shows Shifty boards as they stood on each turn, with styled bonus squares', () => {
+  ensureEnglish();
+  assert.equal(j(api.startMode(JSON.stringify({
+    gameMode: 'SHIFTY', mode: 'PASS_AND_PLAY', playerCount: 2, language: 'en', boardSize: 9, shiftyIntervalTurns: 2, seed: 11
+  }))).ok, true);
+  const boards = [];
+  const key = (tiles) => tiles.map((t) => `${t.x},${t.y},${t.symbol}`).sort();
+  for (let i = 0; i < 7; i++) {
+    const hint = j(api.suggestHint(250));
+    const action = hint.found ? { type: 'PLAY', placements: hint.placements } : { type: 'PASS' };
+    boards.push(key(j(api.applySeatAction(-1, JSON.stringify(action))).state.board.tiles));
+  }
+  const { html, json } = j(api.exportMatchReplay());
+  assert.ok(JSON.parse(json).shiftHistory.length >= 2);
+  const embedded = JSON.parse(html.match(/id="turn-boards" type="application\/json">(.*?)<\/script>/s)[1]);
+  assert.deepEqual(embedded.map(key), boards);
+  for (const { type } of JSON.parse(json).board.bonuses) {
+    assert.ok(html.includes(`.cell.b-${type}{`), `Replay page has no style for ${type}`);
+  }
+});

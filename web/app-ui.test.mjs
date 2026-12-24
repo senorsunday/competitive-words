@@ -2680,3 +2680,41 @@ test('Touch targets >= 44px, standalone Shifty without duplicate preset, reload 
 
 
 
+
+test('A saved game survives a failed resume and Rack Practice', async () => {
+  const saved = () => session.localStorage.getItem('cw-active-match');
+  let session = await bootApp('');
+  session.byId.get('btn-quick-play').click();
+  assert.equal(await waitForCondition(() => saved() !== null), true);
+  session.byId.get('btn-pass').click();
+  assert.equal(await waitForCondition(() => JSON.parse(saved()).actions.length >= 2, 200), true);
+  const save = saved();
+  assert.ok(JSON.parse(save).actions[1].decisions?.length, 'The AI turn must be saved with the move it chose');
+  const scores = session.byId.get('scoreboard').textContent;
+
+  // The dictionary download fails while resuming: back to Home, save intact, reason shown, and a retry works.
+  session = buildDomFromIndexHtml('');
+  session.localStorage.setItem('cw-active-match', save);
+  const realFetch = session.sandbox.fetch;
+  let offline = true;
+  session.sandbox.fetch = async (url) => {
+    if (offline && String(url).includes('.lex')) throw new Error('offline');
+    return realFetch(url);
+  };
+  vm.runInNewContext(appJsSource, session.sandbox, { filename: 'app.js' });
+  assert.equal(await waitForCondition(() => !session.byId.get('home-resume-section').classList.contains('hidden')), true);
+  session.byId.get('btn-home-resume').click();
+  assert.equal(await waitForCondition(() => /still saved/.test(session.byId.get('home-resume-scores').textContent)), true);
+  assert.equal(session.byId.get('screen-home').classList.contains('hidden'), false);
+  assert.equal(saved(), save, 'A failed resume must not touch the save');
+
+  offline = false;
+  // Rack Practice can't be saved, so it must leave the saved game alone and Home must still offer it.
+  session.byId.get('btn-tools-practice').click();
+  assert.equal(await waitForCondition(() => !session.byId.get('practice-stage').classList.contains('hidden')), true);
+  assert.equal(saved(), save, 'Rack Practice must not delete the saved game');
+  session.byId.get('btn-back-home').click();
+  assert.equal(session.byId.get('home-resume-badge').textContent, 'Saved Game');
+  session.byId.get('btn-home-resume').click();
+  assert.equal(await waitForCondition(() => session.byId.get('scoreboard').textContent === scores, 200), true, 'The saved game must resume');
+});

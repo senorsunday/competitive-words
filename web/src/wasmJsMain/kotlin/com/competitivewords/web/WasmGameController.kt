@@ -548,6 +548,7 @@ internal object WasmGameController {
                     int("score", score)
                     str("commentary", lastCommentary)
                     str("commentarySpeaker", lastCommentarySpeaker)
+                    with(WasmModeHandlers) { recordedDecisions(active) }
                     raw("state", WasmStateSerializer.serialize(active, if (seatIndex >= 0) seatIndex else null))
                 }
             },
@@ -585,6 +586,34 @@ internal object WasmGameController {
         return WasmModeHandlers.tickSession(active, deltaMs, active.sessionRng)
     }
 
+    /**
+     * Re-applies one step of a saved match: a player's ACTION, an AI_TURN, or a run of clock TICKs. AI moves
+     * come from the step's recorded "decisions", so the result never depends on how fast this device searches.
+     */
+    fun replayStep(stepJson: String): String {
+        val active = activeSession ?: return errorJson("No active match")
+        val step = WasmJson.parseFlatObjectOrNull(stepJson) ?: return errorJson("Invalid saved step")
+        val decisions = WasmModeHandlers.parseTurnActionsOrNull(step["decisions"] ?: "[]")
+            ?: return errorJson("Invalid saved AI decisions")
+        val tape = active.sessionRng
+        tape.startReplay(decisions)
+        return try {
+            when (step["kind"]) {
+                "ACTION" -> applySeatAction(step["seatIndex"]?.toIntOrNull() ?: -1, step["action"] ?: "")
+                "AI_TURN" -> computeAiTurn(step["budgetMs"]?.toIntOrNull() ?: 1_100)
+                "TICK" -> {
+                    val deltaMs = step["deltaMs"]?.toIntOrNull() ?: return errorJson("Invalid saved clock step")
+                    repeat(step["count"]?.toIntOrNull() ?: 1) { WasmModeHandlers.advanceClock(active, deltaMs, tape) }
+                    WasmJson.obj { bool("ok", true) }
+                }
+                else -> errorJson("Unknown saved step")
+            }
+        } finally {
+            tape.endReplay()
+            tape.drainRecorded()
+        }
+    }
+
     fun computeAiTurn(budgetMs: Int): String {
         val active = activeSession ?: return errorJson("No active match")
         if (active !is ActiveSession.Standard) {
@@ -599,16 +628,18 @@ internal object WasmGameController {
 
         return try {
             val activeSymbols = LanguageRegistry.resolveTileDistribution(state.ruleset).nonBlankSymbols
-            val decision = AiPlayerEngine.decide(
-                state = state,
-                seatIndex = seatIndex,
-                lexicon = lex,
-                tier = seat.aiTier ?: 5,
-                activeSymbols = activeSymbols,
-                budgetMs = budgetMs.coerceIn(250, 4_000).toLong(),
-                rng = Random(state.turnHistory.size * 9973L + seatIndex * 131L + 17L),
-                style = seat.aiStyle
-            )
+            val decision = active.sessionRng.recordOrReplay {
+                AiPlayerEngine.decide(
+                    state = state,
+                    seatIndex = seatIndex,
+                    lexicon = lex,
+                    tier = seat.aiTier ?: 5,
+                    activeSymbols = activeSymbols,
+                    budgetMs = budgetMs.coerceIn(250, 4_000).toLong(),
+                    rng = Random(state.turnHistory.size * 9973L + seatIndex * 131L + 17L),
+                    style = seat.aiStyle
+                )
+            }
             val effectiveAction: TurnAction
             val nextState = when (val action = decision.action) {
                 is TurnAction.PlayWords -> {
@@ -642,6 +673,7 @@ internal object WasmGameController {
                 bool("ok", true)
                 str("decisionKind", decision.kind.name)
                 str("speaker", seat.displayName)
+                with(WasmModeHandlers) { recordedDecisions(active) }
                 int("appliedSeatIndex", seatIndex)
                 raw("appliedAction", WasmModeHandlers.serializeTurnAction(effectiveAction))
                 int("score", lastTurn?.scoreDelta ?: 0)
@@ -656,6 +688,7 @@ internal object WasmGameController {
                 bool("ok", true)
                 str("decisionKind", "PASS")
                 str("speaker", seat.displayName)
+                with(WasmModeHandlers) { recordedDecisions(active) }
                 int("appliedSeatIndex", seatIndex)
                 raw("appliedAction", WasmModeHandlers.serializeTurnAction(TurnAction.Pass))
                 int("score", 0)

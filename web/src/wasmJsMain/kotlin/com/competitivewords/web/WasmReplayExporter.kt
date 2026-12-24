@@ -4,6 +4,7 @@ import com.competitivewords.core.engine.DuplicateMatchEngine
 import com.competitivewords.core.engine.FreeForAllEngine
 import com.competitivewords.core.engine.GrowingBoardEngine
 import com.competitivewords.core.engine.ItemModeEngine
+import com.competitivewords.core.engine.MatchReplay
 import com.competitivewords.core.model.*
 import com.competitivewords.core.platform.CorePlatform
 
@@ -37,7 +38,7 @@ internal object WasmReplayExporter {
         val baseFilename = "competitive-words-$safeSlug-$dateStamp"
 
         val jsonPayload = buildReplayJson(state, modeFamily, active.languageCode, highestWord, highestWordScore, exportedAtMs)
-        val htmlPayload = buildReplayHtml(state, modeFamily, highestWord, highestWordScore, jsonPayload)
+        val htmlPayload = buildReplayHtml(state, modeFamily, highestWord, highestWordScore, jsonPayload, buildTurnBoardsJson(state))
 
         return WasmJson.obj {
             bool("ok", true)
@@ -122,15 +123,7 @@ internal object WasmReplayExporter {
                 }
                 arr("tiles") {
                     for ((coord, placed) in state.board.placedTiles.entries.sortedWith(compareBy({ it.value.placedOnTurn }, { it.key.y }, { it.key.x }))) {
-                        obj {
-                            int("x", coord.x)
-                            int("y", coord.y)
-                            int("tileId", placed.tile.id)
-                            str("symbol", placed.tile.effectiveSymbol)
-                            int("points", placed.tile.points)
-                            bool("isBlank", placed.tile.isBlank)
-                            int("placedOnTurn", placed.placedOnTurn)
-                        }
+                        obj { tileFields(coord, placed) }
                     }
                 }
             }
@@ -202,15 +195,51 @@ internal object WasmReplayExporter {
         }
     }
 
+    private fun WasmJson.ObjBuilder.tileFields(coord: Coord, placed: PlacedTile) {
+        int("x", coord.x)
+        int("y", coord.y)
+        int("tileId", placed.tile.id)
+        str("symbol", placed.tile.effectiveSymbol)
+        int("points", placed.tile.points)
+        bool("isBlank", placed.tile.isBlank)
+        int("placedOnTurn", placed.placedOnTurn)
+    }
+
+    /**
+     * The board after each turn, one tile list per turn, or "null" when the final board already shows every
+     * earlier position. Shifty shifts, swapped-out blanks and bombed tiles all change the board after the fact.
+     */
+    private fun buildTurnBoardsJson(state: MatchState): String {
+        val turns = state.turnHistory.sortedBy { it.turnNumber }
+        val boardChangedLater = state.shiftHistory.isNotEmpty() || state.removedTiles.isNotEmpty() ||
+            turns.any { (it.action as? TurnAction.PlayWords)?.blankExchanges?.isNotEmpty() == true }
+        if (!boardChangedLater) return "null"
+        val plays = turns.filter { it.action is TurnAction.PlayWords }
+        return WasmJson.arr {
+            for (turn in turns) {
+                val board = MatchReplay.boardBeforeTurn(
+                    finalBoard = state.board,
+                    playRecords = plays,
+                    turnNumber = turn.turnNumber + 1,
+                    shiftHistory = state.shiftHistory,
+                    removedTiles = state.removedTiles
+                )
+                raw(WasmJson.arr { for ((coord, placed) in board.placedTiles) obj { tileFields(coord, placed) } })
+            }
+        }
+    }
+
     private fun buildReplayHtml(
         state: MatchState,
         modeFamily: String,
         highestWord: String,
         highestWordScore: Int,
-        embeddedJson: String
+        embeddedJson: String,
+        turnBoardsJson: String
     ): String {
         val safeTitle = escapeHtml("${state.ruleset.name} — Competitive Words Replay")
-        val safeJsonForScript = embeddedJson.replace("</", "<\\/")
+        val safeJsonForScript = embeddedJson.replace("<", "\\u003c")
+        val safeTurnBoards = turnBoardsJson.replace("<", "\\u003c")
         val bestWordLine = if (highestWord.isNotBlank()) " · Best word: ${escapeHtml(highestWord)} (+$highestWordScore)" else ""
         val scoreLine = state.seats.joinToString(" · ") { seat ->
             "${escapeHtml(seat.displayName)}: ${state.scores[seat.seatIndex] ?: 0}"
@@ -233,7 +262,7 @@ h1{margin:0 0 4px;font-size:1.25rem}
 @media(max-width:780px){.grid-layout{grid-template-columns:1fr}}
 .board{display:grid;gap:2px;background:#262d37;padding:4px;border-radius:10px;aspect-ratio:1/1;width:100%}
 .cell{position:relative;display:flex;align-items:center;justify-content:center;border-radius:4px;background:#232a34;font-weight:800;font-size:clamp(9px,1.8vw,15px);user-select:none}
-.cell.b-DL{background:#24485f;color:#bfe6ff}.cell.b-TL{background:#183a6e;color:#dbeafe}.cell.b-DW{background:#5d3b2b;color:#ffedd5}.cell.b-TW{background:#6d2431;color:#ffe4e6}.cell.b-BLOCKED{background:#111418}
+.cell.b-DOUBLE_LETTER{background:#24485f;color:#bfe6ff}.cell.b-TRIPLE_LETTER{background:#183a6e;color:#dbeafe}.cell.b-QUADRUPLE_LETTER{background:#3b2a78;color:#ede9fe}.cell.b-DOUBLE_WORD{background:#5d3b2b;color:#ffedd5}.cell.b-TRIPLE_WORD{background:#6d2431;color:#ffe4e6}.cell.b-BLOCKED{background:#111418}
 .cell.tile{background:var(--tile);color:var(--tile-text);box-shadow:inset 0 -2px 0 rgba(0,0,0,.22)}
 .cell.tile.latest{background:var(--last);outline:2px solid var(--accent)}
 .pts{position:absolute;right:2px;bottom:1px;font-size:.55em;font-weight:700;opacity:.8}
@@ -273,12 +302,15 @@ input[type=range]{flex:1;min-width:120px}
   </div>
 </div>
 <script id="replay-data" type="application/json">$safeJsonForScript</script>
+<script id="turn-boards" type="application/json">$safeTurnBoards</script>
 <script>
 (() => {
   const data = JSON.parse(document.getElementById('replay-data').textContent);
   const turns = data.turns || [];
   const bonuses = new Map((data.board.bonuses || []).map(b => [b.x + ',' + b.y, b]));
   const tiles = data.board.tiles || [];
+  // Tiles as they stood after each turn, when they moved or left the board later (null otherwise)
+  const turnBoards = JSON.parse(document.getElementById('turn-boards').textContent);
   const boardEl = document.getElementById('board');
   const turnsEl = document.getElementById('turns');
   const scoresEl = document.getElementById('scores');
@@ -306,7 +338,8 @@ input[type=range]{flex:1;min-width:120px}
       scoresEl.appendChild(pill);
     }
     const visibleTiles = new Map();
-    for (const t of tiles) {
+    const stepTiles = turnBoards && step > 0 ? turnBoards[step - 1] : tiles;
+    for (const t of stepTiles) {
       if (t.placedOnTurn <= activeTurnNum) visibleTiles.set(t.x + ',' + t.y, t);
     }
     boardEl.textContent = '';
