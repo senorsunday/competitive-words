@@ -1869,19 +1869,24 @@ class LocalStorageRepository(
 
     fun loadDuplicateStats(): DuplicateMatchEngine.DuplicateStatsSummary {
         if (!duplicateStatsFile.exists()) return DuplicateMatchEngine.DuplicateStatsSummary()
-        return runCatching {
-            val o = JSONObject(duplicateStatsFile.readText())
-            DuplicateMatchEngine.DuplicateStatsSummary(
-                matchesCompleted = o.optInt("matchesCompleted", 0),
-                bestEfficiencyPercent = o.optInt("bestEfficiencyPercent", 0),
-                bestHumanScore = o.optInt("bestHumanScore", 0),
-                totalRoundsPlayed = o.optInt("totalRoundsPlayed", 0)
-            )
-        }.getOrDefault(DuplicateMatchEngine.DuplicateStatsSummary())
+        return runCatching { decodeDuplicateStats(JSONObject(duplicateStatsFile.readText())) }
+            .getOrDefault(DuplicateMatchEngine.DuplicateStatsSummary())
     }
+
+    private fun decodeDuplicateStats(o: JSONObject) = DuplicateMatchEngine.DuplicateStatsSummary(
+        matchesCompleted = o.optInt("matchesCompleted", 0),
+        bestEfficiencyPercent = o.optInt("bestEfficiencyPercent", 0),
+        bestHumanScore = o.optInt("bestHumanScore", 0),
+        totalRoundsPlayed = o.optInt("totalRoundsPlayed", 0)
+    )
 
     fun recordDuplicateFinished(session: DuplicateMatchEngine.DuplicateSession): DuplicateMatchEngine.DuplicateStatsSummary {
         val next = loadDuplicateStats().recordFinishedSession(session)
+        saveDuplicateStats(next)
+        return next
+    }
+
+    private fun saveDuplicateStats(next: DuplicateMatchEngine.DuplicateStatsSummary) {
         val o = JSONObject().apply {
             put("matchesCompleted", next.matchesCompleted)
             put("bestEfficiencyPercent", next.bestEfficiencyPercent)
@@ -1889,7 +1894,6 @@ class LocalStorageRepository(
             put("totalRoundsPlayed", next.totalRoundsPlayed)
         }
         writeAtomic(duplicateStatsFile, o.toString(2))
-        return next
     }
 
     // ---- First-Time Onboarding Flag (Issue #42) ----
@@ -2592,6 +2596,7 @@ class LocalStorageRepository(
                     throw IllegalStateException("Couldn't read the profile's identity key")
                 }
                 if (p != null) {
+                    if (!includeDeviceSecrets) put("playerId", p.publicKeyHex)
                     // Sealing runs outside any catch: if encryption fails the export must fail,
                     // never silently drop (or worse, fall back to a plaintext) identity key.
                     val sealedKey = if (includeDeviceSecrets && keyPassphrase != null && keyPassphrase.isNotEmpty()) {
@@ -2729,6 +2734,14 @@ class LocalStorageRepository(
         }
         o.optJSONArray("history")?.let { arr ->
             require(arr.length() <= 1000) { "Backup contains too many history entries" }
+            if (o.optBoolean("deviceSecretsOmitted", false)) {
+                // The backup came from another phone's identity, and this phone keeps its own.
+                claimRestoredHistory(
+                    (0 until arr.length()).mapNotNull { arr.optJSONObject(it) },
+                    o.optString("playerId", ""),
+                    loadOrCreateProfile().publicKeyHex
+                )
+            }
             stage(historyFile, arr.toString(2))
             sections++
         }
@@ -2876,12 +2889,14 @@ class LocalStorageRepository(
      * duplicate stats, Quick Play defaults, accessibility settings, and compact match
      * history records (enough to fully recompute Stats, Analytics, and AI Ladder).
      */
-    fun exportCompactCloudBackupJson(maxHistoryEntries: Int = 80): String {
+    fun exportCompactCloudBackupJson(localPlayerId: String, maxHistoryEntries: Int = 80): String {
         val accessibilityFile = File(rootDir, "accessibility_settings.json")
         val bundle = JSONObject().apply {
             put("format", "competitive-words-backup")
             put("version", 1)
             put("exportedAtEpochMs", System.currentTimeMillis())
+            // Which player in the history is the account owner: another phone has its own player id.
+            put("playerId", localPlayerId)
             if (rulesetsFile.exists()) try { put("rulesets", JSONArray(rulesetsFile.readText())) } catch (_: Throwable) {}
             if (overridesFile.exists()) try { put("overrides", JSONArray(overridesFile.readText())) } catch (_: Throwable) {}
             if (dailyProgressFile.exists()) try { put("dailyProgress", JSONObject(dailyProgressFile.readText())) } catch (_: Throwable) {}
@@ -2940,6 +2955,7 @@ class LocalStorageRepository(
                             put("fullRackBonus", src.optInt("fullRackBonus", 50))
                             if (src.optBoolean("isReplay", false)) put("isReplay", true)
                             if (src.optBoolean("usedHints", false)) put("usedHints", true)
+                            if (src.optBoolean("eloFrozen", false)) put("eloFrozen", true)
                         })
                     }
                     put("history", compactHistory)
@@ -3007,11 +3023,9 @@ class LocalStorageRepository(
             for (i in 0 until cap) {
                 val obj = cloudArr.getJSONObject(i)
                 val id = obj.optString("matchId", "")
-                if (id.isNotBlank() && id !in byId) {
-                    // Remap any cloud seat belonging to a human player without ai- prefix if this is a fresh device
-                    byId[id] = obj
-                }
+                if (id.isNotBlank() && id !in byId) byId[id] = obj
             }
+            claimRestoredHistory(byId.values, o.optString("playerId", ""), localPlayerId)
             val sorted = byId.values.sortedByDescending { it.optLong("completed", 0L) }
             val merged = JSONArray().apply { sorted.forEach { put(it) } }
             writeAtomic(historyFile, merged.toString(2))
@@ -3167,7 +3181,22 @@ class LocalStorageRepository(
             }
         }
 
-        // 5c. Growing Board Stats (take max records)
+        // 5c. Duplicate Mode Stats (take max records)
+        o.optJSONObject("duplicateStats")?.let { ds ->
+            val local = loadDuplicateStats()
+            val cloud = decodeDuplicateStats(ds)
+            saveDuplicateStats(
+                DuplicateMatchEngine.DuplicateStatsSummary(
+                    matchesCompleted = maxOf(local.matchesCompleted, cloud.matchesCompleted),
+                    bestEfficiencyPercent = maxOf(local.bestEfficiencyPercent, cloud.bestEfficiencyPercent),
+                    bestHumanScore = maxOf(local.bestHumanScore, cloud.bestHumanScore),
+                    totalRoundsPlayed = maxOf(local.totalRoundsPlayed, cloud.totalRoundsPlayed)
+                )
+            )
+            mergedSections++
+        }
+
+        // 5d. Growing Board Stats (take max records)
         o.optJSONObject("growingBoardStats")?.let { gb ->
             val localGb = loadGrowingBoardStats()
             val cloudGb = decodeGrowingBoardStats(gb)
@@ -3184,7 +3213,7 @@ class LocalStorageRepository(
             mergedSections++
         }
 
-        // 5d. Item Mode Unlock Progress (merge max stats, usage counts & union unlocked IDs)
+        // 5e. Item Mode Unlock Progress (merge max stats, usage counts & union unlocked IDs)
         o.optJSONObject("itemModeProgress")?.let { imp ->
             val localImp = loadItemUnlockProgress()
             val cloudImp = decodeItemUnlockProgress(imp)
@@ -3221,7 +3250,7 @@ class LocalStorageRepository(
             mergedSections++
         }
 
-        // 5e. Custom Theme Dictionaries (union by id, preferring newer updatedAtEpochMs)
+        // 5f. Custom Theme Dictionaries (union by id, preferring newer updatedAtEpochMs)
         o.optJSONArray("customThemes")?.let { ctArr ->
             val localList = loadCustomThemeDictionaries()
             val cloudList = decodeCustomThemeDictionaries(ctArr)
@@ -3258,6 +3287,25 @@ class LocalStorageRepository(
         mergedSections
     }
 
+    /**
+     * Gives matches played on the account owner's other phones to [localPlayerId], in place. Every install has
+     * its own player id, so without this the restored matches would count toward nobody's stats.
+     */
+    private fun claimRestoredHistory(entries: Collection<JSONObject>, backupPlayerId: String, localPlayerId: String) {
+        fun unclaimedIds(): List<JSONObject> = entries.mapNotNull { it.optJSONObject("pids") }
+            .filter { pids -> pids.keys().asSequence().none { pids.optString(it) == localPlayerId } }
+        fun claim(oldId: String) = unclaimedIds().forEach { pids ->
+            pids.keys().asSequence().toList().filter { pids.optString(it) == oldId }.forEach { pids.put(it, localPlayerId) }
+        }
+        if (backupPlayerId.isNotBlank()) claim(backupPlayerId)
+        // Older backups don't say whose they are, but their owner is the one person in every match.
+        unclaimedIds()
+            .map { pids -> pids.keys().asSequence().map { pids.optString(it) }.filter(PLAYER_KEY::matches).toSet() }
+            .reduceOrNull { common, ids -> common intersect ids }
+            ?.singleOrNull()
+            ?.let(::claim)
+    }
+
     private fun writeAtomic(target: File, content: String, ownerOnly: Boolean = false) {
         target.parentFile?.mkdirs()
         val tmp = File(target.parentFile, "${target.name}.tmp")
@@ -3276,6 +3324,7 @@ class LocalStorageRepository(
         private const val MAX_JSON_FILE_BYTES = 16L * 1024L * 1024L
         private const val MAX_IMPORT_BACKUP_CHARS = 10 * 1024 * 1024
         private const val MAX_SMALL_FILE_BYTES = 256L * 1024L
+        private val PLAYER_KEY = Regex("[0-9a-fA-F]{64,}")
         private const val SECRET_PROFILE_PRIV_KEY = "profile_private_key_hex"
         private const val SECRET_TURN_CRED = "turn_credential"
 

@@ -193,6 +193,8 @@
     <string name="lobby_add_remote_person">Fernspieler hinzufügen</string>
     <string name="lobby_same_room_min_humans_warning">Im selben Raum sind mindestens 2 menschliche Spieler erforderlich. Füge oben einen Spieler in der Nähe oder lokal hinzu.</string>
     <string name="lobby_remote_min_humans_warning">Für das Fernspiel sind mindestens 2 menschliche Spieler erforderlich. Füge oben einen Fern- oder lokalen Spieler hinzu.</string>
+    <string name="lobby_live_connect_everyone">Zum Starten muss jeder andere Spieler mit einem eigenen Handy verbunden sein. Entferne Computerspieler und alle, die dieses Handy mitbenutzen.</string>
+    <string name="sync_live_cannot_move">Eine Live-Partie kann nicht in die Cloud verschoben werden. Beende sie über diese Verbindung.</string>
     <string name="lobby_start_game">Spiel starten</string>
     <string name="ai_dialog_title">Computer-Spieler (Platz %1$d)</string>
     <string name="ai_dialog_name_label">Name des Computers</string>

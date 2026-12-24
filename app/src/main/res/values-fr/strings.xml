@@ -193,6 +193,8 @@
     <string name="lobby_add_remote_person">Ajouter joueur distant</string>
     <string name="lobby_same_room_min_humans_warning">Le jeu dans la même pièce nécessite au moins 2 joueurs humains. Ajoutez un joueur proche ou local ci-dessus.</string>
     <string name="lobby_remote_min_humans_warning">Le jeu à distance nécessite au moins 2 joueurs humains. Ajoutez un joueur distant ou local ci-dessus.</string>
+    <string name="lobby_live_connect_everyone">Pour commencer, chaque autre joueur doit être connecté avec son propre téléphone. Retirez les joueurs ordinateur et ceux qui partagent ce téléphone.</string>
+    <string name="sync_live_cannot_move">Une partie en direct ne peut pas être déplacée vers le Cloud. Terminez-la sur cette connexion.</string>
     <string name="lobby_start_game">Lancer la partie</string>
     <string name="ai_dialog_title">Ordinateur (Place %1$d)</string>
     <string name="ai_dialog_name_label">Nom de l\'ordinateur</string>

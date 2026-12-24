@@ -193,6 +193,8 @@
     <string name="lobby_add_remote_person">Додати віддаленого гравця</string>
     <string name="lobby_same_room_min_humans_warning">Для гри в одній кімнаті потрібно щонайменше 2 гравці-людини. Додайте гравця поруч або локально вище.</string>
     <string name="lobby_remote_min_humans_warning">Для віддаленої гри потрібно щонайменше 2 гравці-людини. Додайте віддаленого або локального гравця вище.</string>
+    <string name="lobby_live_connect_everyone">Щоб почати, кожен інший гравець має бути підключений зі свого телефону. Приберіть комп’ютерних гравців і тих, хто грає на цьому телефоні.</string>
+    <string name="sync_live_cannot_move">Гру наживо не можна перенести в хмару. Завершіть її через це з’єднання.</string>
     <string name="lobby_start_game">Почати гру</string>
     <string name="ai_dialog_title">Комп’ютерний гравець (Місце %1$d)</string>
     <string name="ai_dialog_name_label">Ім’я комп’ютера</string>

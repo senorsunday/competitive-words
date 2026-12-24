@@ -122,6 +122,17 @@ fun LobbyScreen(
         }
     }
 
+    LaunchedEffect(uiState.liveP2pMatchId, activeMatchId) {
+        if (activeMatchId != null &&
+            activeMatchId == uiState.liveP2pMatchId &&
+            uiState.activeMatch?.status != MatchStatus.FINISHED &&
+            navigatedToOnlineMatchId != activeMatchId
+        ) {
+            navigatedToOnlineMatchId = activeMatchId
+            onMatchStarted()
+        }
+    }
+
     val activeItemFbRoom = uiState.itemModeActiveFirebaseRoom
     val activeItemSessionId = uiState.itemModeSession?.sessionId
     LaunchedEffect(activeItemFbRoom?.status, activeItemFbRoom?.matchId, activeItemSessionId, uiState.itemModeConnectionMode) {
@@ -2284,8 +2295,7 @@ fun LobbyScreen(
                                     if (viewModel.isAtSavedMatchCapacity()) {
                                         showCapacityWarning = true
                                     } else {
-                                        viewModel.startLocalMatch()
-                                        onMatchStarted()
+                                        if (viewModel.startLobbyMatch()) onMatchStarted()
                                     }
                                 }
                                 LobbyGameVariant.FREE_FOR_ALL,
@@ -2336,8 +2346,7 @@ fun LobbyScreen(
                         onGrowingBoardMatchStarted()
                     }
                     LobbyGameVariant.SHIFTY, LobbyGameVariant.STANDARD -> {
-                        viewModel.startLocalMatch()
-                        onMatchStarted()
+                        if (viewModel.startLobbyMatch()) onMatchStarted()
                     }
                     LobbyGameVariant.FREE_FOR_ALL,
                     LobbyGameVariant.TERRITORY,

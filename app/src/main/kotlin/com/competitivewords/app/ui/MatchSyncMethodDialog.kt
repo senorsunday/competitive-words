@@ -166,7 +166,7 @@ fun MatchSyncMethodDialog(
                     FilledTonalButton(
                         onClick = {
                             viewModel.switchActiveMatchSyncMode(ConnectionMode.USB_DIRECT)
-                            viewModel.startUsbDirectHost()
+                            viewModel.startUsbDirectHost(forActiveMatch = true)
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -200,7 +200,7 @@ fun MatchSyncMethodDialog(
                             onClick = {
                                 if (usbHostIp.isNotBlank()) {
                                     viewModel.switchActiveMatchSyncMode(ConnectionMode.USB_DIRECT)
-                                    viewModel.joinUsbDirectHost(usbHostIp)
+                                    viewModel.joinUsbDirectHost(usbHostIp, forActiveMatch = true)
                                 }
                             },
                             enabled = usbHostIp.isNotBlank(),
@@ -218,7 +218,7 @@ fun MatchSyncMethodDialog(
                     FilledTonalButton(
                         onClick = {
                             viewModel.switchActiveMatchSyncMode(ConnectionMode.LAN_WIFI)
-                            viewModel.startLanHost()
+                            viewModel.startLanHost(forActiveMatch = true)
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -262,7 +262,7 @@ fun MatchSyncMethodDialog(
                                 // "[::1]:41927" or "192.168.1.5:41927": the port the host shows.
                                 val parsed = lanParsed ?: return@Button
                                 viewModel.switchActiveMatchSyncMode(ConnectionMode.LAN_WIFI)
-                                viewModel.connectToLanHost(parsed.first, parsed.second)
+                                viewModel.connectToLanHost(parsed.first, parsed.second, forActiveMatch = true)
                             },
                             enabled = lanParsed != null,
                             modifier = Modifier
@@ -284,7 +284,7 @@ fun MatchSyncMethodDialog(
                             onClick = {
                                 runWithNearbyPermissions {
                                     viewModel.switchActiveMatchSyncMode(ConnectionMode.NEARBY_OFFLINE)
-                                    viewModel.startNearbyHost()
+                                    viewModel.startNearbyHost(forActiveMatch = true)
                                 }
                             },
                             modifier = Modifier
@@ -297,7 +297,7 @@ fun MatchSyncMethodDialog(
                             onClick = {
                                 runWithNearbyPermissions {
                                     viewModel.switchActiveMatchSyncMode(ConnectionMode.NEARBY_OFFLINE)
-                                    viewModel.startNearbyDiscover()
+                                    viewModel.startNearbyDiscover(forActiveMatch = true)
                                 }
                             },
                             modifier = Modifier
@@ -351,7 +351,7 @@ fun MatchSyncMethodDialog(
                     FilledTonalButton(
                         onClick = {
                             viewModel.switchActiveMatchSyncMode(ConnectionMode.INTERNET_WEBRTC)
-                            viewModel.startInternetRoomCodeHost()
+                            viewModel.startInternetRoomCodeHost(forActiveMatch = true)
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -401,7 +401,7 @@ fun MatchSyncMethodDialog(
                             onClick = {
                                 if (webrtcCodeInput.length >= 4) {
                                     viewModel.switchActiveMatchSyncMode(ConnectionMode.INTERNET_WEBRTC)
-                                    viewModel.joinInternetRoomCode(webrtcCodeInput)
+                                    viewModel.joinInternetRoomCode(webrtcCodeInput, forActiveMatch = true)
                                 }
                             },
                             enabled = webrtcCodeInput.length >= 4,

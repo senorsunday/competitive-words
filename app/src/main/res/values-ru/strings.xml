@@ -193,6 +193,8 @@
     <string name="lobby_add_remote_person">Добавить удалённого игрока</string>
     <string name="lobby_same_room_min_humans_warning">Для игры в одной комнате требуется минимум 2 игрока-человека. Добавьте игрока рядом или локально выше.</string>
     <string name="lobby_remote_min_humans_warning">Для удалённой игры требуется минимум 2 игрока-человека. Добавьте удалённого или локального игрока выше.</string>
+    <string name="lobby_live_connect_everyone">Чтобы начать, каждый другой игрок должен быть подключён со своего телефона. Уберите компьютерных игроков и тех, кто играет на этом телефоне.</string>
+    <string name="sync_live_cannot_move">Игру в реальном времени нельзя перенести в облако. Завершите её через это соединение.</string>
     <string name="lobby_start_game">Начать игру</string>
     <string name="ai_dialog_title">Компьютерный игрок (Место %1$d)</string>
     <string name="ai_dialog_name_label">Имя компьютера</string>

@@ -193,6 +193,8 @@
     <string name="lobby_add_remote_person">Προσθήκη απομακρυσμένου παίκτη</string>
     <string name="lobby_same_room_min_humans_warning">Το παιχνίδι στον ίδιο χώρο απαιτεί τουλάχιστον 2 ανθρώπους παίκτες. Προσθέστε έναν κοντινό ή τοπικό παίκτη παραπάνω.</string>
     <string name="lobby_remote_min_humans_warning">Το απομακρυσμένο παιχνίδι απαιτεί τουλάχιστον 2 ανθρώπους παίκτες. Προσθέστε έναν απομακρυσμένο ή τοπικό παίκτη παραπάνω.</string>
+    <string name="lobby_live_connect_everyone">Για να ξεκινήσετε, κάθε άλλος παίκτης πρέπει να είναι συνδεδεμένος από το δικό του τηλέφωνο. Αφαιρέστε τους παίκτες υπολογιστή και όσους μοιράζονται αυτό το τηλέφωνο.</string>
+    <string name="sync_live_cannot_move">Ένας ζωντανός αγώνας δεν μπορεί να μεταφερθεί στο Cloud. Ολοκληρώστε τον σε αυτή τη σύνδεση.</string>
     <string name="lobby_start_game">Έναρξη παιχνιδιού</string>
     <string name="ai_dialog_title">Υπολογιστής (Θέση %1$d)</string>
     <string name="ai_dialog_name_label">Όνομα υπολογιστή</string>

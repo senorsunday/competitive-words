@@ -193,6 +193,8 @@
     <string name="lobby_add_remote_person">加入遙距玩家</string>
     <string name="lobby_same_room_min_humans_warning">同室對戰最少需要 2 位真人玩家。請喺上面加入附近或者本地玩家。</string>
     <string name="lobby_remote_min_humans_warning">遙距對戰最少需要 2 位真人玩家。請喺上面加入遙距或者本地玩家。</string>
+    <string name="lobby_live_connect_everyone">開始之前，其他每位玩家都要用自己部電話連線。請移除電腦玩家同埋共用呢部電話嘅玩家。</string>
+    <string name="sync_live_cannot_move">實時對局唔可以移去雲端。請用呢個連線完成佢。</string>
     <string name="lobby_start_game">開始遊戲</string>
     <string name="ai_dialog_title">電腦玩家（座位 %1$d）</string>
     <string name="ai_dialog_name_label">電腦名稱</string>

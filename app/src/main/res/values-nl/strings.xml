@@ -193,6 +193,8 @@
     <string name="lobby_add_remote_person">Speler op afstand toevoegen</string>
     <string name="lobby_same_room_min_humans_warning">Spelen in dezelfde kamer vereist minstens 2 menselijke spelers. Voeg hierboven een lokale of nabije speler toe.</string>
     <string name="lobby_remote_min_humans_warning">Spelen op afstand vereist minstens 2 menselijke spelers. Voeg hierboven een speler op afstand of lokaal toe.</string>
+    <string name="lobby_live_connect_everyone">Om te beginnen moet elke andere speler met een eigen telefoon verbonden zijn. Verwijder computerspelers en iedereen die deze telefoon deelt.</string>
+    <string name="sync_live_cannot_move">Een live partij kan niet naar de Cloud worden verplaatst. Maak hem af via deze verbinding.</string>
     <string name="lobby_start_game">Spel starten</string>
     <string name="ai_dialog_title">Computerspeler (Plek %1$d)</string>
     <string name="ai_dialog_name_label">Naam van computer</string>
