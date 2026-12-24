@@ -753,7 +753,7 @@
     <string name="home_elo_estimate">Nível %1$d (Estimativa local)</string>
     <string name="stats_elo_disclaimer_title">Sobre sua classificação</string>
     <string name="stats_elo_disclaimer_short">Estimativa local não oficial apenas para acompanhamento pessoal — sem verificação central.</string>
-    <string name="stats_elo_disclaimer_body">Esta classificação é calculada localmente no seu dispositivo apenas para acompanhamento pessoal. É uma estimativa não oficial, sem vínculo com entidades oficiais e sem validação em servidor. Partidas repetidas não alteram seu nível.</string>
+    <string name="stats_elo_disclaimer_body">Esta classificação é calculada localmente no seu dispositivo apenas para acompanhamento pessoal. É uma estimativa não oficial, sem vínculo com entidades oficiais e sem validação em servidor. Partidas repetidas não alteram seu nível. Partidas contra outras pessoas só contam quando são ao vivo e à prova de trapaça: Wi-Fi doméstico, Nearby, USB ou código de sala online.</string>
     <string name="quick_play_settings_section">Padrões do Jogo Rápido</string>
     <string name="quick_play_customize_title">Personalizar Jogo Rápido</string>
     <string name="quick_play_customize_btn">Personalizar</string>
@@ -1376,7 +1376,7 @@
     <string name="mp_imp_web_power">Consumo alto no anfitrião: executa servidor HTTP/1.1 integrado em primeiro plano, mantendo o aparelho desperto.</string>
     <string name="mp_imp_web_audio">Silencioso (apenas rádio Wi-Fi local).</string>
     <string name="mp_imp_web_security">Usa HTTP em texto puro (sem HTTPS/TLS em IPs locais) e herda falhas históricas de Wi-Fi (KRACK, FragAttacks). Qualquer pessoa na mesma rede Wi-Fi pode interceptar o tráfego ou entrar pela URL—use só em Wi-Fi privado ou hotspot pessoal.</string>
-    <string name="mp_imp_web_privacy">Sem instalar app ou criar conta para convidados (Android, iOS, notebook). Anfitrião controla vagas do navegador (elegível Elo).</string>
+    <string name="mp_imp_web_privacy">Sem instalar app ou criar conta para convidados (Android, iOS, notebook). Anfitrião controla vagas do navegador (sem Elo).</string>
     <string name="mp_imp_nearby_power">Consumo alto: combina Bluetooth (anúncio/varredura) com Wi-Fi Direct / hotspot P2P, drenando a bateria bem mais rápido.</string>
     <string name="mp_imp_nearby_audio">Silencioso (rádios Bluetooth e Wi-Fi Direct).</string>
     <string name="mp_imp_nearby_security">Pilhas Bluetooth e Wi-Fi têm histórico de vulnerabilidades críticas (BlueBorne, KNOB, BIAS, BLESA, BrakTooth, KRACK, FragAttacks). Mantenha o Android atualizado e desative o Bluetooth ao terminar. Usa P2P criptografado do Play Services + Ed25519.</string>
@@ -1398,7 +1398,7 @@
     <string name="mp_imp_cloud_power">Consumo baixo a moderado: rede Wi-Fi ou móvel padrão (maior consumo com sinal fraco) com sincronização em nuvem em tempo real.</string>
     <string name="mp_imp_cloud_audio">Silencioso (Wi-Fi ou dados móveis).</string>
     <string name="mp_imp_cloud_security">Criptografado em trânsito via HTTPS/TLS com regras Firestore, mas NÃO criptografado de ponta a ponta contra o provedor—tabuleiro, jogadas e UIDs ficam no Google Cloud Firestore.</string>
-    <string name="mp_imp_cloud_privacy">Requer conta Google e internet; aceita turnos assíncronos e notificações opcionais (elegível Elo).</string>
+    <string name="mp_imp_cloud_privacy">Requer conta Google e internet; aceita turnos assíncronos e notificações opcionais (sem Elo).</string>
     <string name="mp_imp_relay_power">Consumo moderado: mantém WebSocket TLS persistente (pings a cada 20 s) ou usa STUN/UDP no modo direto sem servidor.</string>
     <string name="mp_imp_relay_audio">Silencioso (Wi-Fi ou dados móveis).</string>
     <string name="mp_imp_relay_security">Criptografia de ponta a ponta com ECDH P-256 efêmero + AES-256-GCM para que o servidor relay não leia jogadas. Porém o relay vê IPs, código da sala e metadados; Direto sem servidor (CW2:) revela seu IP diretamente ao oponente.</string>

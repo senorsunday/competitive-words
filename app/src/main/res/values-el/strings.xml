@@ -753,7 +753,7 @@
     <string name="home_elo_estimate">Βαθμολογία %1$d (Τοπική)</string>
     <string name="stats_elo_disclaimer_title">Σχετικά με τη βαθμολογία</string>
     <string name="stats_elo_disclaimer_short">Τοπική, ανεπίσημη εκτίμηση μόνο για προσωπική χρήση — χωρίς κεντρική επαλήθευση.</string>
-    <string name="stats_elo_disclaimer_body">Αυτή η βαθμολογία υπολογίζεται τοπικά στη συσκευή σας μόνο για προσωπική παρακολούθηση. Είναι ανεπίσημη εκτίμηση, δεν συνδέεται με κανέναν οργανισμό και δεν επαληθεύεται από διακομιστή. Οι επαναληπτικές παρτίδες δεν αλλάζουν τη βαθμολογία.</string>
+    <string name="stats_elo_disclaimer_body">Αυτή η βαθμολογία υπολογίζεται τοπικά στη συσκευή σας μόνο για προσωπική παρακολούθηση. Είναι ανεπίσημη εκτίμηση, δεν συνδέεται με κανέναν οργανισμό και δεν επαληθεύεται από διακομιστή. Οι επαναληπτικές παρτίδες δεν αλλάζουν τη βαθμολογία. Οι αγώνες με άλλους ανθρώπους μετρούν μόνο όταν είναι ζωντανοί και προστατευμένοι από απάτη: οικιακό Wi-Fi, Nearby, USB ή κωδικός online δωματίου.</string>
     <string name="quick_play_settings_section">Προεπιλογές Γρήγορου Παιχνιδιού</string>
     <string name="quick_play_customize_title">Προσαρμογή Γρήγορου Παιχνιδιού</string>
     <string name="quick_play_customize_btn">Προσαρμογή</string>
@@ -1376,7 +1376,7 @@
     <string name="mp_imp_web_power">Υψηλή κατανάλωση στον οικοδεσπότη: εκτελεί ενσωματωμένο διακομιστή HTTP/1.1 σε υπηρεσία προσκηνίου που κρατά τη συσκευή ξύπνια.</string>
     <string name="mp_imp_web_audio">Αθόρυβο (μόνο τοπικό Wi-Fi).</string>
     <string name="mp_imp_web_security">Χρησιμοποιεί απλό HTTP (χωρίς HTTPS/TLS σε τοπικές IP) και κληρονομεί ιστορικές ευπάθειες Wi-Fi (KRACK, FragAttacks). Οποιοσδήποτε στο ίδιο Wi-Fi μπορεί να παρακολουθήσει κίνηση ή να μπει με το URL—μόνο σε ιδιωτικό Wi-Fi ή προσωπικό hotspot.</string>
-    <string name="mp_imp_web_privacy">Χωρίς εγκατάσταση εφαρμογής ή λογαριασμό για επισκέπτες (Android, iOS, υπολογιστή). Ο οικοδεσπότης διαχειρίζεται τις θέσεις browser (με Elo).</string>
+    <string name="mp_imp_web_privacy">Χωρίς εγκατάσταση εφαρμογής ή λογαριασμό για επισκέπτες (Android, iOS, υπολογιστή). Ο οικοδεσπότης διαχειρίζεται τις θέσεις browser (χωρίς Elo).</string>
     <string name="mp_imp_nearby_power">Υψηλή κατανάλωση: συνδυάζει Bluetooth σάρωση/ανακοίνωση με Wi-Fi Direct / P2P hotspot, μειώνοντας αισθητά ταχύτερα τη μπαταρία.</string>
     <string name="mp_imp_nearby_audio">Αθόρυβο (ασύρματα Bluetooth και Wi-Fi Direct).</string>
     <string name="mp_imp_nearby_security">Bluetooth και Wi-Fi έχουν μακρύ ιστορικό κρίσιμων ευπαθειών (BlueBorne, KNOB, BIAS, BLESA, BrakTooth, KRACK, FragAttacks). Κρατήστε το Android ενημερωμένο και κλείστε το Bluetooth μετά το παιχνίδι. Χρησιμοποιεί κρυπτογραφημένο Play Services P2P + Ed25519.</string>
@@ -1398,7 +1398,7 @@
     <string name="mp_imp_cloud_power">Χαμηλή έως μέτρια κατανάλωση: κανονικό Wi-Fi ή δεδομένα κινητής (υψηλότερη σε ασθενές σήμα) με συγχρονισμό cloud σε πραγματικό χρόνο.</string>
     <string name="mp_imp_cloud_audio">Αθόρυβο (Wi-Fi ή δεδομένα κινητής).</string>
     <string name="mp_imp_cloud_security">Κρυπτογραφημένο κατά τη μεταφορά με HTTPS/TLS και προστατευμένο με κανόνες Firestore, αλλά ΟΧΙ κρυπτογραφημένο από άκρο σε άκρο έναντι του παρόχου—κατάσταση, κινήσεις και UIDs αποθηκεύονται στο Google Cloud Firestore.</string>
-    <string name="mp_imp_cloud_privacy">Απαιτεί σύνδεση Google και internet· υποστηρίζει ασύγχρονους γύρους και προαιρετικές ειδοποιήσεις (με Elo).</string>
+    <string name="mp_imp_cloud_privacy">Απαιτεί σύνδεση Google και internet· υποστηρίζει ασύγχρονους γύρους και προαιρετικές ειδοποιήσεις (χωρίς Elo).</string>
     <string name="mp_imp_relay_power">Μέτρια κατανάλωση: διατηρεί μόνιμο TLS WebSocket (ping κάθε 20 δ.) ή εκτελεί STUN/UDP σε άμεση λειτουργία χωρίς διακομιστή.</string>
     <string name="mp_imp_relay_audio">Αθόρυβο (Wi-Fi ή δεδομένα κινητής).</string>
     <string name="mp_imp_relay_security">Κρυπτογράφηση από άκρο σε άκρο με εφήμερο ECDH P-256 + AES-256-GCM ώστε ο διακομιστής relay να μη διαβάζει κινήσεις. Ωστόσο βλέπει IP, κωδικό δωματίου και μεταδεδομένα· η Άμεση σύνδεση (CW2:) αποκαλύπτει την IP σας στον αντίπαλο.</string>

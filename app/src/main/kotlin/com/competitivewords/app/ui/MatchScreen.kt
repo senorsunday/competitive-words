@@ -1394,7 +1394,7 @@ fun MatchScreen(
                                 if (match.ruleset.isShiftyMode) add(tr(R.string.shifty_short_badge, match.ruleset.shiftyIntervalTurns))
                                 if (uiState.isReplayingSameTiles) add(tr(R.string.replay_same_tiles_badge))
                                 if (uiState.usedHintsInActiveMatch) add(tr(R.string.match_hints_unrated_badge))
-                                if (match.eloFrozen) add(tr(R.string.elo_frozen_badge))
+                                if (viewModel.isUnratedMatch(match)) add(tr(R.string.elo_frozen_badge))
                             }.joinToString("  •  ")
                             Text(
                                 subtitleParts,

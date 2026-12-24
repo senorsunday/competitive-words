@@ -753,7 +753,7 @@
     <string name="home_elo_estimate">Рейтинг %1$d (Локально)</string>
     <string name="stats_elo_disclaimer_title">Про рейтинг майстерності</string>
     <string name="stats_elo_disclaimer_short">Локальна неофіційна оцінка лише для особистого обліку — без перевірки сервером.</string>
-    <string name="stats_elo_disclaimer_body">Цей рейтинг обчислюється локально на вашому пристрої лише для особистого відстеження. Це неофіційна оцінка, не пов\'язана з федераціями та без серверної перевірки. Повторні партії не змінюють рейтинг.</string>
+    <string name="stats_elo_disclaimer_body">Цей рейтинг обчислюється локально на вашому пристрої лише для особистого відстеження. Це неофіційна оцінка, не пов\'язана з федераціями та без серверної перевірки. Повторні партії не змінюють рейтинг. Партії з іншими людьми враховуються, лише якщо вони наживо й захищені від шахрайства: домашній Wi-Fi, Nearby, USB або код онлайн-кімнати.</string>
     <string name="quick_play_settings_section">Налаштування Швидкої гри</string>
     <string name="quick_play_customize_title">Налаштувати Швидку гру</string>
     <string name="quick_play_customize_btn">Налаштувати</string>
@@ -1376,7 +1376,7 @@
     <string name="mp_imp_web_power">Висока витрата на хості: вбудований сервер HTTP/1.1 працює у пріоритетній службі й не дає пристрою заснути.</string>
     <string name="mp_imp_web_audio">Беззвучно (лише локальний Wi-Fi).</string>
     <string name="mp_imp_web_security">Використовує відкритий HTTP (без HTTPS/TLS на локальних IP) і наслідує вразливості Wi-Fi (KRACK, FragAttacks). Кожен у тій самій мережі Wi-Fi може перехопити трафік або приєднатися за URL—лише у приватній мережі чи особистій точці доступу.</string>
-    <string name="mp_imp_web_privacy">Гостям (Android, iOS, ПК) не потрібні застосунок чи акаунт. Хост керує браузерними місцями (враховує Elo).</string>
+    <string name="mp_imp_web_privacy">Гостям (Android, iOS, ПК) не потрібні застосунок чи акаунт. Хост керує браузерними місцями (без Elo).</string>
     <string name="mp_imp_nearby_power">Висока витрата: поєднує Bluetooth-сканування/оголошення з Wi-Fi Direct / P2P-точкою доступу, відчутно швидше розряджаючи батарею.</string>
     <string name="mp_imp_nearby_audio">Беззвучно (радіоканали Bluetooth і Wi-Fi Direct).</string>
     <string name="mp_imp_nearby_security">Стеки Bluetooth і Wi-Fi мають довгу історію критичних вразливостей (BlueBorne, KNOB, BIAS, BLESA, BrakTooth, KRACK, FragAttacks). Тримайте Android оновленим і вимикайте Bluetooth після гри. Використовує шифрований P2P Play Services + Ed25519.</string>
@@ -1398,7 +1398,7 @@
     <string name="mp_imp_cloud_power">Низька або помірна витрата: звичайний Wi-Fi чи мобільна мережа (вища за слабкого сигналу) з хмарним слухачем у реальному часі.</string>
     <string name="mp_imp_cloud_audio">Беззвучно (Wi-Fi або мобільний інтернет).</string>
     <string name="mp_imp_cloud_security">Шифрується під час передачі через HTTPS/TLS і захищене правилами Firestore, але НЕ має наскрізного шифрування від хмарного провайдера—стан, ходи та UID зберігаються у Google Cloud Firestore.</string>
-    <string name="mp_imp_cloud_privacy">Потребує вхід через Google та інтернет; підтримує асинхронні ходи й сповіщення (враховує Elo).</string>
+    <string name="mp_imp_cloud_privacy">Потребує вхід через Google та інтернет; підтримує асинхронні ходи й сповіщення (без Elo).</string>
     <string name="mp_imp_relay_power">Помірна витрата: тримає постійний TLS WebSocket (пінги кожні 20 с) або STUN/UDP у прямому режимі без сервера.</string>
     <string name="mp_imp_relay_audio">Беззвучно (Wi-Fi або мобільний інтернет).</string>
     <string name="mp_imp_relay_security">Наскрізне шифрування ефемерним ECDH P-256 + AES-256-GCM: ретранслятор не може читати ходи. Проте він бачить IP-адреси, код кімнати й метадані часу; прямий режим без сервера (CW2:) відкриває вашу IP-адресу супернику.</string>

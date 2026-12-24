@@ -388,6 +388,41 @@ class LocalStorageBackupTest {
     }
 
     @Test
+    fun matchesAgainstPeopleOnlyChangeEloWhenCheatProof() {
+        val repo = tempRepo()
+        val me = repo.loadOrCreateProfile("Me").publicKeyHex
+        fun win(id: String, opponents: List<String>, cheatProof: Boolean = false): Int {
+            val seats = (listOf(me) + opponents).mapIndexed { i, pid -> PlayerSeat(i, pid, "P$i", PlayerKind.HUMAN) }
+            val state = MatchEngine.createInitialState(
+                id, Ruleset.classic(), seats,
+                seats.associate { it.seatIndex to listOf(Tile(it.seatIndex, "A", 1)) },
+                seats.associate { it.seatIndex to 1 }, 10
+            ).copy(status = MatchStatus.FINISHED, scores = seats.associate { it.seatIndex to 200 - 50 * it.seatIndex })
+            repo.recordCompletedMatch(state, cheatProof = cheatProof)
+            return repo.computeAnalytics(me).currentElo
+        }
+
+        val friend = "ab".repeat(32)
+        for (opponent in listOf(friend, "web-1", "local-human-1", "remote-human-1")) {
+            assertEquals(opponent, 1200, win("against-$opponent", listOf(opponent)))
+        }
+        assertEquals("A computer player doesn't make it fair", 1200, win("mixed", listOf("ai-tier-9", friend)))
+        val afterLive = win("live", listOf(friend), cheatProof = true)
+        assertTrue(afterLive > 1200)
+        val restored = tempRepo()
+        restored.mergeCloudBackupJson(repo.exportCompactCloudBackupJson(me), me).getOrThrow()
+        assertEquals(afterLive, restored.computeAnalytics(me).currentElo)
+
+        var elo = afterLive
+        for (computer in listOf("ai-tier-9", "daily-ai-2026-12-24", "gb-ai-1", "ffa-bot-1", "item-bot-1")) {
+            val next = win("against-$computer", listOf(computer))
+            assertTrue(computer, next > elo)
+            elo = next
+        }
+        assertEquals("Unrated wins are still wins", 11, repo.computeStats(me).wins)
+    }
+
+    @Test
     fun restoringOnANewPhoneKeepsStatsDuplicateRecordsAndUnratedMatches() {
         val oldPhone = tempRepo()
         val oldId = oldPhone.loadOrCreateProfile("Me").publicKeyHex

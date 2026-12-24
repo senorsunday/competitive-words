@@ -753,7 +753,7 @@
     <string name="home_elo_estimate">实力评分 %1$d（本地估算）</string>
     <string name="stats_elo_disclaimer_title">关于实力评分</string>
     <string name="stats_elo_disclaimer_short">仅用于个人记录的本地非官方估算，无服务器验证或强制约束。</string>
-    <string name="stats_elo_disclaimer_body">此实力评分仅在您的设备本地计算，用于个人记录。它是非官方估算值，不隶属于任何官方评分机构，也不经过服务器校验。重玩的对局不会影响评分。</string>
+    <string name="stats_elo_disclaimer_body">此实力评分仅在您的设备本地计算，用于个人记录。它是非官方估算值，不隶属于任何官方评分机构，也不经过服务器校验。重玩的对局不会影响评分。与真人对战时，只有实时且防作弊的对局才计分：家庭 Wi-Fi、附近设备、USB 或在线房间码。</string>
     <string name="quick_play_settings_section">快速开始默认设置</string>
     <string name="quick_play_customize_title">自定义快速开始</string>
     <string name="quick_play_customize_btn">自定义</string>
@@ -1376,7 +1376,7 @@
     <string name="mp_imp_web_power">主机高耗电：在前台服务中运行嵌入式 HTTP/1.1 长轮询服务器，浏览器连接期间保持主机唤醒。</string>
     <string name="mp_imp_web_audio">静音（仅使用本地 Wi-Fi 射频）。</string>
     <string name="mp_imp_web_security">本地 IP 无法签发公信 HTTPS 证书，因此采用明文 HTTP 并继承 Wi-Fi 历史漏洞风险（KRACK、FragAttacks）。同一 Wi-Fi 下他人可嗅探流量或凭网址加入——仅限私人家庭 Wi-Fi 或个人热点。</string>
-    <string name="mp_imp_web_privacy">访客在 Android、iOS 或电脑浏览器中免装应用、免账号即可加入。主机对浏览器席位具权威性（计入 Elo）。</string>
+    <string name="mp_imp_web_privacy">访客在 Android、iOS 或电脑浏览器中免装应用、免账号即可加入。主机对浏览器席位具权威性（不计 Elo）。</string>
     <string name="mp_imp_nearby_power">高耗电：同时结合蓝牙广播/扫描与 Wi-Fi Direct / P2P 热点协商，长时间对局耗电明显更快。</string>
     <string name="mp_imp_nearby_audio">静音（蓝牙与 Wi-Fi Direct 无线电）。</string>
     <string name="mp_imp_nearby_security">蓝牙与 Wi-Fi 协议栈历史上曾曝出多项高危漏洞（如 BlueBorne、KNOB、BIAS、BLESA、BrakTooth、KRACK、FragAttacks）。请保持系统更新并在对局后关闭蓝牙。使用 Play 服务加密 P2P 通道及 Ed25519 校验。</string>
@@ -1398,7 +1398,7 @@
     <string name="mp_imp_cloud_power">低至中等耗电：使用常规 Wi-Fi 或蜂窝网络（弱信号下耗电更高）及实时云端监听。</string>
     <string name="mp_imp_cloud_audio">静音（常规 Wi-Fi 或移动网络）。</string>
     <string name="mp_imp_cloud_security">传输层使用 HTTPS/TLS 加密并受 Firestore 安全规则保护，但对云服务商并非端到端加密——房间状态、着法与 UID 存于 Google Cloud Firestore。</string>
-    <string name="mp_imp_cloud_privacy">需登录 Google 账号并联网；支持异步回合与可选回合通知（计入 Elo）。</string>
+    <string name="mp_imp_cloud_privacy">需登录 Google 账号并联网；支持异步回合与可选回合通知（不计 Elo）。</string>
     <string name="mp_imp_relay_power">中等耗电：维持持久 TLS WebSocket（每 20 秒心跳）或在无服务器直连模式下进行 STUN/UDP 打洞。</string>
     <string name="mp_imp_relay_audio">静音（常规 Wi-Fi 或移动网络）。</string>
     <string name="mp_imp_relay_security">采用临时 ECDH P-256 + AES-256-GCM 端到端加密，中继服务器无法读取着法；但中继服务器可见 IP、房间码与时间元数据，而无服务器直连（CW2:）会向对手直接暴露您的 IP。</string>

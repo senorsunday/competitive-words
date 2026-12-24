@@ -55,6 +55,8 @@ data class MatchHistoryEntry(
     val isFavorite: Boolean = false,
     val cloudRoomId: String? = null,
     val eloFrozen: Boolean = false,
+    /** Played live between phones with the shared encrypted tile bag, so nobody could see another's tiles. */
+    val cheatProof: Boolean = false,
     val shiftHistory: List<ExecutedBoardShift> = emptyList(),
     /**
      * Passes, swaps and resignations, kept for exports that promise a complete turn log.
@@ -72,6 +74,18 @@ data class MatchHistoryEntry(
     /** Seats that finished first; more than one when tied. */
     val winningSeats: Set<Int>
         get() = MatchStandings.winningSeats(finalScores, resignedSeats)
+
+    /**
+     * Whether the match may change the Elo rating as far as cheating goes: against other people only a
+     * [cheatProof] match counts, including for matches saved before that was recorded.
+     */
+    val isFairForElo: Boolean
+        get() = cheatProof || playerIdsBySeat.values.count { !COMPUTER_PLAYER_ID.containsMatchIn(it) } <= 1
+
+    private companion object {
+        /** Every mode names its computer players this way: ai-tier-5, daily-ai-..., gb-ai-1, ffa-bot-1. */
+        val COMPUTER_PLAYER_ID = Regex("(^|-)(ai|bot)-")
+    }
 
     /** True when [exportTurnRecords] is the complete turn log, not just the word plays. */
     val hasCompleteTurnLog: Boolean
@@ -907,6 +921,7 @@ class LocalStorageRepository(
                     isFavorite = o.optBoolean("isFavorite", false),
                     cloudRoomId = o.optString("cloudRoomId", "").takeIf { it.isNotBlank() },
                     eloFrozen = o.optBoolean("eloFrozen", false),
+                    cheatProof = o.optBoolean("cheatProof", false),
                     shiftHistory = o.optJSONArray("shiftHistory")?.let { arr ->
                         (0 until arr.length()).mapNotNull { idx ->
                             arr.optJSONObject(idx)?.let { decodeExecutedBoardShift(it) }
@@ -932,7 +947,8 @@ class LocalStorageRepository(
         initialBagTiles: List<Tile> = emptyList(),
         isReplay: Boolean = false,
         usedHints: Boolean = false,
-        cloudRoomId: String? = null
+        cloudRoomId: String? = null,
+        cheatProof: Boolean = false
     ) {
         val bestWord = state.turnHistory.flatMap { it.formedWords }.maxByOrNull { it.score }
         val namesBySeat = state.seats.associate { it.seatIndex to it.displayName }
@@ -980,6 +996,7 @@ class LocalStorageRepository(
             isFavorite = prevFav,
             cloudRoomId = cloudRoomId,
             eloFrozen = state.eloFrozen || state.ruleset.handicapBlankDeficit > 0,
+            cheatProof = cheatProof,
             shiftHistory = state.shiftHistory,
             resignedSeats = state.resignedSeats
         )
@@ -1048,6 +1065,7 @@ class LocalStorageRepository(
                     if (e.isFavorite) put("isFavorite", true)
                     e.cloudRoomId?.let { put("cloudRoomId", it) }
                     if (e.eloFrozen) put("eloFrozen", true)
+                    if (e.cheatProof) put("cheatProof", true)
                     e.nonPlayTurnRecords?.let { put("nonPlayRecords", encodeNonPlayTurnRecords(it)) }
                     if (e.resignedSeats.isNotEmpty()) put("resigned", JSONArray(e.resignedSeats.toList()))
                     if (e.scoreAdjustments.isNotEmpty()) put("scoreAdj", encodeScoreAdjustments(e.scoreAdjustments))
@@ -1510,7 +1528,7 @@ class LocalStorageRepository(
                 reverseWordsCount = reverseWordsCount,
                 bidirectionalDoubleCount = bidirectionalDoubleCount,
                 palindromeTripleCount = palindromeTripleCount,
-                eloFrozen = entry.eloFrozen,
+                eloFrozen = entry.eloFrozen || !entry.isFairForElo,
                 resigned = mySeat in entry.resignedSeats
             )
         }
@@ -2956,6 +2974,7 @@ class LocalStorageRepository(
                             if (src.optBoolean("isReplay", false)) put("isReplay", true)
                             if (src.optBoolean("usedHints", false)) put("usedHints", true)
                             if (src.optBoolean("eloFrozen", false)) put("eloFrozen", true)
+                            if (src.optBoolean("cheatProof", false)) put("cheatProof", true)
                         })
                     }
                     put("history", compactHistory)

@@ -753,7 +753,7 @@
     <string name="home_elo_estimate">實力評分 %1$d（本地估算）</string>
     <string name="stats_elo_disclaimer_title">關於實力評分</string>
     <string name="stats_elo_disclaimer_short">只係本機個人參考估算，並無官方認證或伺服器監管。</string>
-    <string name="stats_elo_disclaimer_body">呢個實力評分只係喺你部裝置本地計算作個人追蹤，屬於非官方估算，同任何官方組織無關，亦無經伺服器核實。重玩嘅對局唔會影響評分。</string>
+    <string name="stats_elo_disclaimer_body">呢個實力評分只係喺你部裝置本地計算作個人追蹤，屬於非官方估算，同任何官方組織無關，亦無經伺服器核實。重玩嘅對局唔會影響評分。同真人對戰，只有即時兼防作弊嘅對局先計分：屋企 Wi-Fi、附近裝置、USB 或者網上房間代碼。</string>
     <string name="quick_play_settings_section">快速開始預設</string>
     <string name="quick_play_customize_title">自訂快速開始</string>
     <string name="quick_play_customize_btn">自訂</string>
@@ -1376,7 +1376,7 @@
     <string name="mp_imp_web_power">主機高耗電：會喺前景服務行內置 HTTP/1.1 伺服器，有人用瀏覽器連住嗰陣主機唔會休眠。</string>
     <string name="mp_imp_web_audio">靜音（淨係用本地 Wi-Fi）。</string>
     <string name="mp_imp_web_security">本地 IP 冇公信 HTTPS 證書，所以用明文 HTTP，亦繼承 Wi-Fi 過去漏洞風險（KRACK、FragAttacks）。同一個 Wi-Fi 下其他人可以監聽流量或者憑網址加入——只限私人 Wi-Fi 或個人熱點。</string>
-    <string name="mp_imp_web_privacy">朋友用 Android、iOS 或電腦瀏覽器免裝 App、免帳號就玩得。主機負責瀏覽器玩家座位（計 Elo）。</string>
+    <string name="mp_imp_web_privacy">朋友用 Android、iOS 或電腦瀏覽器免裝 App、免帳號就玩得。主機負責瀏覽器玩家座位（唔計 Elo）。</string>
     <string name="mp_imp_nearby_power">高耗電：同時用藍牙廣播/掃描加 Wi-Fi Direct / P2P 熱點，玩得耐電量會明顯跌得快。</string>
     <string name="mp_imp_nearby_audio">靜音（藍牙同 Wi-Fi Direct 無線電）。</string>
     <string name="mp_imp_nearby_security">藍牙同 Wi-Fi 以前有唔少高危漏洞（包括 BlueBorne、KNOB、BIAS、BLESA、BrakTooth、KRACK、FragAttacks）。記得更新 Android，玩完熄藍牙。用 Play 服務加密 P2P 通道加 Ed25519 驗證。</string>
@@ -1398,7 +1398,7 @@
     <string name="mp_imp_cloud_power">低至中等耗電：用普通 Wi-Fi 或流動網絡（訊號弱會耗電多啲）加即時雲端監聽。</string>
     <string name="mp_imp_cloud_audio">靜音（普通 Wi-Fi 或流動數據）。</string>
     <string name="mp_imp_cloud_security">傳送用 HTTPS/TLS 加密同 Firestore 安全規則保護，但對雲端供應商唔係端對端加密——房狀態、棋步同 UID 存喺 Google Cloud Firestore。</string>
-    <string name="mp_imp_cloud_privacy">要登入 Google 帳號同上網；支援非同步回合同行到你通知（計 Elo）。</string>
+    <string name="mp_imp_cloud_privacy">要登入 Google 帳號同上網；支援非同步回合同行到你通知（唔計 Elo）。</string>
     <string name="mp_imp_relay_power">中等耗電：保持長連 TLS WebSocket（每 20 秒心跳）或者無伺服器直連做 STUN/UDP 打洞。</string>
     <string name="mp_imp_relay_audio">靜音（普通 Wi-Fi 或流動數據）。</string>
     <string name="mp_imp_relay_security">用臨時 ECDH P-256 + AES-256-GCM 端對端加密，中繼伺服器睇唔到棋步；但中繼會見到 IP、房號同時間資料，而無伺服器直連（CW2:）會直接向對手顯示你嘅 IP。</string>

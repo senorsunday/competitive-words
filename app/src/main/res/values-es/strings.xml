@@ -753,7 +753,7 @@
     <string name="home_elo_estimate">Nivel %1$d (Estimación local)</string>
     <string name="stats_elo_disclaimer_title">Sobre tu nivel de habilidad</string>
     <string name="stats_elo_disclaimer_short">Estimación local no oficial solo para seguimiento personal, sin verificación ni control externo.</string>
-    <string name="stats_elo_disclaimer_body">Este nivel de habilidad se calcula localmente en tu dispositivo solo para seguimiento personal. Es una estimación no oficial, sin afiliación con ninguna organización y sin verificación en servidor. Las partidas repetidas no cambian tu nivel.</string>
+    <string name="stats_elo_disclaimer_body">Este nivel de habilidad se calcula localmente en tu dispositivo solo para seguimiento personal. Es una estimación no oficial, sin afiliación con ninguna organización y sin verificación en servidor. Las partidas repetidas no cambian tu nivel. Las partidas contra otras personas solo cuentan si son en directo y a prueba de trampas: Wi-Fi doméstico, Nearby, USB o código de sala en línea.</string>
     <string name="quick_play_settings_section">Ajustes de Partida Rápida</string>
     <string name="quick_play_customize_title">Personalizar Partida Rápida</string>
     <string name="quick_play_customize_btn">Personalizar</string>
@@ -1376,7 +1376,7 @@
     <string name="mp_imp_web_power">Consumo alto en el anfitrión: ejecuta un servidor HTTP/1.1 integrado en primer plano que mantiene el teléfono despierto mientras haya navegadores conectados.</string>
     <string name="mp_imp_web_audio">Silencioso (solo radio Wi-Fi local).</string>
     <string name="mp_imp_web_security">Usa HTTP en texto plano (sin HTTPS/TLS en IPs locales) y hereda el historial de vulnerabilidades Wi-Fi (KRACK, FragAttacks). Cualquiera en la misma Wi-Fi podría espiar tráfico o unirse con la URL—úsalo solo en Wi-Fi privado o punto de acceso personal.</string>
-    <string name="mp_imp_web_privacy">Sin instalar app ni crear cuenta para invitados en Android, iOS o portátiles. El anfitrión controla los asientos web (apto para Elo).</string>
+    <string name="mp_imp_web_privacy">Sin instalar app ni crear cuenta para invitados en Android, iOS o portátiles. El anfitrión controla los asientos web (sin Elo).</string>
     <string name="mp_imp_nearby_power">Consumo alto: combina escaneo/anuncio Bluetooth con negociación Wi-Fi Direct / punto de acceso P2P, consumiendo bastante más batería.</string>
     <string name="mp_imp_nearby_audio">Silencioso (radios Bluetooth y Wi-Fi Direct).</string>
     <string name="mp_imp_nearby_security">Bluetooth y Wi-Fi tienen un amplio historial de vulnerabilidades críticas (BlueBorne, KNOB, BIAS, BLESA, BrakTooth, KRACK, FragAttacks). Mantén Android actualizado y apaga Bluetooth al terminar. Usa enlaces P2P cifrados de Play Services y verificación Ed25519.</string>
@@ -1398,7 +1398,7 @@
     <string name="mp_imp_cloud_power">Consumo bajo a moderado: red Wi-Fi o móvil estándar (mayor gasto con poca cobertura) con escucha en la nube en tiempo real.</string>
     <string name="mp_imp_cloud_audio">Silencioso (Wi-Fi o datos móviles).</string>
     <string name="mp_imp_cloud_security">Cifrado en tránsito mediante HTTPS/TLS con reglas de seguridad Firestore, pero NO cifrado de extremo a extremo frente al proveedor—tablero, jugadas y UIDs se guardan en Google Cloud Firestore.</string>
-    <string name="mp_imp_cloud_privacy">Requiere inicio de sesión con Google e internet; admite turnos asíncronos y notificaciones opcionales (apto para Elo).</string>
+    <string name="mp_imp_cloud_privacy">Requiere inicio de sesión con Google e internet; admite turnos asíncronos y notificaciones opcionales (sin Elo).</string>
     <string name="mp_imp_relay_power">Consumo moderado: mantiene un WebSocket TLS persistente (pings cada 20 s) o usa STUN/UDP en modo directo sin servidor.</string>
     <string name="mp_imp_relay_audio">Silencioso (Wi-Fi o datos móviles).</string>
     <string name="mp_imp_relay_security">Cifrado de extremo a extremo con ECDH P-256 efímero + AES-256-GCM para que el servidor relay no lea jugadas. Aun así, el relay ve IPs, código de sala y metadatos; el modo Directo sin servidor (CW2:) expone tu IP directamente al rival.</string>

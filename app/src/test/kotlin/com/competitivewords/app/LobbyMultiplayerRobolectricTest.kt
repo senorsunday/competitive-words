@@ -65,6 +65,7 @@ class LobbyMultiplayerRobolectricTest {
         setConnectionMode(ConnectionMode.PASS_AND_PLAY)
         updateLobbySeats(seats(PlayerSeat(1, "local-human-1", "Ben", PlayerKind.HUMAN)))
         startLocalMatch()
+        assertTrue("Sharing a phone never counts for Elo", isUnratedMatch(uiState.value.activeMatch!!))
         return uiState.value.activeMatch!!.matchId
     }
 
@@ -125,6 +126,12 @@ class LobbyMultiplayerRobolectricTest {
         assertEquals("The lobby opens the match from this id", match.matchId, viewModel.uiState.value.liveP2pMatchId)
         assertEquals(guestProfile.publicKeyHex, match.seats[1].playerId)
         assertEquals("Ben", match.seats[1].displayName)
+
+        assertFalse("A live match counts for Elo", viewModel.isUnratedMatch(match))
+        guestSession.submitLocalResign(1)
+        waitFor("the finished match to be recorded") {
+            LocalStorageRepository(application).loadHistory().any { it.matchId == match.matchId && it.isFairForElo }
+        }
     }
 
     @Test

@@ -753,7 +753,7 @@
     <string name="home_elo_estimate">Skill Rating %1$d (Local Estimate)</string>
     <string name="stats_elo_disclaimer_title">About Your Skill Rating</string>
     <string name="stats_elo_disclaimer_short">Local, unofficial estimate for personal tracking only — not verified by a server.</string>
-    <string name="stats_elo_disclaimer_body">This skill rating is calculated locally on your device for personal tracking only. It is an unofficial estimate, not affiliated with any official rating organization, and is not verified by a server. Replayed games do not change your rating.</string>
+    <string name="stats_elo_disclaimer_body">This skill rating is calculated locally on your device for personal tracking only. It is an unofficial estimate, not affiliated with any official rating organization, and is not verified by a server. Replayed games do not change your rating. Matches against other people count only when they are live and cheat-proof: Home Wi-Fi, Nearby, USB or an online room code.</string>
     <string name="quick_play_settings_section">Quick Play Defaults</string>
     <string name="quick_play_customize_title">Customize Quick Play</string>
     <string name="quick_play_customize_btn">Customize</string>
@@ -1376,7 +1376,7 @@
     <string name="mp_imp_web_power">High power on the host: runs an embedded HTTP/1.1 long-poll server in a foreground service that keeps the host awake while browsers stay connected.</string>
     <string name="mp_imp_web_audio">Silent (local Wi-Fi radio only).</string>
     <string name="mp_imp_web_security">Serves plaintext HTTP (no HTTPS/TLS on local LAN IPs) and inherits Wi-Fi vulnerability history (KRACK, FragAttacks). Anyone on the same Wi-Fi could sniff browser traffic or join if they get the URL—use strictly on private home Wi-Fi or a personal hotspot.</string>
-    <string name="mp_imp_web_privacy">Zero app install or account needed for guests on Android, iOS, or laptops. Host is authoritative for browser seats (Elo eligible).</string>
+    <string name="mp_imp_web_privacy">Zero app install or account needed for guests on Android, iOS, or laptops. Host is authoritative for browser seats (no Elo).</string>
     <string name="mp_imp_nearby_power">High power: combines Bluetooth advertising/scanning with Wi-Fi Direct / P2P hotspot negotiation, draining battery noticeably faster on long sessions.</string>
     <string name="mp_imp_nearby_audio">Silent (Bluetooth and Wi-Fi Direct radios).</string>
     <string name="mp_imp_nearby_security">Bluetooth and Wi-Fi stacks have a significant history of past vulnerabilities (including BlueBorne, KNOB, BIAS, BLESA, BrakTooth, KRACK, and FragAttacks). Keep Android patched and turn Bluetooth/Nearby off when done. Uses Play Services encrypted P2P links plus Ed25519 verification.</string>
@@ -1398,7 +1398,7 @@
     <string name="mp_imp_cloud_power">Low to moderate power: uses standard Wi-Fi or cellular networking (higher drain on weak cellular signal) with real-time cloud listeners.</string>
     <string name="mp_imp_cloud_audio">Silent (standard Wi-Fi or cellular internet).</string>
     <string name="mp_imp_cloud_security">Encrypted in transit via HTTPS/TLS and guarded by Firestore security rules, but NOT end-to-end encrypted against the cloud provider—room state, moves, and player UIDs reside on Google Cloud Firestore.</string>
-    <string name="mp_imp_cloud_privacy">Requires Google Sign-In and internet access; supports async turns and optional turn notifications (Elo eligible).</string>
+    <string name="mp_imp_cloud_privacy">Requires Google Sign-In and internet access; supports async turns and optional turn notifications (no Elo).</string>
     <string name="mp_imp_relay_power">Moderate power: keeps a persistent TLS WebSocket alive (20 s pings) or runs STUN/UDP hole-punching and direct sockets in zero-server mode.</string>
     <string name="mp_imp_relay_audio">Silent (standard Wi-Fi or cellular internet).</string>
     <string name="mp_imp_relay_security">End-to-end encrypted with ephemeral ECDH P-256 + AES-256-GCM so the relay server cannot read moves. However, the relay sees IP addresses, room codes, and timing metadata; Zero-Server Direct (CW2:) shares your IP directly with your opponent.</string>

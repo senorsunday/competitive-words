@@ -753,7 +753,7 @@
     <string name="home_elo_estimate">Ranking %1$d (Lokal)</string>
     <string name="stats_elo_disclaimer_title">Om din ranking</string>
     <string name="stats_elo_disclaimer_short">Lokal, inofficiell uppskattning för eget bruk — inte centralt verifierad.</string>
-    <string name="stats_elo_disclaimer_body">Denna skicklighetsranking beräknas lokalt på din enhet för personlig uppföljning. Det är en inofficiell uppskattning utan koppling till något förbund och utan serververifiering. Omspeglade matcher ändrar inte rankingen.</string>
+    <string name="stats_elo_disclaimer_body">Denna skicklighetsranking beräknas lokalt på din enhet för personlig uppföljning. Det är en inofficiell uppskattning utan koppling till något förbund och utan serververifiering. Omspeglade matcher ändrar inte rankingen. Matcher mot andra människor räknas bara när de är live och fuskskyddade: hemma-wifi, Nearby, USB eller en rumskod online.</string>
     <string name="quick_play_settings_section">Standard för Snabbspel</string>
     <string name="quick_play_customize_title">Anpassa Snabbspel</string>
     <string name="quick_play_customize_btn">Anpassa</string>
@@ -1376,7 +1376,7 @@
     <string name="mp_imp_web_power">Hög förbrukning på värden: kör en inbyggd HTTP/1.1-server i en förgrundstjänst som håller enheten vaken.</string>
     <string name="mp_imp_web_audio">Tyst (endast lokal Wi-Fi-radio).</string>
     <string name="mp_imp_web_security">Använder okrypterad HTTP (ingen HTTPS/TLS på lokala IP-adresser) och ärver Wi-Fi-sårbarheter (KRACK, FragAttacks). Alla på samma Wi-Fi kan avlyssna trafik eller ansluta med URL:en—endast på privat Wi-Fi eller egen hotspot.</string>
-    <string name="mp_imp_web_privacy">Ingen appinstallation eller konto för gäster (Android, iOS, dator). Värden styr webbläsarplatserna (Elo-giltigt).</string>
+    <string name="mp_imp_web_privacy">Ingen appinstallation eller konto för gäster (Android, iOS, dator). Värden styr webbläsarplatserna (ingen Elo).</string>
     <string name="mp_imp_nearby_power">Hög förbrukning: kombinerar Bluetooth-annonsering/skanning med Wi-Fi Direct / P2P-hotspot, vilket drar märkbart mer batteri.</string>
     <string name="mp_imp_nearby_audio">Tyst (Bluetooth- och Wi-Fi Direct-radio).</string>
     <string name="mp_imp_nearby_security">Bluetooth- och Wi-Fi-stackar har många historiska kritiska sårbarheter (BlueBorne, KNOB, BIAS, BLESA, BrakTooth, KRACK, FragAttacks). Håll Android uppdaterat och stäng av Bluetooth efter spel. Använder krypterade Play Services P2P-länkar + Ed25519.</string>
@@ -1398,7 +1398,7 @@
     <string name="mp_imp_cloud_power">Låg till måttlig förbrukning: standard Wi-Fi eller mobilnät (högre vid svag täckning) med molnlyssnare i realtid.</string>
     <string name="mp_imp_cloud_audio">Tyst (Wi-Fi eller mobildata).</string>
     <string name="mp_imp_cloud_security">Krypterat under överföring med HTTPS/TLS och skyddat av Firestore-regler, men INTE totalsträckskrypterat mot molnleverantören—spelstatus, drag och UID lagras i Google Cloud Firestore.</string>
-    <string name="mp_imp_cloud_privacy">Kräver Google-inloggning och internet; stöder asynkrona turer och valfria aviseringar (Elo-giltigt).</string>
+    <string name="mp_imp_cloud_privacy">Kräver Google-inloggning och internet; stöder asynkrona turer och valfria aviseringar (ingen Elo).</string>
     <string name="mp_imp_relay_power">Måttlig förbrukning: håller en beständig TLS-WebSocket vid liv (20 s ping) eller kör STUN/UDP i direktläge utan server.</string>
     <string name="mp_imp_relay_audio">Tyst (Wi-Fi eller mobildata).</string>
     <string name="mp_imp_relay_security">Totalsträckskrypterat med efemär ECDH P-256 + AES-256-GCM så reläservern inte kan läsa drag. Reläet ser dock IP-adresser, rumskod och tidpunkter; Direkt utan server (CW2:) delar din IP direkt med motståndaren.</string>

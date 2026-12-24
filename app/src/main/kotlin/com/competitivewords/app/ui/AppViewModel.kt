@@ -3343,7 +3343,7 @@ class AppViewModel(
             )
             if (updated.status == MatchStatus.FINISHED) {
                 val fbRoom = _uiState.value.activeFirebaseRoom?.takeIf { it.matchId == updated.matchId }
-                storage.recordCompletedMatch(updated, cloudRoomId = fbRoom?.id)
+                storage.recordCompletedMatch(updated, cloudRoomId = fbRoom?.id, cheatProof = true)
                 refreshHistoryAndStats()
                 recordMatchAchievements(updated)
                 syncCloudBackupNow(showStatus = false)
@@ -4490,6 +4490,10 @@ class AppViewModel(
             (localBagTiles.toList() + returned).shuffled(Random.Default)
         }
     }
+
+    /** Whether [match] can't change the Elo rating: against other people, only live cheat-proof matches do. */
+    fun isUnratedMatch(match: MatchState): Boolean =
+        match.eloFrozen || (match.seats.count { it.kind == PlayerKind.HUMAN } > 1 && liveSessionFor(match) == null)
 
     fun visibleLocalSeatIndex(match: MatchState): Int {
         if (liveSessionFor(match) != null || isActiveFirebaseCloudMatch()) {
