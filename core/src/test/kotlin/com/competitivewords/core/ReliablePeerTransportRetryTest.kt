@@ -153,7 +153,7 @@ class ReliablePeerTransportRetryTest {
         try {
             reliableB.setMessageListener { _, _ -> }
             reliableA.sendToPeer("peer-b", PeerMessage.TurnStateSync("m-nack", 1, "CWT2:X"))
-            assertTrue(wire.log.none { it.message is PeerMessage.AckFrame && (it.message as PeerMessage.AckFrame).ok })
+            assertTrue(wire.log.none { (it.message as? PeerMessage.AckFrame)?.ok == true })
         } finally {
             reliableA.shutdown()
             reliableB.shutdown()

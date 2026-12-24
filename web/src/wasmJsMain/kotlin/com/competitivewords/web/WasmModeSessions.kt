@@ -3,6 +3,7 @@ package com.competitivewords.web
 import com.competitivewords.core.engine.*
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.*
+import kotlin.random.Random
 
 /**
  * Unified active session union covering every Android `:core` game mode natively in WebAssembly.
@@ -10,6 +11,7 @@ import com.competitivewords.core.model.*
 internal sealed class ActiveSession {
     abstract val lexicon: CompositeLexicon
     abstract val languageCode: String
+    var sessionRng: Random = Random.Default
 
     private var cachedCountLexicon: CompositeLexicon? = null
     private var cachedWordCount: Int = 0

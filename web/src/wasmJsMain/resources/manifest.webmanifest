@@ -1,0 +1,20 @@
+{
+  "name": "Competitive Words",
+  "short_name": "Competitive Words",
+  "description": "Play Competitive Words offline or online in your browser via WebAssembly — Standard, Shifty, Growing Board, Free-for-All, Item Mode, Daily Challenges, and Gridlock.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#121519",
+  "theme_color": "#121519",
+  "categories": ["games", "puzzle"],
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

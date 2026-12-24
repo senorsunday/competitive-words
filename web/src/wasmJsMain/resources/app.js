@@ -98,8 +98,13 @@
 
   const STORAGE_CUSTOM_RULESETS = 'cw-custom-rulesets';
   const STORAGE_PINNED_RULESETS = 'cw-pinned-rulesets';
+  const STORAGE_ACTIVE_MATCH = 'cw-active-match';
+  const STORAGE_DAILY_PROGRESS = 'cw-daily-progress';
   let customRulesets = [];
   let pinnedRulesetIds = new Set();
+  let activeMatchJournal = null;
+  let savedActiveMatch = null;
+  let dailyProgressByDate = {};
   let showAllRulesets = false;
   let homeInDevExpanded = false;
   let showMpInDevModes = false;
@@ -186,8 +191,293 @@
     } catch {}
   }
 
+  function isPersistableMode(modeId) {
+    const id = normalizeModeId(modeId);
+    return !['RACK_PRACTICE', 'FREE_FOR_ALL', 'FFA_GROWING', 'SPEED_BLITZ'].includes(id);
+  }
+
+  function loadSavedActiveMatch() {
+    savedActiveMatch = null;
+    try {
+      const raw = localStorage.getItem(STORAGE_ACTIVE_MATCH);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.version === 1 && parsed.config && typeof parsed.config === 'object' && Array.isArray(parsed.actions)) {
+        savedActiveMatch = parsed;
+      }
+    } catch {
+      savedActiveMatch = null;
+    }
+  }
+
+  function saveActiveMatchJournal() {
+    if (!activeMatchJournal || !activeMatchJournal.config) return;
+    try {
+      const serialized = JSON.stringify(activeMatchJournal);
+      localStorage.setItem(STORAGE_ACTIVE_MATCH, serialized);
+      savedActiveMatch = activeMatchJournal;
+    } catch {}
+  }
+
+  function clearSavedActiveMatch() {
+    activeMatchJournal = null;
+    savedActiveMatch = null;
+    try {
+      localStorage.removeItem(STORAGE_ACTIVE_MATCH);
+    } catch {}
+  }
+
+  function buildSavedSummary(state) {
+    return {
+      title: state?.rulesetName || 'Saved Match',
+      turnNumber: Number(state?.turnNumber) || 1,
+      status: state?.status || 'IN_PROGRESS',
+      scoresText: (state?.seats || []).map((s) => `${s.displayName}: ${s.score}`).join(' • ')
+    };
+  }
+
+  function updateActiveMatchJournalSummary(state) {
+    if (!activeMatchJournal || !state) return;
+    if (state.status === 'FINISHED') {
+      clearSavedActiveMatch();
+      return;
+    }
+    activeMatchJournal.savedAt = Date.now();
+    activeMatchJournal.summary = buildSavedSummary(state);
+    saveActiveMatchJournal();
+  }
+
+  function loadDailyProgress() {
+    dailyProgressByDate = {};
+    try {
+      const raw = localStorage.getItem(STORAGE_DAILY_PROGRESS);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        dailyProgressByDate = parsed;
+      }
+    } catch {
+      dailyProgressByDate = {};
+    }
+  }
+
+  function saveDailyProgress() {
+    try {
+      const dates = Object.keys(dailyProgressByDate).sort();
+      while (dates.length > 14) {
+        delete dailyProgressByDate[dates.shift()];
+      }
+      localStorage.setItem(STORAGE_DAILY_PROGRESS, JSON.stringify(dailyProgressByDate));
+    } catch {}
+  }
+
+  function localTodayIso() {
+    if (catalog?.todayIsoDate) return String(catalog.todayIsoDate);
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function resolveDailyProgressEntry(state, didWin, myScore) {
+    if (!state) return null;
+    const todayIso = localTodayIso();
+    if (state.modeFamily === 'DAILY_MATCH') {
+      return {
+        isoDate: state.dailyIsoDate || todayIso,
+        key: 'DAILY_MATCH',
+        score: Number(myScore) || 0,
+        stars: didWin ? 3 : 1,
+        won: Boolean(didWin)
+      };
+    }
+    if (state.modeFamily === 'DAILY_PUZZLE' && state.dailyPuzzle?.attempt?.isValid) {
+      return {
+        isoDate: state.dailyPuzzle.isoDate || todayIso,
+        key: 'DAILY_PUZZLE',
+        score: Number(state.dailyPuzzle.attempt.score) || 0,
+        stars: Math.max(0, Math.min(3, Number(state.dailyPuzzle.attempt.stars) || 0))
+      };
+    }
+    if (state.modeFamily === 'GRIDLOCK' && state.gridlock) {
+      const preset = String(state.gridlock.sizePreset || 'MEDIUM').toUpperCase();
+      return {
+        isoDate: state.gridlock.isoDate || todayIso,
+        key: `GRIDLOCK_${preset}`,
+        score: Number(state.gridlock.totalScore) || Number(myScore) || 0,
+        stars: Math.max(0, Math.min(3, Number(state.gridlock.stars) || 0))
+      };
+    }
+    if (state.modeFamily === 'DAILY_BRIDGE' && state.dailyBridge) {
+      return {
+        isoDate: state.dailyBridge.isoDate || todayIso,
+        key: 'DAILY_BRIDGE',
+        score: Number(myScore) || 0,
+        stars: Math.max(0, Math.min(3, Number(state.dailyBridge.stars) || 0)),
+        connected: Boolean(state.dailyBridge.isConnected)
+      };
+    }
+    if (state.modeFamily === 'DAILY_BOARD_CLEAR' && state.boardClear) {
+      return {
+        isoDate: state.boardClear.isoDate || todayIso,
+        key: 'DAILY_BOARD_CLEAR',
+        score: Number(myScore) || 0,
+        stars: Math.max(0, Math.min(3, Number(state.boardClear.stars) || 0)),
+        clearedPercent: Number(state.boardClear.clearedPercent) || 0
+      };
+    }
+    return null;
+  }
+
+  function recordDailyProgress(state, didWin, myScore) {
+    const entry = resolveDailyProgressEntry(state, didWin, myScore);
+    if (!entry) return;
+    if (!dailyProgressByDate[entry.isoDate] || typeof dailyProgressByDate[entry.isoDate] !== 'object') {
+      dailyProgressByDate[entry.isoDate] = {};
+    }
+    const prev = dailyProgressByDate[entry.isoDate][entry.key] || null;
+    dailyProgressByDate[entry.isoDate][entry.key] = {
+      completed: true,
+      bestScore: Math.max(Number(prev?.bestScore) || 0, entry.score),
+      stars: Math.max(Number(prev?.stars) || 0, entry.stars),
+      won: Boolean(prev?.won || entry.won),
+      connected: Boolean(prev?.connected || entry.connected),
+      clearedPercent: Math.max(Number(prev?.clearedPercent) || 0, Number(entry.clearedPercent) || 0)
+    };
+    saveDailyProgress();
+  }
+
+  function formatDailyStars(stars) {
+    const clamped = Math.max(0, Math.min(3, Number(stars) || 0));
+    return clamped > 0 ? `${'★'.repeat(clamped)}${'☆'.repeat(3 - clamped)}` : '✓';
+  }
+
+  function renderDailyProgressBadges(todayIso) {
+    const today = (dailyProgressByDate && dailyProgressByDate[todayIso]) || {};
+
+    const dailyMatch = today.DAILY_MATCH;
+    const matchPill = el('home-daily-progress-pill');
+    const dailyMeta = el('home-daily-meta');
+    if (matchPill) {
+      if (dailyMatch?.completed) {
+        matchPill.textContent = dailyMatch.won
+          ? `✓ Won · ${dailyMatch.bestScore} pts`
+          : `✓ Played · ${dailyMatch.bestScore} pts`;
+        matchPill.classList.remove('hidden');
+      } else {
+        matchPill.textContent = '';
+        matchPill.classList.add('hidden');
+      }
+    }
+    if (dailyMeta) {
+      dailyMeta.textContent = dailyMatch?.completed
+        ? `Completed today (best: ${dailyMatch.bestScore} pts). Replay anytime to beat your score.`
+        : 'Same seeded rack & board for everyone today.';
+    }
+
+    const dailyKeys = [
+      'DAILY_PUZZLE',
+      'GRIDLOCK_SMALL',
+      'GRIDLOCK_MEDIUM',
+      'GRIDLOCK_LARGE',
+      'DAILY_BRIDGE',
+      'DAILY_BOARD_CLEAR'
+    ];
+    for (const key of dailyKeys) {
+      const btn = document.querySelector(`[data-quick-launch="${key}"]`);
+      if (!btn) continue;
+      if (!btn.dataset.baseLabel) {
+        btn.dataset.baseLabel = (btn.textContent || '').trim();
+      }
+      const rec = today[key];
+      const baseLabel = btn.dataset.baseLabel;
+      btn.textContent = '';
+      if (rec?.completed) {
+        const isGridlockBtn = key.startsWith('GRIDLOCK_');
+        btn.classList.toggle('daily-quick-btn-wrap', !isGridlockBtn);
+        const labelSpan = document.createElement('span');
+        labelSpan.textContent = baseLabel;
+        const badge = document.createElement('span');
+        badge.className = 'daily-done-badge';
+        badge.setAttribute('data-daily-badge', key);
+        const starsText = formatDailyStars(rec.stars);
+        badge.textContent = isGridlockBtn
+          ? `${starsText} ${rec.bestScore}`
+          : `${starsText} · ${rec.bestScore} pts`;
+        btn.appendChild(labelSpan);
+        btn.appendChild(badge);
+      } else {
+        btn.classList.remove('daily-quick-btn-wrap');
+        btn.textContent = baseLabel;
+      }
+    }
+  }
+
+  function isReplayExportableMode(modeFamily) {
+    return !['GRIDLOCK', 'RACK_PRACTICE', 'DAILY_PUZZLE', 'DAILY_BOARD_CLEAR'].includes(modeFamily);
+  }
+
+  function triggerBrowserDownload(filename, content, mimeType) {
+    try {
+      if (typeof Blob === 'function' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        const blob = new Blob([content], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => {
+          try { URL.revokeObjectURL(url); } catch {}
+        }, 1000);
+        return true;
+      }
+    } catch {}
+    return false;
+  }
+
+  function exportCurrentMatchReplay(format = 'html') {
+    closeMatchOverflowMenu();
+    if (!matchState || !wasm || typeof wasm.exportMatchReplay !== 'function') return null;
+    if (!isReplayExportableMode(matchState.modeFamily)) {
+      setCommentary(null, 'Replay export is not available for this mode.');
+      return null;
+    }
+    const res = callJson(wasm.exportMatchReplay);
+    if (!res.ok) {
+      setCommentary(null, res.error || 'Could not export match replay.');
+      return null;
+    }
+    const isJson = format === 'json';
+    const filename = isJson ? res.jsonFilename : res.htmlFilename;
+    const content = isJson ? res.json : res.html;
+    const mime = isJson ? 'application/json;charset=utf-8' : 'text/html;charset=utf-8';
+    triggerBrowserDownload(filename, content, mime);
+    window.__lastReplayExport = { format: isJson ? 'json' : 'html', filename, content, turnCount: res.turnCount };
+    const label = isJson ? 'match JSON' : 'interactive HTML replay';
+    setCommentary('Replay Export', `Exported ${label} (${filename}).`);
+    announceToScreenReader(`Exported ${label}.`);
+    return window.__lastReplayExport;
+  }
+
+  function registerServiceWorker() {
+    try {
+      if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+      const proto = window.location?.protocol || '';
+      const host = window.location?.hostname || '';
+      const isSecureOrigin = proto === 'https:' || host === 'localhost' || host === '127.0.0.1';
+      if (!isSecureOrigin) return;
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    } catch {}
+  }
+
   function allAvailableRulesets() {
-    const builtIns = (catalog?.presets || []).map((p) => ({ ...p, isCustom: false }));
+    const builtIns = (catalog?.presets || [])
+      .filter((p) => p.id !== 'SHIFTY_BOARD')
+      .map((p) => ({ ...p, isCustom: false }));
     return [...builtIns, ...customRulesets];
   }
 
@@ -1344,9 +1634,11 @@
 
   function openSetupModalForMode(modeId, presetId = null, { focused = false } = {}) {
     clearPendingCustomDict();
-    const targetMode = normalizeModeId(modeId || 'STANDARD');
+    const isLegacyShifty = presetId === 'SHIFTY_BOARD';
+    const targetMode = normalizeModeId(isLegacyShifty ? 'SHIFTY' : (modeId || 'STANDARD'));
+    const effectivePreset = isLegacyShifty ? null : presetId;
     const meta = catalogMode(targetMode);
-    setupFocusMode = focused ? (presetId === 'SHIFTY_BOARD' ? 'SHIFTY_BOARD' : (meta?.id || targetMode)) : null;
+    setupFocusMode = focused ? (meta?.id || targetMode) : null;
     if (meta?.categoryId) {
       hubCategory = meta.categoryId;
       const tabsEl = el('mode-tabs');
@@ -1355,8 +1647,8 @@
       }
     }
     hubSelectedMode = meta?.id || targetMode;
-    if (presetId && el('cfg-preset')) {
-      el('cfg-preset').value = presetId;
+    if (effectivePreset && el('cfg-preset')) {
+      el('cfg-preset').value = effectivePreset;
     }
     if (el('cfg-language')) el('cfg-language').value = lastMatchConfig.language || 'en';
     if (hubSelectedMode === 'ITEM_MODE') {
@@ -1390,7 +1682,7 @@
 
     const titleEl = el('new-match-title');
     if (titleEl) {
-      if (setupFocusMode === 'SHIFTY_BOARD') {
+      if (setupFocusMode === 'SHIFTY') {
         titleEl.textContent = 'Shifty Mode Setup';
       } else if (setupFocusMode && setupFocusMode.startsWith('GROWING_')) {
         titleEl.textContent = 'Growing Board Setup';
@@ -1410,11 +1702,13 @@
   function renderHomeScreen() {
     if (!catalog) return;
 
-    // 1. In-Progress Game Resume Card
+    // 1. In-Progress Game Resume Card (live in-memory session OR persisted reload recovery)
     const resumeSec = el('home-resume-section');
+    const discardBtn = el('btn-home-resume-discard');
     if (resumeSec) {
       if (matchState) {
         resumeSec.classList.remove('hidden');
+        if (discardBtn) discardBtn.classList.add('hidden');
         const isDone = matchState.status === 'FINISHED';
         const badgeEl = el('home-resume-badge');
         if (badgeEl) {
@@ -1430,8 +1724,21 @@
             .map((s) => `${s.displayName}: ${s.score}`)
             .join(' • ');
         }
+      } else if (savedActiveMatch?.summary) {
+        resumeSec.classList.remove('hidden');
+        if (discardBtn) discardBtn.classList.remove('hidden');
+        const sum = savedActiveMatch.summary;
+        const badgeEl = el('home-resume-badge');
+        if (badgeEl) badgeEl.textContent = 'Saved Game';
+        const turnEl = el('home-resume-turn');
+        if (turnEl) turnEl.textContent = `Turn ${sum.turnNumber || 1}`;
+        const titleEl = el('home-resume-title');
+        if (titleEl) titleEl.textContent = sum.title || 'Saved Match';
+        const scoresEl = el('home-resume-scores');
+        if (scoresEl) scoresEl.textContent = sum.scoresText || '';
       } else {
         resumeSec.classList.add('hidden');
+        if (discardBtn) discardBtn.classList.add('hidden');
       }
     }
 
@@ -1623,10 +1930,11 @@
       }
     }
 
-    // 4. Compete Tab: Daily date & 6x2 AI Ladder
-    const todayIso = new Date().toISOString().slice(0, 10);
+    // 4. Compete Tab: Daily date, daily progress badges & 6x2 AI Ladder
+    const todayIso = localTodayIso();
     const dailyBadge = el('home-daily-date-badge');
     if (dailyBadge) dailyBadge.textContent = todayIso;
+    renderDailyProgressBadges(todayIso);
 
     const beatenSet = new Set(browserStats.beatenLadderLevels || []);
     let nextTarget = 1;
@@ -1773,6 +2081,8 @@
     });
     browserStats.recentGames = browserStats.recentGames.slice(0, 10);
     saveBrowserStats();
+    recordDailyProgress(state, didWin, Number(mySeat.score) || 0);
+    clearSavedActiveMatch();
   }
 
   function syncMpInDevToggleButtons() {
@@ -1816,9 +2126,7 @@
     if (!grid) return;
     grid.textContent = '';
     let list;
-    if (setupFocusMode === 'SHIFTY_BOARD') {
-      list = (catalog?.modes || []).filter((m) => m.id === 'STANDARD');
-    } else if (setupFocusMode && setupFocusMode.startsWith('GROWING_')) {
+    if (setupFocusMode && setupFocusMode.startsWith('GROWING_')) {
       list = (catalog?.modes || []).filter((m) => m.id.startsWith('GROWING_'));
     } else if (setupFocusMode) {
       list = (catalog?.modes || []).filter((m) => m.id === setupFocusMode);
@@ -1834,7 +2142,7 @@
       titleRow.className = 'mode-card-header';
       const title = document.createElement('div');
       title.className = 'mode-card-title';
-      title.textContent = setupFocusMode === 'SHIFTY_BOARD' ? 'Shifty Mode' : item.title;
+      title.textContent = item.title;
       titleRow.appendChild(title);
       if (item.isInDevelopment) {
         const badge = document.createElement('span');
@@ -1844,9 +2152,7 @@
       }
       const desc = document.createElement('div');
       desc.className = 'mode-card-desc';
-      desc.textContent = setupFocusMode === 'SHIFTY_BOARD'
-        ? 'Rows, columns, or 90° rings shift every few turns — telegraphed ahead so you can plan!'
-        : item.description;
+      desc.textContent = item.description;
       card.appendChild(titleRow);
       card.appendChild(desc);
       card.addEventListener('click', () => {
@@ -2129,6 +2435,20 @@
       matchState = res.state;
       clearTransientTurnUi();
 
+      if (!isMultiplayerHostStart && isPersistableMode(normalizedConfig.gameMode) && !customDictFile && matchState.status === 'IN_PROGRESS') {
+        activeMatchJournal = {
+          version: 1,
+          savedAt: Date.now(),
+          config: { ...payload },
+          activeMatchConfig: { ...activeMatchConfig },
+          actions: [],
+          summary: buildSavedSummary(matchState)
+        };
+        saveActiveMatchJournal();
+      } else {
+        clearSavedActiveMatch();
+      }
+
       el('board-loading').classList.add('hidden');
       setCommentary(null, defaultModeWelcome(matchState));
       renderAll();
@@ -2238,6 +2558,8 @@
       renderPracticeStage();
       el('btn-hint')?.classList.add('hidden');
       el('btn-resign')?.classList.add('hidden');
+      el('btn-export-replay-html')?.classList.add('hidden');
+      el('btn-export-replay-json')?.classList.add('hidden');
       document.querySelector('#match-overflow-menu .m3-menu-divider')?.classList.add('hidden');
     } else if (isGridlock) {
       renderGridlockStage();
@@ -2968,8 +3290,7 @@
       msg.textContent = `Finished — ${headline}. ${matchState.endReason || ''}`.trim();
 
       const btnBox = document.createElement('div');
-      btnBox.style.display = 'flex';
-      btnBox.style.gap = '6px';
+      btnBox.className = 'gameover-actions';
 
       if (matchState.modeFamily === 'DAILY_PUZZLE' && !matchState.dailyPuzzle?.revealed) {
         const revBtn = document.createElement('button');
@@ -2993,6 +3314,16 @@
           }
         });
         btnBox.appendChild(rematchBtn);
+      }
+
+      if (isReplayExportableMode(matchState.modeFamily)) {
+        const exportBtn = document.createElement('button');
+        exportBtn.type = 'button';
+        exportBtn.className = 'btn btn-outlined btn-sm';
+        exportBtn.dataset.exportReplay = 'html';
+        exportBtn.textContent = 'Export Replay';
+        exportBtn.addEventListener('click', () => exportCurrentMatchReplay('html'));
+        btnBox.appendChild(exportBtn);
       }
 
       overBanner.appendChild(msg);
@@ -4797,6 +5128,9 @@
     const hideResign = isGridlock || isBoardClear || isPuzzle;
     el('btn-resign').classList.toggle('hidden', hideResign);
     el('btn-resign').disabled = !human;
+    const hideReplayExport = !isReplayExportableMode(fam);
+    el('btn-export-replay-html')?.classList.toggle('hidden', hideReplayExport);
+    el('btn-export-replay-json')?.classList.toggle('hidden', hideReplayExport);
     document.querySelector('#match-overflow-menu .m3-menu-divider')?.classList.toggle('hidden', hideResign);
 
     const strip = document.querySelector('.board-controls-strip');
@@ -4846,6 +5180,10 @@
     }
 
     matchState = res.state;
+    if (activeMatchJournal) {
+      activeMatchJournal.actions.push({ kind: 'ACTION', seatIndex: seatIdx, action: actionObj });
+      updateActiveMatchJournalSummary(matchState);
+    }
     draftPlacements = [];
     peelSelectedCoords = [];
     selectedRackTileId = null;
@@ -4954,6 +5292,18 @@
           await mp.broadcastAllSeatStates(msg);
         } else {
           matchState = res.state;
+          if (activeMatchJournal) {
+            if (res.appliedAction && typeof res.appliedAction === 'object') {
+              activeMatchJournal.actions.push({
+                kind: 'ACTION',
+                seatIndex: typeof res.appliedSeatIndex === 'number' ? res.appliedSeatIndex : -1,
+                action: res.appliedAction
+              });
+            } else {
+              activeMatchJournal.actions.push({ kind: 'AI_TURN', budgetMs: 1100 });
+            }
+            updateActiveMatchJournalSummary(matchState);
+          }
           setCommentary(res.speaker, msg);
           renderAll();
         }
@@ -7197,13 +7547,104 @@
       openModal('modal-display');
     });
 
-    // Home Resume Card
-    const resumeActiveMatch = () => {
-      if (matchState) setActiveScreen('match');
+    // Home Resume Card (in-memory live match OR persisted reload recovery)
+    const restoreSavedActiveMatch = async (saved) => {
+      if (!saved || !saved.config) return false;
+      try {
+        setActiveScreen('match');
+        el('board-loading')?.classList.remove('hidden');
+        el('board-grid')?.classList.add('hidden');
+        el('gridlock-stage')?.classList.add('hidden');
+        el('practice-stage')?.classList.add('hidden');
+        el('board-frame')?.classList.remove('hidden');
+        setLoadingMessage('Restoring saved game…');
+
+        const cfg = saved.config;
+        const lang = cfg.language || 'en';
+        if (normalizeModeId(cfg.gameMode) !== 'THEME_MODE') {
+          await ensureLanguageLoaded(lang);
+          if (normalizeModeId(cfg.gameMode) === 'STANDARD' && cfg.preset === 'BILINGUAL_EN_ES' && (lang === 'en' || lang === 'es')) {
+            await ensureLanguageLoaded(lang === 'en' ? 'es' : 'en');
+          }
+          if (cfg.customRuleset) {
+            try {
+              const parsedCustom = typeof cfg.customRuleset === 'string' ? JSON.parse(cfg.customRuleset) : cfg.customRuleset;
+              const extraLangs = Array.isArray(parsedCustom?.languageCodes) ? parsedCustom.languageCodes : [];
+              for (const extra of extraLangs) {
+                if (extra && extra !== lang) await ensureLanguageLoaded(extra);
+              }
+            } catch {}
+          }
+        }
+
+        const startRes = callJson(wasm.startMode, JSON.stringify(cfg));
+        if (!startRes.ok) {
+          throw new Error(startRes.error || 'Could not restore saved game');
+        }
+        let restoredState = startRes.state;
+        for (const step of (saved.actions || [])) {
+          let stepRes;
+          if (step.kind === 'ACTION' && step.action) {
+            stepRes = callJson(wasm.applySeatAction, typeof step.seatIndex === 'number' ? step.seatIndex : -1, JSON.stringify(step.action));
+          } else if (step.kind === 'AI_TURN') {
+            stepRes = callJson(wasm.computeAiTurn, Number(step.budgetMs) || 1100);
+          } else {
+            continue;
+          }
+          if (!stepRes.ok || !stepRes.state) {
+            throw new Error(stepRes.error || 'Saved game step could not be replayed');
+          }
+          restoredState = stepRes.state;
+        }
+        const finalStateRes = callJson(wasm.getState);
+        if (finalStateRes.ok && finalStateRes.state) {
+          restoredState = finalStateRes.state;
+        }
+
+        stopTicker();
+        activeMatchConfig = saved.activeMatchConfig ? { ...saved.activeMatchConfig } : { ...lastMatchConfig, ...cfg };
+        activeMatchJournal = {
+          version: 1,
+          savedAt: Date.now(),
+          config: { ...cfg },
+          activeMatchConfig: { ...activeMatchConfig },
+          actions: Array.isArray(saved.actions) ? [...saved.actions] : [],
+          summary: buildSavedSummary(restoredState)
+        };
+        lastRecordedFinishKey = null;
+        matchState = restoredState;
+        updateActiveMatchJournalSummary(matchState);
+        clearTransientTurnUi();
+        el('board-loading')?.classList.add('hidden');
+        setCommentary(null, 'Resumed your saved game.');
+        renderAll();
+        maybeRunAiTurn();
+        ensureTickerRunning();
+        return true;
+      } catch {
+        clearSavedActiveMatch();
+        matchState = null;
+        setActiveScreen('home');
+        renderHomeScreen();
+        return false;
+      }
+    };
+
+    const resumeActiveMatch = async () => {
+      if (matchState) {
+        setActiveScreen('match');
+      } else if (savedActiveMatch) {
+        await restoreSavedActiveMatch(savedActiveMatch);
+      }
     };
     el('btn-home-resume')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
       resumeActiveMatch();
+    });
+    el('btn-home-resume-discard')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      clearSavedActiveMatch();
+      renderHomeScreen();
     });
     el('home-resume-card')?.addEventListener('click', resumeActiveMatch);
     el('home-resume-card')?.addEventListener('keydown', (ev) => {
@@ -7557,6 +7998,12 @@
     el('btn-swap-confirm').addEventListener('click', confirmSwap);
     el('btn-pass').addEventListener('click', () => {
       if (canHumanAct()) dispatchAction({ type: 'PASS' });
+    });
+    el('btn-export-replay-html')?.addEventListener('click', () => {
+      exportCurrentMatchReplay('html');
+    });
+    el('btn-export-replay-json')?.addEventListener('click', () => {
+      exportCurrentMatchReplay('json');
     });
     el('btn-resign').addEventListener('click', () => {
       closeMatchOverflowMenu();
@@ -8012,6 +8459,8 @@
     document.documentElement.dataset.theme = resolveEffectiveTheme(initialThemePref);
 
     loadBrowserStats();
+    loadDailyProgress();
+    loadSavedActiveMatch();
     loadCustomRulesets();
     loadPinnedRulesets();
     loadDisplayPrefs();
@@ -8023,6 +8472,7 @@
     populateSetupForm();
     setActiveHomeTab('play');
     setActiveScreen('home');
+    registerServiceWorker();
     await loadManifestCatalog();
     // Pre-warm default lexicon so 1-tap Quick Play and Word Lookup are instant
     await ensureLanguageLoaded(lastMatchConfig.language || 'en').catch(() => {});

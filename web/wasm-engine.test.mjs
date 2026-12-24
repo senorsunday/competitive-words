@@ -2256,3 +2256,64 @@ test('Regression guard: standalone SHIFTY mode and mixed Human+AI seats across S
   }
 });
 
+test('Deterministic appliedAction AI replay and exportMatchReplay (HTML + JSON)', () => {
+  const cfg = {
+    gameMode: 'SHIFTY',
+    mode: 'SOLO_AI',
+    playerCount: 2,
+    language: 'en',
+    boardSize: 9,
+    aiLevel: 4,
+    shiftyIntervalTurns: 2,
+    seed: 987654321
+  };
+  const start = j(api.startMode(JSON.stringify(cfg)));
+  assert.equal(start.ok, true);
+
+  // Human plays a hint move (or passes if none) and AI takes its turn
+  const hint = j(api.suggestHint(600));
+  const humanAction = (hint.ok && hint.found && hint.placements?.length)
+    ? { type: 'PLAY', placements: hint.placements }
+    : { type: 'PASS' };
+  const afterHuman = j(api.applySeatAction(0, JSON.stringify(humanAction)));
+  assert.equal(afterHuman.ok, true);
+
+  const aiRes = j(api.computeAiTurn(900));
+  assert.equal(aiRes.ok, true);
+  assert.equal(aiRes.appliedSeatIndex, 1);
+  assert.ok(aiRes.appliedAction && typeof aiRes.appliedAction.type === 'string', 'computeAiTurn must emit appliedAction');
+
+  // Export interactive HTML + JSON replay
+  const exported = j(api.exportMatchReplay());
+  assert.equal(exported.ok, true, `exportMatchReplay failed: ${exported.error}`);
+  assert.match(exported.htmlFilename, /-replay\.html$/);
+  assert.match(exported.jsonFilename, /\.json$/);
+  assert.equal(exported.turnCount, 2);
+  assert.match(exported.html, /<!doctype html>/i);
+  assert.match(exported.html, /id="replay-data"/);
+  const parsedJson = JSON.parse(exported.json);
+  assert.equal(parsedJson.format, 'competitive-words-replay-v1');
+  assert.equal(parsedJson.modeFamily, 'SHIFTY');
+  assert.equal(parsedJson.turns.length, 2);
+
+  // Replaying exact seed + humanAction + aiRes.appliedAction via applySeatAction reproduces identical board & scores
+  const replayStart = j(api.startMode(JSON.stringify(cfg)));
+  assert.equal(replayStart.ok, true);
+  const r1 = j(api.applySeatAction(0, JSON.stringify(humanAction)));
+  assert.equal(r1.ok, true);
+  const r2 = j(api.applySeatAction(aiRes.appliedSeatIndex, JSON.stringify(aiRes.appliedAction)));
+  assert.equal(r2.ok, true);
+  const r2View = j(api.getState());
+  assert.equal(r2View.ok, true);
+  assert.deepEqual(r2View.state.seats.map((s) => s.score), aiRes.state.seats.map((s) => s.score));
+  assert.deepEqual(r2View.state.board.tiles, aiRes.state.board.tiles);
+  assert.deepEqual(r2View.state.rack, aiRes.state.rack);
+
+  // Non-turn modes like Gridlock return a clean ok:false error
+  const gl = j(api.startMode(JSON.stringify({ gameMode: 'GRIDLOCK_SMALL', language: 'en', isoDate: '2026-06-15' })));
+  assert.equal(gl.ok, true);
+  const glExport = j(api.exportMatchReplay());
+  assert.equal(glExport.ok, false);
+});
+
+

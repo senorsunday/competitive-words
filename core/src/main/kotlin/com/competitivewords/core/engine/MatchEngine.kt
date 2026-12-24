@@ -706,10 +706,10 @@ object MatchEngine {
         val seat = pending.handicapGrantSeatIndex ?: return state
         val tileId = pending.handicapGrantTileId ?: return state
         val rack = state.racks[seat]
-        val rackHadTile = rack?.any { it.id == tileId } == true
-        val racks = if (rackHadTile) state.racks + (seat to rack!!.filterNot { it.id == tileId }) else state.racks
+        val rackHadTile = rack != null && rack.any { it.id == tileId }
+        val racks = if (rackHadTile) state.racks + (seat to rack.filterNot { it.id == tileId }) else state.racks
         val counts = if (rackHadTile) {
-            state.rackCounts + (seat to ((state.rackCounts[seat] ?: rack!!.size) - 1).coerceAtLeast(0))
+            state.rackCounts + (seat to ((state.rackCounts[seat] ?: rack.size) - 1).coerceAtLeast(0))
         } else {
             state.rackCounts
         }

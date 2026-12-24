@@ -27,7 +27,8 @@ private fun registerGlobalBridge(
     previewBonusLayout: (String) -> String,
     getTileDistribution: (String) -> String,
     parseBoardPattern: (String) -> String,
-    exportBoardPatternAscii: (String) -> String
+    exportBoardPatternAscii: (String) -> String,
+    exportMatchReplay: () -> String
 ): Unit = js(
     """{
         const api = {
@@ -55,7 +56,8 @@ private fun registerGlobalBridge(
             previewBonusLayout,
             getTileDistribution,
             parseBoardPattern,
-            exportBoardPatternAscii
+            exportBoardPatternAscii,
+            exportMatchReplay
         };
         globalThis.cwWasm = api;
         if (typeof globalThis.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
@@ -90,6 +92,7 @@ fun main() {
         previewBonusLayout = WasmGameController::previewBonusLayout,
         getTileDistribution = WasmGameController::getTileDistribution,
         parseBoardPattern = WasmGameController::parseBoardPattern,
-        exportBoardPatternAscii = WasmGameController::exportBoardPatternAscii
+        exportBoardPatternAscii = WasmGameController::exportBoardPatternAscii,
+        exportMatchReplay = WasmGameController::exportMatchReplay
     )
 }

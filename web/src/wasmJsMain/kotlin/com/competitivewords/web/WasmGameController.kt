@@ -532,7 +532,7 @@ internal object WasmGameController {
         val actionMap = WasmJson.parseFlatObjectOrNull(actionJson)
             ?: return errorJson("Invalid action JSON payload")
         val prevStandard = (active as? ActiveSession.Standard)?.let { Triple(it.state.board, it.state.scores, it.state.turnHistory.size) }
-        val result = WasmModeHandlers.applySeatAction(active, seatIndex, actionMap, rng)
+        val result = WasmModeHandlers.applySeatAction(active, seatIndex, actionMap, active.sessionRng)
         return result.fold(
             onSuccess = { msg ->
                 if (active is ActiveSession.Standard && prevStandard != null && active.state.turnHistory.size > prevStandard.third) {
@@ -582,13 +582,13 @@ internal object WasmGameController {
 
     fun tickSession(deltaMs: Int): String {
         val active = activeSession ?: return errorJson("No active match")
-        return WasmModeHandlers.tickSession(active, deltaMs, rng)
+        return WasmModeHandlers.tickSession(active, deltaMs, active.sessionRng)
     }
 
     fun computeAiTurn(budgetMs: Int): String {
         val active = activeSession ?: return errorJson("No active match")
         if (active !is ActiveSession.Standard) {
-            return WasmModeHandlers.computeAiTurn(active, budgetMs, rng)
+            return WasmModeHandlers.computeAiTurn(active, budgetMs, active.sessionRng)
         }
         val state = active.state
         val lex = active.lexicon
@@ -606,11 +606,13 @@ internal object WasmGameController {
                 tier = seat.aiTier ?: 5,
                 activeSymbols = activeSymbols,
                 budgetMs = budgetMs.coerceIn(250, 4_000).toLong(),
-                rng = rng,
+                rng = Random(state.turnHistory.size * 9973L + seatIndex * 131L + 17L),
                 style = seat.aiStyle
             )
+            val effectiveAction: TurnAction
             val nextState = when (val action = decision.action) {
                 is TurnAction.PlayWords -> {
+                    effectiveAction = action
                     val drawn = WasmModeHandlers.drawFromBag(active.bag, action.placements.size)
                     MatchEngine.applyPlayWords(state, seatIndex, action, lex, drawn)
                 }
@@ -618,15 +620,21 @@ internal object WasmGameController {
                     val rack = state.racks[seatIndex].orEmpty()
                     val toReturn = rack.filter { it.id in action.tileIds }
                     if (toReturn.isNotEmpty() && active.bag.size >= state.ruleset.minBagSizeForSwap && active.bag.size >= toReturn.size) {
+                        val ids = toReturn.map { it.id }
+                        effectiveAction = TurnAction.TileSwap(ids)
                         val drawn = WasmModeHandlers.drawFromBag(active.bag, toReturn.size)
                         active.bag.addAll(toReturn)
-                        active.bag.shuffle(rng)
-                        MatchEngine.applyTileSwap(state, seatIndex, toReturn.map { it.id }, drawn)
+                        active.bag.shuffle(active.sessionRng)
+                        MatchEngine.applyTileSwap(state, seatIndex, ids, drawn)
                     } else {
+                        effectiveAction = TurnAction.Pass
                         MatchEngine.applyPass(state, seatIndex)
                     }
                 }
-                else -> MatchEngine.applyPass(state, seatIndex)
+                else -> {
+                    effectiveAction = TurnAction.Pass
+                    MatchEngine.applyPass(state, seatIndex)
+                }
             }
             active.state = nextState
             val lastTurn = nextState.turnHistory.lastOrNull()
@@ -634,6 +642,8 @@ internal object WasmGameController {
                 bool("ok", true)
                 str("decisionKind", decision.kind.name)
                 str("speaker", seat.displayName)
+                int("appliedSeatIndex", seatIndex)
+                raw("appliedAction", WasmModeHandlers.serializeTurnAction(effectiveAction))
                 int("score", lastTurn?.scoreDelta ?: 0)
                 arr("words") { for (w in lastTurn?.formedWords?.map { it.word }.orEmpty()) str(w) }
                 str("rationale", decision.explanation)
@@ -646,6 +656,8 @@ internal object WasmGameController {
                 bool("ok", true)
                 str("decisionKind", "PASS")
                 str("speaker", seat.displayName)
+                int("appliedSeatIndex", seatIndex)
+                raw("appliedAction", WasmModeHandlers.serializeTurnAction(TurnAction.Pass))
                 int("score", 0)
                 arr("words") {}
                 str("rationale", "Passed turn")
@@ -880,6 +892,11 @@ internal object WasmGameController {
 
     fun exportBoardPatternAscii(configJson: String): String =
         WasmRulesetStudio.exportBoardPatternAscii(configJson)
+
+    fun exportMatchReplay(): String {
+        val active = activeSession ?: return errorJson("No active match")
+        return WasmReplayExporter.export(active)
+    }
 
     private fun maybeGenerateAiReaction(
         prevBoard: Board,

@@ -6,7 +6,9 @@
   <title>Competitive Words — Play in Browser (WebAssembly)</title>
   <meta name="description" content="Play Competitive Words in your browser via Kotlin/WebAssembly: every Android game mode (Standard, Growing Board with Chase, Free-for-All, Item Mode, Shifty, Territory, Draft, Bomb Squares, Co-op, Theme Mode, Daily Challenges, Gridlock, Practice Tools) plus live browser multiplayer hosting.">
   <meta name="theme-color" content="#121519">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2300527a'/%3E%3Crect x='8' y='8' width='48' height='48' rx='9' fill='%23fff8e7' stroke='%232b2318' stroke-width='2'/%3E%3Ctext x='31' y='43' text-anchor='middle' font-family='sans-serif' font-size='30' font-weight='800' fill='%23111111'%3EW%3C/text%3E%3Ctext x='50' y='50' text-anchor='end' font-family='sans-serif' font-size='11' font-weight='800' fill='%23111111'%3E4%3C/text%3E%3C/svg%3E">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -114,7 +116,10 @@
                 <div id="home-resume-title" class="resume-title">Standard</div>
                 <div id="home-resume-scores" class="resume-scores"></div>
               </div>
-              <button id="btn-home-resume" type="button" class="m3-tonal-icon-btn" aria-label="Continue game" title="Continue game">▶</button>
+              <div class="resume-card-actions">
+                <button id="btn-home-resume-discard" type="button" class="resume-discard-btn hidden" aria-label="Discard saved game" title="Discard saved game">✕</button>
+                <button id="btn-home-resume" type="button" class="m3-tonal-icon-btn" aria-label="Continue game" title="Continue game">▶</button>
+              </div>
             </div>
           </div>
         </section>
@@ -127,7 +132,10 @@
                 <span class="daily-icon" aria-hidden="true">📅</span>
                 <h2 class="section-title">Daily Challenge</h2>
               </div>
-              <span id="home-daily-date-badge" class="pill pill-tertiary-solid">Today</span>
+              <div class="daily-head-badges">
+                <span id="home-daily-progress-pill" class="daily-done-badge hidden"></span>
+                <span id="home-daily-date-badge" class="pill pill-tertiary-solid">Today</span>
+              </div>
             </div>
             <p id="home-daily-meta" class="daily-meta">Same seeded rack &amp; board for everyone today.</p>
             <button type="button" class="btn btn-primary btn-full" data-quick-launch="DAILY_MATCH">Play Daily Challenge</button>
@@ -374,7 +382,7 @@
             </span>
             <span class="launcher-chevron" aria-hidden="true">›</span>
           </button>
-          <button type="button" class="mode-launcher-card accent-secondary" data-launch-mode="STANDARD" data-launch-preset="SHIFTY_BOARD" data-launch-open-setup="true">
+          <button type="button" class="mode-launcher-card accent-secondary" data-launch-mode="SHIFTY" data-launch-open-setup="true">
             <span class="launcher-icon" aria-hidden="true">⇄</span>
             <span class="launcher-copy">
               <span class="launcher-title">Shifty Mode</span>
@@ -445,6 +453,12 @@
             </button>
             <button id="btn-how-to-play" type="button" class="m3-menu-item" role="menuitem">
               <span aria-hidden="true">❓</span><span>How to Play &amp; Shortcuts</span>
+            </button>
+            <button id="btn-export-replay-html" type="button" class="m3-menu-item" role="menuitem">
+              <span aria-hidden="true">⬇</span><span>Export Replay (HTML)</span>
+            </button>
+            <button id="btn-export-replay-json" type="button" class="m3-menu-item" role="menuitem">
+              <span aria-hidden="true">📄</span><span>Export Match (JSON)</span>
             </button>
             <div class="m3-menu-divider" role="separator"></div>
             <button id="btn-resign" type="button" class="m3-menu-item m3-menu-item-danger" role="menuitem">

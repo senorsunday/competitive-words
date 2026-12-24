@@ -754,11 +754,12 @@ test('Play tab wires Ruleset cards, Featured Presets, Language switch, and Speci
     assert.match(selectedCard.textContent, titleMatch, `${attr} selected mode card should match title`);
     byId.get('modal-new-match').classList.add('hidden');
   }
-  const shiftyCard = document.querySelector('[data-launch-preset="SHIFTY_BOARD"]');
-  assert.ok(shiftyCard, 'Expected Shifty Mode launcher card');
+  const shiftyCard = document.querySelector('[data-launch-mode="SHIFTY"]');
+  assert.ok(shiftyCard, 'Expected standalone Shifty Mode launcher card');
   shiftyCard.click();
   assert.equal(byId.get('modal-new-match').classList.contains('hidden'), false);
-  assert.equal(byId.get('cfg-preset').value, 'SHIFTY_BOARD');
+  assert.equal(byId.get('cfg-preset-field').classList.contains('hidden'), true, 'Standalone Shifty Mode hides Standard preset picker');
+  assert.equal(byId.get('cfg-shifty-section').classList.contains('hidden'), false, 'Standalone Shifty Mode shows Shifty settings');
   byId.get('modal-new-match').classList.add('hidden');
 
   // 5. Submit Item Mode from Setup -> renders starter Item Tray and activates starter item on click
@@ -1558,7 +1559,7 @@ test('WASM aligns with Android across Shifty, Theme, Co-op, Item, Free-for-All, 
   byId.get('btn-back-home').click();
 
   // 6. Shifty Mode: focused setup shows Shifty config, interval balance warning on 4 (divisible by 2P), enforces lines || rings, launches 9×9 board
-  document.querySelector('[data-launch-preset="SHIFTY_BOARD"]').click();
+  document.querySelector('[data-launch-mode="SHIFTY"]').click();
   assert.match(byId.get('new-match-title').textContent, /Shifty Mode Setup/);
   assert.equal(byId.get('cfg-shifty-section').classList.contains('hidden'), false);
   byId.get('cfg-players').value = '2';
@@ -1889,7 +1890,7 @@ test('PR #3 CodeRabbit UI fixes: Shifty overrides survive Play Again without lea
   const { byId, document, sandbox } = await bootApp('');
 
   // 1. Launch Shifty Mode with non-default 9x9 ring-only interval 5
-  document.querySelector('[data-launch-preset="SHIFTY_BOARD"]').click();
+  document.querySelector('[data-launch-mode="SHIFTY"]').click();
   byId.get('cfg-shifty-lines').checked = false;
   byId.get('cfg-shifty-lines').dispatchEvent({ type: 'change', target: byId.get('cfg-shifty-lines') });
   byId.get('cfg-shifty-size').value = '9';
@@ -2553,6 +2554,124 @@ test('Regression guards: bottom nav centering/locked app-shell/single-tap, Gridl
   );
   byId.get('btn-mp-leave').click();
 });
+
+test('Touch targets >= 44px, standalone Shifty without duplicate preset, reload persistence, Daily badges, PWA manifest/SW, and Replay export', async () => {
+  // 1. CSS touch target minimums (>= 44px) for Gridlock chips and seat toggle buttons
+  const glChipBlock = stylesCss.match(/\.gl-size-chip\s*\{[^}]*\}/)?.[0] || '';
+  assert.match(glChipBlock, /min-height:\s*44px/, '.gl-size-chip must meet >= 44px touch target minimum');
+  const seatKindBlock = stylesCss.match(/\.seat-kind-btn\s*\{[^}]*\}/)?.[0] || '';
+  assert.match(seatKindBlock, /min-height:\s*44px/, '.seat-kind-btn must meet >= 44px touch target minimum');
+
+  // 2. PWA files exist and index.html links manifest.webmanifest
+  const manifestPath = 'web/src/wasmJsMain/resources/manifest.webmanifest';
+  const swPath = 'web/src/wasmJsMain/resources/sw.js';
+  const iconPath = 'web/src/wasmJsMain/resources/icon.svg';
+  assert.equal(fs.existsSync(manifestPath), true, 'manifest.webmanifest must exist');
+  assert.equal(fs.existsSync(swPath), true, 'sw.js must exist');
+  assert.equal(fs.existsSync(iconPath), true, 'icon.svg must exist');
+  const manifestJson = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  assert.equal(manifestJson.display, 'standalone');
+  assert.match(indexHtml, /rel="manifest" href="manifest\.webmanifest"/);
+
+  // 3. Shifty Mode is strictly standalone and NOT duplicated inside Standard preset dropdowns
+  const session1 = await bootApp('');
+  const cfgPresets = session1.byId.get('cfg-preset').children.map((o) => o.value);
+  const mpPresets = session1.byId.get('mp-host-preset').children.map((o) => o.value);
+  assert.equal(cfgPresets.includes('SHIFTY_BOARD'), false, 'SHIFTY_BOARD must not be duplicated in cfg-preset');
+  assert.equal(mpPresets.includes('SHIFTY_BOARD'), false, 'SHIFTY_BOARD must not be duplicated in mp-host-preset');
+  assert.ok(session1.document.querySelector('[data-launch-mode="SHIFTY"]'), 'New game sheet must launch standalone SHIFTY mode');
+
+  // 4. Active match persistence across simulated full browser reload + Replay HTML/JSON export
+  session1.byId.get('btn-quick-play').click();
+  assert.equal(
+    await waitForCondition(() => !session1.byId.get('screen-match').classList.contains('hidden') && session1.byId.get('board-grid').children.length === 225),
+    true
+  );
+  // Make a move via Hint + Play (or Pass) so turns > 1 and AI responds
+  session1.byId.get('btn-hint').click();
+  await new Promise((r) => setTimeout(r, 60));
+  if (!session1.byId.get('btn-play').disabled) {
+    session1.byId.get('btn-play').click();
+  } else {
+    session1.byId.get('btn-pass').click();
+  }
+  assert.equal(
+    await waitForCondition(() => {
+      const raw = session1.localStorage.getItem('cw-active-match');
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed.actions) && parsed.actions.length >= 2;
+    }, 100),
+    true,
+    'Active match journal should persist human + AI turns to localStorage'
+  );
+  const preReloadScoreText = session1.byId.get('scoreboard').textContent;
+  const preReloadPlacedCount = session1.byId.get('board-grid').querySelectorAll('.board-tile').length;
+
+  // Replay HTML + JSON export works from Match overflow menu
+  assert.equal(session1.byId.get('btn-export-replay-html').classList.contains('hidden'), false);
+  assert.equal(session1.byId.get('btn-export-replay-json').classList.contains('hidden'), false);
+  session1.byId.get('btn-export-replay-html').click();
+  assert.equal(session1.sandbox.window.__lastReplayExport?.format, 'html');
+  assert.match(session1.sandbox.window.__lastReplayExport?.content || '', /<!doctype html>/i);
+  session1.byId.get('btn-export-replay-json').click();
+  assert.equal(session1.sandbox.window.__lastReplayExport?.format, 'json');
+  assert.equal(JSON.parse(session1.sandbox.window.__lastReplayExport.content).format, 'competitive-words-replay-v1');
+
+  // Simulate full browser reload with persisted localStorage
+  const persistedActiveRaw = session1.localStorage.getItem('cw-active-match');
+  const reloadedDom = buildDomFromIndexHtml('');
+  reloadedDom.localStorage.setItem('cw-active-match', persistedActiveRaw);
+  vm.runInNewContext(appJsSource, reloadedDom.sandbox, { filename: 'app.js' });
+  assert.equal(
+    await waitForCondition(() => reloadedDom.fetchedUrls.includes('lexicons/bundled/en-open.lex')),
+    true
+  );
+  assert.equal(reloadedDom.byId.get('home-resume-section').classList.contains('hidden'), false, 'Reloaded Home screen must show saved game Continue card');
+  assert.equal(reloadedDom.byId.get('home-resume-badge').textContent, 'Saved Game');
+  assert.equal(reloadedDom.byId.get('btn-home-resume-discard').classList.contains('hidden'), false);
+
+  // Clicking Continue restores the exact match state into Wasm
+  reloadedDom.byId.get('btn-home-resume').click();
+  assert.equal(
+    await waitForCondition(() =>
+      !reloadedDom.byId.get('screen-match').classList.contains('hidden') &&
+      reloadedDom.byId.get('board-grid').children.length === 225
+    ),
+    true,
+    'Clicking Continue after reload must restore the match screen'
+  );
+  assert.equal(reloadedDom.byId.get('scoreboard').textContent, preReloadScoreText, 'Restored match must preserve exact scores');
+  assert.equal(reloadedDom.byId.get('board-grid').querySelectorAll('.board-tile').length, preReloadPlacedCount, 'Restored match must preserve exact board tiles');
+
+  // Finishing the match exposes Export Replay in Game Over banner and clears cw-active-match
+  reloadedDom.byId.get('btn-resign').click();
+  assert.equal(await waitForCondition(() => !reloadedDom.byId.get('gameover-banner').classList.contains('hidden')), true);
+  assert.ok(reloadedDom.byId.get('gameover-banner').querySelector('[data-export-replay="html"]'), 'Game Over banner should offer Export Replay button');
+  assert.equal(reloadedDom.localStorage.getItem('cw-active-match'), null, 'Finished match must clear saved in-progress match');
+
+  // 5. Daily tab progress badges & stars: complete Daily Gridlock 5x5 -> badge appears on Daily tab and hides Replay export in Gridlock
+  reloadedDom.byId.get('btn-back-home').click();
+  reloadedDom.document.querySelector('[data-home-tab="daily"]').click();
+  reloadedDom.document.querySelector('[data-quick-launch="GRIDLOCK_SMALL"]').click();
+  assert.equal(
+    await waitForCondition(() => !reloadedDom.byId.get('screen-match').classList.contains('hidden') && reloadedDom.byId.get('gridlock-stage').querySelectorAll('.gl-cell').length === 25),
+    true
+  );
+  assert.equal(reloadedDom.byId.get('btn-export-replay-html').classList.contains('hidden'), true, 'Gridlock hides Replay HTML export');
+  assert.equal(reloadedDom.byId.get('btn-export-replay-json').classList.contains('hidden'), true, 'Gridlock hides Replay JSON export');
+  reloadedDom.byId.get('btn-mode-extra').click(); // Submit Score
+  assert.equal(await waitForCondition(() => !reloadedDom.byId.get('gameover-banner').classList.contains('hidden')), true);
+
+  reloadedDom.byId.get('btn-back-home').click();
+  reloadedDom.document.querySelector('[data-home-tab="daily"]').click();
+  const glSmallBtn = reloadedDom.document.querySelector('[data-quick-launch="GRIDLOCK_SMALL"]');
+  const glSmallBadge = glSmallBtn?.querySelector('[data-daily-badge="GRIDLOCK_SMALL"]');
+  assert.ok(glSmallBadge, 'Daily tab must display completion badge on 5x5 Gridlock after finishing');
+  assert.match(glSmallBadge.textContent, /[★☆✓]/, 'Daily completion badge should include star or check rating');
+  assert.ok(reloadedDom.localStorage.getItem('cw-daily-progress'), 'Daily progress must be saved to localStorage');
+});
+
 
 
 

@@ -131,7 +131,7 @@ internal object WasmModeHandlers {
             return single to CompositeLexicon(listOf(single), splitDigraphs = false)
         }
 
-        return when (gameMode) {
+        val session: ActiveSession = when (gameMode) {
             GameCatalog.MODE_ID_STANDARD, GameCatalog.MODE_ID_SHIFTY -> {
                 val isShiftyMode = gameMode == GameCatalog.MODE_ID_SHIFTY
                 val installedRefs = loadedLexicons.values.map { it.ref }
@@ -224,7 +224,8 @@ internal object WasmModeHandlers {
                     rackCounts[seat.seatIndex] = drawn.size
                 }
                 val state = MatchEngine.createInitialState(
-                    matchId = "web-$matchCounter-$seed",
+                    matchId = cfg["matchId"]?.takeIf { it.isNotBlank() }
+                        ?: if (cfg["seed"] != null) "web-$seed" else "web-$matchCounter-$seed",
                     ruleset = ruleset,
                     seats = seats,
                     initialRacks = racks,
@@ -605,6 +606,8 @@ internal object WasmModeHandlers {
 
             else -> throw IllegalArgumentException("Unsupported game mode: $gameMode")
         }
+        session.sessionRng = Random(seed xor 0x5EED5EEDL)
+        return session
     }
 
     fun previewForSeat(active: ActiveSession, seatIndex: Int, placementsJson: String): String {
@@ -1315,10 +1318,15 @@ internal object WasmModeHandlers {
                 val next = SpecialModesEngine.applyAiTurn(s, active.lexicon, rng)
                 active.session = next
                 val lastTurn = next.matchState.turnHistory.lastOrNull()
+                val tookNewTurn = next.matchState.turnHistory.size > s.matchState.turnHistory.size
                 WasmJson.obj {
                     bool("ok", true)
                     str("decisionKind", "PLAY")
                     str("speaker", speaker)
+                    int("appliedSeatIndex", s.activeSeatIndex)
+                    if (tookNewTurn && lastTurn != null) {
+                        raw("appliedAction", serializeTurnAction(lastTurn.action))
+                    }
                     int("score", lastTurn?.scoreDelta ?: 0)
                     arr("words") { for (fw in lastTurn?.formedWords.orEmpty()) str(fw.word) }
                     str("rationale", next.lastEventMessage ?: "")
@@ -1337,6 +1345,7 @@ internal object WasmModeHandlers {
                     bool("ok", true)
                     str("decisionKind", "PLAY")
                     str("speaker", seat.displayName)
+                    int("appliedSeatIndex", seat.seatIndex)
                     int("score", lastTurn?.scoreDelta ?: 0)
                     arr("words") { for (fw in lastTurn?.formedWords.orEmpty()) str(fw.word) }
                     str("rationale", next.recentEvents.lastOrNull()?.message ?: "")
@@ -1352,10 +1361,15 @@ internal object WasmModeHandlers {
                 active.pendingDecayMs = 0L
                 active.session = next
                 val lastTurn = next.sharedSlot().turnHistory.lastOrNull()
+                val tookNewTurn = next.sharedSlot().turnHistory.size > s.sharedSlot().turnHistory.size
                 WasmJson.obj {
                     bool("ok", true)
                     str("decisionKind", "PLAY")
                     str("speaker", seat.displayName)
+                    int("appliedSeatIndex", seat.seatIndex)
+                    if (tookNewTurn && lastTurn != null) {
+                        raw("appliedAction", serializeTurnAction(lastTurn.action))
+                    }
                     int("score", lastTurn?.scoreDelta ?: 0)
                     arr("words") { for (fw in lastTurn?.formedWords.orEmpty()) str(fw.word) }
                     str("rationale", "")
@@ -1561,6 +1575,28 @@ internal object WasmModeHandlers {
         val drawn = ArrayList<Tile>(n)
         repeat(n) { drawn.add(bag.removeAt(bag.lastIndex)) }
         return drawn
+    }
+
+    fun serializeTurnAction(action: TurnAction): String = when (action) {
+        is TurnAction.PlayWords -> WasmJson.obj {
+            str("type", "PLAY")
+            arr("placements") {
+                for (p in action.placements) {
+                    obj {
+                        int("x", p.coord.x)
+                        int("y", p.coord.y)
+                        int("tileId", p.tileId)
+                        str("blank", p.assignedBlankSymbol ?: "")
+                    }
+                }
+            }
+        }
+        is TurnAction.TileSwap -> WasmJson.obj {
+            str("type", "SWAP")
+            arr("tileIds") { for (id in action.tileIds) int(id) }
+        }
+        is TurnAction.Pass -> WasmJson.obj { str("type", "PASS") }
+        is TurnAction.Resign -> WasmJson.obj { str("type", "RESIGN") }
     }
 
     private fun errorJson(message: String): String = WasmJson.obj {
