@@ -22,6 +22,13 @@
 
   const DEFAULT_RELAY_URL = 'wss://competitive-words-signaling.fly.dev/ws';
 
+  // The relay drops a socket that sends nothing for 5 minutes, and page scripts can't send WebSocket pings.
+  const RELAY_KEEPALIVE_MS = 60000;
+  // Addressed to nobody, so the relay counts the message as activity and delivers it to no one.
+  const RELAY_KEEPALIVE_TARGET = 'cw-keepalive';
+
+  const HOST_WELCOME_TIMEOUT_MS = 5000;
+
   const TRANSPORT_MODES = {
     RELAY: 'RELAY',
     WEBRTC: 'WEBRTC',
@@ -267,6 +274,9 @@
       this.iceServers = Array.isArray(options.iceServers) ? options.iceServers : DEFAULT_ICE_SERVERS;
       this.iceGatherTimeoutMs = typeof options.iceGatherTimeoutMs === 'number' ? options.iceGatherTimeoutMs : 4500;
       this.enableEncryption = options.enableEncryption !== false;
+      this.relayKeepaliveMs = typeof options.relayKeepaliveMs === 'number' ? options.relayKeepaliveMs : RELAY_KEEPALIVE_MS;
+      // Remembers a guest's seat token per room, so a page reload can still take the seat back.
+      this.seatTokenStore = options.seatTokenStore || new Map();
       this.callbacks = {
         onStatusChange: options.onStatusChange || (() => {}),
         onLobbyUpdate: options.onLobbyUpdate || (() => {}),
@@ -324,7 +334,9 @@
       this.publicKeyJwk = null;
       this.peerKeys = new Map(); // peerId -> { aesKey, safetyCode }
       this.protectedPeers = new Set(); // peerIds that have negotiated E2E keys (fail closed)
+      this.inboundQueues = new Map(); // peerId -> Promise; decrypts and handles each peer's messages in order
       this.safetyCode = null;
+      this.hostWelcome = null; // Guest only: { promise, arrived } while the host's reply to our hello is due
 
       // Direct P2P WebRTC state
       this.rtcPeers = new Map(); // peerId -> { pc, dc, slotKey }
@@ -336,10 +348,15 @@
       // Same-browser Local Tab (BroadcastChannel) state
       this.localChannel = null;
       this.localJoinTimer = null;
+      this.keepaliveTimer = null;
     }
 
     isActive() {
       return this.status === 'LOBBY' || this.status === 'IN_MATCH';
+    }
+
+    connectedHumanCount() {
+      return this.humanPeers.filter((p) => p.isHost || p.connected).length;
     }
 
     isHost() {
@@ -370,7 +387,8 @@
       }
     }
 
-    async derivePeerKey(remotePeerId, remoteJwk) {
+    /** [onKeyReady] runs in the same step that installs the key, before anything can be sent with it. */
+    async derivePeerKey(remotePeerId, remoteJwk, onKeyReady = null) {
       const subtle = subtleCrypto();
       if (!subtle || !this.ecdhKeyPair || !remoteJwk) return null;
       try {
@@ -401,6 +419,7 @@
         this.peerKeys.set(remotePeerId, { aesKey, safetyCode });
         this.protectedPeers.add(remotePeerId);
         this.safetyCode = safetyCode;
+        onKeyReady?.();
         return safetyCode;
       } catch {
         return null;
@@ -464,7 +483,13 @@
     }
 
     async decryptFromPeer(remotePeerId, payload) {
-      if (!payload || payload.cwEnc !== 1) return payload;
+      if (!payload) return payload;
+      if (payload.cwEnc !== 1) {
+        // Once a peer has a key, only the key exchange itself may be plaintext. Anything else was not
+        // written by that peer, however the relay labels it.
+        const isKeyExchange = payload.kind === 'hello' || payload.kind === 'host_welcome';
+        return this.protectedPeers.has(remotePeerId) && !isKeyExchange ? null : payload;
+      }
       const entry = this.peerKeys.get(remotePeerId);
       const subtle = subtleCrypto();
       if (!entry || !subtle) return null;
@@ -657,7 +682,7 @@
       if (this.role !== 'HOST' || this.transportMode !== TRANSPORT_MODES.WEBRTC || !this.isActive()) {
         throw new Error('Start hosting a Direct P2P room before generating invite codes.');
       }
-      if (this.humanPeers.length >= this.maxPlayers) {
+      if (this.connectedHumanCount() >= this.maxPlayers) {
         throw new Error('Room is full (4 players max).');
       }
       const opSeq = this._connectSeq;
@@ -721,7 +746,7 @@
         throw new Error('No pending guest invite found. Generate a new invite code first.');
       }
       const existingPeer = this.humanPeers.find((p) => p.peerId === data.peerId);
-      if (!existingPeer && this.humanPeers.length >= this.maxPlayers) {
+      if (!existingPeer && this.connectedHumanCount() >= this.maxPlayers) {
         throw new Error('Room is full (4 players max).');
       }
 
@@ -835,11 +860,7 @@
           if (opSeq !== this._connectSeq || this.guestRtc !== guestEntry || guestEntry.helloSent) return;
           guestEntry.helloSent = true;
           this.setStatus(this.status === 'IN_MATCH' ? 'IN_MATCH' : 'LOBBY', 'Direct P2P channel connected');
-          await this.sendRelay(this.hostPeerId, {
-            kind: 'hello',
-            displayName: this.displayName,
-            pubKeyJwk: this.publicKeyJwk
-          }, false);
+          await this.sendHello();
           this.emitLobbySnapshot();
         };
         const onClose = () => {
@@ -1095,7 +1116,7 @@
         case 'join_req': {
           if (this.role !== 'HOST' || !this.localChannel) return;
           const exists = this.humanPeers.some((p) => p.peerId === sender);
-          if (!exists && this.humanPeers.length >= this.maxPlayers) {
+          if (!exists && this.connectedHumanCount() >= this.maxPlayers) {
             this.localChannel.postMessage({
               sys: 'join_error',
               from: this.peerId,
@@ -1122,11 +1143,7 @@
           }
           this.hostPeerId = sender;
           this.setStatus('LOBBY', `Joined local tab room ${this.roomCode}`);
-          await this.sendRelay(this.hostPeerId, {
-            kind: 'hello',
-            displayName: this.displayName,
-            pubKeyJwk: this.publicKeyJwk
-          }, false);
+          await this.sendHello();
           if (opSeq !== this._connectSeq) return;
           if (attempt?.settleReady) {
             attempt.settleReady({ roomCode: this.roomCode, role: 'GUEST' });
@@ -1206,6 +1223,7 @@
         socket.onopen = () => {
           if (!attempt.active || this.ws !== socket) return;
           onOpenAction();
+          this.startRelayKeepalive(socket);
         };
         socket.onmessage = (event) => {
           if (!attempt.active || this.ws !== socket) return;
@@ -1220,6 +1238,7 @@
         socket.onclose = () => {
           if (!attempt.active || this.ws !== socket) return;
           const wasActive = this.isActive();
+          this.stopRelayKeepalive();
           this.ws = null;
           if (this._activeAttempt === attempt) this._activeAttempt = null;
           settleFail(new Error('WebSocket closed before joining room'));
@@ -1227,6 +1246,43 @@
           this.setStatus('DISCONNECTED', wasActive ? 'Disconnected from room.' : '');
         };
       });
+    }
+
+    sendHello() {
+      let arrived;
+      const welcome = {
+        promise: new Promise((resolve) => { arrived = resolve; }),
+        arrived: () => {
+          clearTimeout(timer);
+          if (this.hostWelcome === welcome) this.hostWelcome = null;
+          arrived();
+        }
+      };
+      const timer = setTimeout(welcome.arrived, HOST_WELCOME_TIMEOUT_MS);
+      timer.unref?.();
+      this.hostWelcome = welcome;
+      return this.sendRelay(this.hostPeerId, {
+        kind: 'hello',
+        displayName: this.displayName,
+        pubKeyJwk: this.publicKeyJwk
+      }, false);
+    }
+
+    startRelayKeepalive(socket) {
+      this.stopRelayKeepalive();
+      this.keepaliveTimer = setInterval(() => {
+        if (this.ws !== socket) {
+          this.stopRelayKeepalive();
+        } else if (this.isActive()) {
+          this.sendEnvelope({ type: 'relay', room: this.roomCode, peerId: this.peerId, target: RELAY_KEEPALIVE_TARGET });
+        }
+      }, this.relayKeepaliveMs);
+      this.keepaliveTimer.unref?.();
+    }
+
+    stopRelayKeepalive() {
+      clearInterval(this.keepaliveTimer);
+      this.keepaliveTimer = null;
     }
 
     sendEnvelope(env) {
@@ -1237,7 +1293,11 @@
 
     async sendRelay(targetPeerId, payloadObj, allowEncryption = true) {
       let body = payloadObj;
-      if (allowEncryption && targetPeerId) {
+      // The host refuses plaintext once it has our key, so wait until we have its key too.
+      if (allowEncryption && this.hostWelcome) await this.hostWelcome.promise;
+      // No await for a peer without a key: a plaintext message must leave before the key exchange does,
+      // because the peer refuses plaintext afterwards.
+      if (allowEncryption && targetPeerId && this.protectedPeers.has(targetPeerId)) {
         try {
           body = await this.encryptForPeer(targetPeerId, payloadObj);
         } catch (err) {
@@ -1329,11 +1389,7 @@
           }
           this.setStatus('LOBBY', `Joined room ${this.roomCode}`);
           // Send hello directly to the authoritative host (plaintext so host can receive our ECDH public key)
-          await this.sendRelay(this.hostPeerId, {
-            kind: 'hello',
-            displayName: this.displayName,
-            pubKeyJwk: this.publicKeyJwk
-          }, false);
+          await this.sendHello();
           if (attempt && !attempt.active) return;
           if (attempt?.settleReady) attempt.settleReady({ roomCode: this.roomCode, role: 'GUEST' });
           break;
@@ -1366,12 +1422,13 @@
               await this.broadcastLobbyState();
             } else {
               const peer = this.humanPeers.find((p) => p.peerId === leftId);
-              if (peer) peer.connected = false;
-              this.setStatus(this.status, `${peer?.displayName || 'A player'} disconnected`);
+              if (!peer) break; // An old connection whose seat its player has already taken back
+              peer.connected = false;
+              this.setStatus(this.status, `${peer.displayName} disconnected`);
               this.emitLobbySnapshot();
               this.callbacks.onChat({
                 sender: 'Room',
-                text: `${peer?.displayName || 'A player'} disconnected.`,
+                text: `${peer.displayName} disconnected.`,
                 system: true
               });
             }
@@ -1385,10 +1442,22 @@
         case 'relay': {
           const fromPeerId = env.peerId;
           if (!fromPeerId || fromPeerId === this.peerId) break;
-          const payload = await this.decryptFromPeer(fromPeerId, env.payload);
-          if (attempt && !attempt.active) return;
-          if (!payload || !payload.kind) break;
-          await this.handleAppMessage(fromPeerId, payload);
+          // One at a time per peer: decryption finishes out of order, and a message that follows the key
+          // exchange can't be read until the key is in place.
+          const queues = this.inboundQueues;
+          const opSeq = this._connectSeq;
+          const handled = (queues.get(fromPeerId) || Promise.resolve()).then(async () => {
+            if (opSeq !== this._connectSeq || (attempt && !attempt.active)) return null;
+            const payload = await this.decryptFromPeer(fromPeerId, env.payload);
+            if (opSeq !== this._connectSeq || (attempt && !attempt.active)) return null;
+            if (!payload || !payload.kind) return null;
+            const done = this.handleAppMessage(fromPeerId, payload);
+            // Only the key exchange holds up what follows; a slow game action doesn't.
+            if (payload.kind === 'hello' || payload.kind === 'host_welcome') await done;
+            return { done };
+          });
+          queues.set(fromPeerId, handled.catch(() => null));
+          await (await handled)?.done;
           break;
         }
         case 'error': {
@@ -1411,6 +1480,8 @@
     async handleHostMessage(fromPeerId, msg) {
       switch (msg.kind) {
         case 'hello': {
+          // A peer says hello once per connection. A second one could only replace its key or name.
+          if (this.protectedPeers.has(fromPeerId)) return;
           const cleanName = String(msg.displayName || 'Guest').trim().slice(0, 24) || 'Guest';
           let peer = this.humanPeers.find((p) => p.peerId === fromPeerId);
           if (!peer) {
@@ -1420,25 +1491,28 @@
             peer.displayName = cleanName;
             peer.connected = true;
           }
-          // Send host hello + public key back before deriving E2E key
-          await this.sendRelay(fromPeerId, {
-            kind: 'host_welcome',
-            hostPeerId: this.peerId,
-            hostName: this.displayName,
-            pubKeyJwk: this.publicKeyJwk
-          }, false);
+          // Our public key goes out the moment our copy of the shared key is ready: everything sent before
+          // it is plaintext the guest still accepts, and everything after it is encrypted.
+          let welcomed = null;
+          const sendWelcome = () => {
+            welcomed = this.sendRelay(fromPeerId, {
+              kind: 'host_welcome',
+              hostPeerId: this.peerId,
+              hostName: this.displayName,
+              pubKeyJwk: this.publicKeyJwk
+            }, false);
+          };
           if (msg.pubKeyJwk) {
-            await this.derivePeerKey(fromPeerId, msg.pubKeyJwk);
+            await this.derivePeerKey(fromPeerId, msg.pubKeyJwk, sendWelcome);
           }
+          if (!welcomed) sendWelcome();
+          await welcomed;
           this.setStatus(this.status, `${cleanName} joined`);
           await this.broadcastLobbyState();
-          // If match already started and peer is returning, resync their seat
-          if (this.status === 'IN_MATCH') {
-            const seat = this.matchSeats.find((s) => s.peerId === fromPeerId);
-            if (seat) {
-              await this.syncSeatToGuest(seat);
-            }
-          }
+          break;
+        }
+        case 'reclaim_seat': {
+          await this.reclaimSeat(fromPeerId, msg.seatToken);
           break;
         }
         case 'set_ready': {
@@ -1522,17 +1596,26 @@
           if (msg.hostPeerId && msg.hostPeerId !== this.hostPeerId) {
             return;
           }
+          // The key is agreed once per connection, so nobody can swap it later.
+          if (this.protectedPeers.has(this.hostPeerId)) return;
           if (msg.pubKeyJwk) {
             await this.derivePeerKey(this.hostPeerId, msg.pubKeyJwk);
           }
+          this.hostWelcome?.arrived();
           this.setStatus(this.status, `Connected to ${msg.hostName || 'Host'}`);
+          // Sent only now, so the token travels encrypted.
+          const seatToken = this.seatTokenStore.get(this.roomCode);
+          if (seatToken) {
+            await this.sendRelay(this.hostPeerId, { kind: 'reclaim_seat', seatToken });
+          }
           break;
         }
         case 'lobby_state': {
           this.lobbySnapshot = msg.lobby;
           this.matchConfig = { ...this.matchConfig, ...(msg.lobby?.matchConfig || {}) };
           const me = (msg.lobby?.seats || []).find((s) => s.peerId === this.peerId);
-          if (me) this.mySeatIndex = me.seatIndex;
+          // During a match the seat comes from the match itself; the roster can list players in another order.
+          if (me && this.status !== 'IN_MATCH') this.mySeatIndex = me.seatIndex;
           this.callbacks.onLobbyUpdate(this.getLobbyView());
           break;
         }
@@ -1544,6 +1627,7 @@
         case 'match_started': {
           this.mySeatIndex = typeof msg.seatIndex === 'number' ? msg.seatIndex : this.mySeatIndex;
           this.matchConfig = { ...this.matchConfig, ...(msg.matchConfig || {}) };
+          if (msg.seatToken) this.seatTokenStore.set(this.roomCode, msg.seatToken);
           this.setStatus('IN_MATCH', 'Live match started');
           this.callbacks.onMatchStarted({
             role: 'GUEST',
@@ -1593,7 +1677,7 @@
 
     buildProjectedSeats() {
       const seats = [];
-      const humans = this.humanPeers.slice(0, 4);
+      const humans = this.humanPeers.filter((h) => h.isHost || h.connected).slice(0, 4);
       for (const h of humans) {
         seats.push({
           seatIndex: seats.length,
@@ -1703,7 +1787,7 @@
 
     async setAiFillCount(count) {
       if (this.role !== 'HOST') return;
-      const maxBots = Math.max(0, 4 - this.humanPeers.length);
+      const maxBots = Math.max(0, 4 - this.connectedHumanCount());
       this.aiFillCount = Math.max(0, Math.min(maxBots, Number(count) || 0));
       await this.broadcastLobbyState();
     }
@@ -1711,18 +1795,10 @@
     async kickPeer(peerId) {
       if (this.role !== 'HOST' || peerId === this.peerId) return;
       await this.sendRelay(peerId, { kind: 'kicked' });
-      const rtcEntry = this.rtcPeers.get(peerId);
-      if (rtcEntry) {
-        this.rtcPeers.delete(peerId);
-        if (rtcEntry.dc) {
-          rtcEntry.dc.onmessage = null;
-          rtcEntry.dc.onclose = null;
-        }
-        setTimeout(() => this._closeRtcEntry(rtcEntry), 50);
-      }
+      this._forgetPeer(peerId);
       this.humanPeers = this.humanPeers.filter((p) => p.peerId !== peerId);
-      this.peerKeys.delete(peerId);
-      this.protectedPeers.delete(peerId);
+      // A removed player can't come back for the seat.
+      for (const seat of this.matchSeats) if (seat.peerId === peerId) seat.seatToken = null;
       this.setStatus(this.status, 'Player removed');
       await this.broadcastLobbyState();
     }
@@ -1734,13 +1810,67 @@
       this.emitLobbySnapshot();
     }
 
+    /**
+     * Gives a returning guest the seat it held when its connection dropped. The token was sent only to that
+     * guest, so it also takes over from an old connection that the relay hasn't noticed is gone.
+     */
+    async reclaimSeat(fromPeerId, seatToken) {
+      if (this.status !== 'IN_MATCH' || !seatToken) return;
+      const seat = this.matchSeats.find((s) => s.seatToken === seatToken);
+      const peer = this.humanPeers.find((p) => p.peerId === fromPeerId);
+      if (!seat || !peer || seat.peerId === fromPeerId) return;
+      const previousPeerId = seat.peerId;
+      const previous = this.humanPeers.find((p) => p.peerId === previousPeerId);
+      seat.peerId = fromPeerId;
+      peer.displayName = seat.displayName;
+      peer.ready = true;
+      // Keep the roster in seat order, so a rematch seats everyone as before.
+      this.humanPeers = this.humanPeers
+        .filter((p) => p !== peer)
+        .map((p) => (p === previous ? peer : p));
+      if (!this.humanPeers.includes(peer)) this.humanPeers.push(peer);
+      if (previous?.connected) await this.sendRelay(previousPeerId, { kind: 'kicked' });
+      this._forgetPeer(previousPeerId);
+      this.setStatus(this.status, `${seat.displayName} is back`);
+      this.callbacks.onChat({ sender: 'Room', text: `${seat.displayName} is back.`, system: true });
+      await this.sendMatchStarted(seat, 'Welcome back! You have your seat again.');
+      await this.broadcastLobbyState();
+    }
+
+    _forgetPeer(peerId) {
+      const rtcEntry = this.rtcPeers.get(peerId);
+      if (rtcEntry) {
+        this.rtcPeers.delete(peerId);
+        if (rtcEntry.dc) {
+          rtcEntry.dc.onmessage = null;
+          rtcEntry.dc.onclose = null;
+        }
+        setTimeout(() => this._closeRtcEntry(rtcEntry), 50);
+      }
+      this.peerKeys.delete(peerId);
+      this.protectedPeers.delete(peerId);
+    }
+
+    async sendMatchStarted(seat, message) {
+      await this.sendRelay(seat.peerId, {
+        kind: 'match_started',
+        seatIndex: seat.seatIndex,
+        seatToken: seat.seatToken,
+        matchConfig: this.matchConfig,
+        state: this.callbacks.onHostGetSeatState(seat.seatIndex),
+        message
+      });
+    }
+
     async startMatch() {
       if (this.role !== 'HOST') throw new Error('Only the room host can start the match.');
       const seats = this.buildProjectedSeats();
       if (seats.length < 2) {
         throw new Error('Need at least 2 players (invite a friend or add an AI bot).');
       }
-      this.matchSeats = seats;
+      for (const seat of seats) {
+        if (seat.kind === 'HUMAN' && !seat.isHost) seat.seatToken = randomId('seat') + randomId('');
+      }
       const fullConfig = {
         ...this.matchConfig,
         seats: seats.map((s) => ({
@@ -1755,19 +1885,15 @@
       if (!res || !res.ok) {
         throw new Error(res?.error || 'Could not start multiplayer match');
       }
+      this.matchSeats = seats;
+      // Players who are gone aren't in this match; if they return they join as new guests.
+      this.humanPeers = this.humanPeers.filter((p) => p.isHost || p.connected);
       this.setStatus('IN_MATCH', 'Match started');
 
       // Push per-seat sanitized state to every connected human guest
       for (const seat of this.matchSeats) {
         if (seat.kind === 'HUMAN' && seat.peerId && seat.peerId !== this.peerId) {
-          const seatState = this.callbacks.onHostGetSeatState(seat.seatIndex);
-          await this.sendRelay(seat.peerId, {
-            kind: 'match_started',
-            seatIndex: seat.seatIndex,
-            matchConfig: this.matchConfig,
-            state: seatState,
-            message: 'Match started!'
-          });
+          await this.sendMatchStarted(seat, 'Match started!');
         }
       }
 
@@ -1852,6 +1978,7 @@
     leaveRoom(silent = false) {
       this._connectSeq++;
       this.cancelActiveAttempt('Connection cancelled');
+      this.stopRelayKeepalive();
       if (this.ws) {
         const sock = this.ws;
         this.ws = null;

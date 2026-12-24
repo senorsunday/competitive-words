@@ -2718,3 +2718,44 @@ test('A saved game survives a failed resume and Rack Practice', async () => {
   session.byId.get('btn-home-resume').click();
   assert.equal(await waitForCondition(() => session.byId.get('scoreboard').textContent === scores, 200), true, 'The saved game must resume');
 });
+
+test('A guest who loses the host cannot play on into their own earlier game', async () => {
+  let guestMp;
+  const ctx = buildDomFromIndexHtml('');
+  const BaseManager = ctx.sandbox.CwMultiplayerManager;
+  ctx.sandbox.window.CwMultiplayerManager = class extends BaseManager {
+    constructor(options) {
+      super(options);
+      guestMp = this;
+    }
+  };
+  vm.runInNewContext(appJsSource, ctx.sandbox, { filename: 'app.js' });
+  const { byId, localStorage } = ctx;
+  assert.equal(await waitForCondition(() => Boolean(guestMp) && ctx.fetchedUrls.includes('lexicons/bundled/en-open.lex')), true);
+  byId.get('btn-quick-play').click();
+  assert.equal(await waitForCondition(() => localStorage.getItem('cw-active-match') !== null), true);
+  const save = localStorage.getItem('cw-active-match');
+
+  // The host's match, on this guest's turn.
+  const hosted = JSON.parse(globalThis.cwWasm.getState()).state;
+  hosted.seats[0].displayName = 'Gus';
+  hosted.seats[1].displayName = 'Hanna';
+  Object.assign(guestMp, { role: 'GUEST', roomCode: 'K7M9PQ', hostPeerId: 'web-host', mySeatIndex: 0, status: 'LOBBY' });
+  await guestMp.handleGuestMessage('web-host', { kind: 'match_started', seatIndex: 0, seatToken: 'seat-1', state: hosted });
+  assert.equal(byId.get('btn-pass').disabled, false);
+  assert.equal(guestMp.seatTokenStore.get('K7M9PQ'), 'seat-1');
+  assert.equal(guestMp.seatTokenStore.get('OTHER1'), null);
+
+  guestMp.setStatus('DISCONNECTED', 'Disconnected from room.');
+  assert.equal(byId.get('btn-pass').disabled, true);
+  assert.equal(byId.get('mp-join-code').value, 'K7M9PQ');
+  byId.get('btn-pass').click();
+  await new Promise((r) => setTimeout(r, 400));
+  assert.match(byId.get('scoreboard').textContent, /Hanna/);
+  assert.equal(JSON.parse(globalThis.cwWasm.getState()).state.turnNumber, 1, 'The earlier solo game must not advance');
+
+  // Home offers the solo game again.
+  byId.get('btn-back-home').click();
+  assert.equal(byId.get('home-resume-badge').textContent, 'Saved Game');
+  assert.equal(localStorage.getItem('cw-active-match'), save);
+});

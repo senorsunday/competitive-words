@@ -8,6 +8,9 @@
   const languageLoadEpoch = new Map();
 
   let matchState = null;
+  // True while matchState came from a multiplayer host. This browser's own engine holds no copy of that
+  // match (it may hold an older solo game), so it can't be played or saved here without the host.
+  let matchIsHosted = false;
   let draftPlacements = []; // [{ x, y, tileId, blank }]
   let peelSelectedCoords = []; // [{ x, y }] for DAILY_BOARD_CLEAR
   let selectedRackTileId = null;
@@ -99,6 +102,7 @@
   const STORAGE_CUSTOM_RULESETS = 'cw-custom-rulesets';
   const STORAGE_PINNED_RULESETS = 'cw-pinned-rulesets';
   const STORAGE_ACTIVE_MATCH = 'cw-active-match';
+  const STORAGE_ROOM_SEAT = 'cw-room-seat';
   const STORAGE_DAILY_PROGRESS = 'cw-daily-progress';
   let customRulesets = [];
   let pinnedRulesetIds = new Set();
@@ -249,7 +253,7 @@
   // The saved game is offered on Home unless a different match is still being played.
   function shouldOfferSavedMatch() {
     if (!savedActiveMatch?.summary) return false;
-    if (!matchState) return true;
+    if (!matchState || hasLostHostedMatch()) return true;
     return !activeMatchJournal && (matchState.status === 'FINISHED' || matchState.modeFamily === 'RACK_PRACTICE');
   }
 
@@ -1191,11 +1195,15 @@
 
   // Guests only receive state from the host: their own engine holds no match, or an older one.
   function isMultiplayerGuest() {
-    return Boolean(mp && mp.isGuest());
+    return matchIsHosted || Boolean(mp && mp.isGuest());
   }
 
   function isLiveMultiplayerGuest() {
     return Boolean(mp && mp.isGuest() && mp.status === 'IN_MATCH');
+  }
+
+  function hasLostHostedMatch() {
+    return matchIsHosted && !isLiveMultiplayerGuest();
   }
 
   function isLiveMultiplayerHost() {
@@ -1211,7 +1219,7 @@
   }
 
   function ensureTickerRunning() {
-    if (!matchState || matchState.status !== 'IN_PROGRESS' || isLiveMultiplayerGuest()) {
+    if (!matchState || matchState.status !== 'IN_PROGRESS' || isMultiplayerGuest()) {
       stopTicker();
       return;
     }
@@ -1236,7 +1244,7 @@
     stopTicker();
     tickerIntervalMs = desiredMs;
     tickerHandle = setInterval(() => {
-      if (!matchState || matchState.status !== 'IN_PROGRESS' || isLiveMultiplayerGuest()) {
+      if (!matchState || matchState.status !== 'IN_PROGRESS' || isMultiplayerGuest()) {
         stopTicker();
         return;
       }
@@ -2479,6 +2487,7 @@
       };
       lastRecordedFinishKey = null;
       matchState = res.state;
+      matchIsHosted = false;
       clearTransientTurnUi();
 
       if (!isMultiplayerHostStart && isPersistableMode(normalizedConfig.gameMode) && !customDictFile && matchState.status === 'IN_PROGRESS') {
@@ -4574,7 +4583,7 @@
   }
 
   function canHumanAct() {
-    if (!matchState || matchState.status !== 'IN_PROGRESS' || aiBusy) return false;
+    if (!matchState || matchState.status !== 'IN_PROGRESS' || aiBusy || hasLostHostedMatch()) return false;
     if (matchState.special?.awaitingDraftPick) return false;
     if (matchState.simultaneousPlay) return true;
     if (mp && mp.isActive() && mp.status === 'IN_MATCH') {
@@ -4629,7 +4638,7 @@
     }
 
     if (placed && (!canOverwrite || selectedRackTileId === null)) {
-      if (!isLiveMultiplayerGuest()) openTileInspector(x, y);
+      if (!isMultiplayerGuest()) openTileInspector(x, y);
       return;
     }
     if (!canHumanAct() || swapMode || giftMode) return;
@@ -5023,6 +5032,10 @@
       textEl.textContent = matchState?.endReason || 'Finished.';
       return;
     }
+    if (hasLostHostedMatch()) {
+      textEl.textContent = 'You are no longer connected to this match.';
+      return;
+    }
     if (matchState.modeFamily === 'DAILY_BOARD_CLEAR') {
       if (!peelSelectedCoords.length) {
         textEl.textContent = 'Click tiles on the board forming a valid horizontal or vertical word to peel them.';
@@ -5112,10 +5125,10 @@
     el('btn-recall').classList.toggle('hidden', isGridlock);
     el('btn-recall').disabled = !(human && (draftPlacements.length > 0 || peelSelectedCoords.length > 0));
 
-    el('btn-sort').classList.toggle('hidden', isGridlock || isBoardClear || isLiveMultiplayerGuest());
+    el('btn-sort').classList.toggle('hidden', isGridlock || isBoardClear || isMultiplayerGuest());
     el('btn-sort').disabled = !human;
 
-    const hintSupported = ['STANDARD', 'DAILY_MATCH', 'DUPLICATE', 'SPECIAL', 'ITEM_MODE', 'FREE_FOR_ALL', 'GROWING_BOARD', 'CLEAR_BAG', 'SPEED_BLITZ', 'DAILY_BRIDGE'].includes(fam) && !isLiveMultiplayerGuest();
+    const hintSupported = ['STANDARD', 'DAILY_MATCH', 'DUPLICATE', 'SPECIAL', 'ITEM_MODE', 'FREE_FOR_ALL', 'GROWING_BOARD', 'CLEAR_BAG', 'SPEED_BLITZ', 'DAILY_BRIDGE'].includes(fam) && !isMultiplayerGuest();
     el('btn-hint').classList.toggle('hidden', !hintSupported);
     el('btn-hint').disabled = !(human && !swapMode && !giftMode);
 
@@ -5199,6 +5212,10 @@
     if (isLiveMultiplayerGuest()) {
       const res = await mp.sendGuestAction(actionObj);
       if (!res.ok) setCommentary('Multiplayer', res.error);
+      return;
+    }
+    if (hasLostHostedMatch()) {
+      setCommentary('Multiplayer', 'You are no longer connected to this match.');
       return;
     }
 
@@ -5308,7 +5325,7 @@
   }
 
   function maybeRunAiTurn() {
-    if (isLiveMultiplayerGuest()) return;
+    if (isMultiplayerGuest()) return;
     if (!matchState || matchState.status !== 'IN_PROGRESS' || aiBusy) return;
     if (matchState.simultaneousPlay) return;
 
@@ -5379,7 +5396,7 @@
 
   function openBagModal() {
     if (!matchState) return;
-    if (isLiveMultiplayerGuest()) {
+    if (isMultiplayerGuest()) {
       const summary = el('bag-summary');
       summary.textContent = '';
       summary.appendChild(makeChip(`Remaining Tiles in Bag: ${matchState.remainingBagCount}`, 'accent'));
@@ -5525,10 +5542,47 @@
     }
   }
 
+  // A guest's seat token per room. The tab's own copy comes first, so two local tabs in one room keep their
+  // own seats; the shared copy covers a tab that was closed and opened again from the invite link.
+  const seatTokenStore = {
+    get: (roomCode) => {
+      for (const area of ['sessionStorage', 'localStorage']) {
+        if (area === 'localStorage' && mp?.transportMode === 'LOCAL_TAB') continue;
+        try {
+          const saved = JSON.parse(window[area].getItem(STORAGE_ROOM_SEAT) || 'null');
+          if (saved?.roomCode === roomCode && saved.seatToken) return saved.seatToken;
+        } catch {}
+      }
+      return null;
+    },
+    set: (roomCode, seatToken) => {
+      for (const area of ['sessionStorage', 'localStorage']) {
+        if (area === 'localStorage' && mp?.transportMode === 'LOCAL_TAB') continue;
+        try {
+          window[area].setItem(STORAGE_ROOM_SEAT, JSON.stringify({ roomCode, seatToken }));
+        } catch {}
+      }
+    }
+  };
+
+  function handleLostHostedMatch(roomCode) {
+    draftPlacements = [];
+    const joinCode = el('mp-join-code');
+    if (roomCode && joinCode && matchState?.status === 'IN_PROGRESS') {
+      joinCode.value = roomCode;
+      setCommentary('Multiplayer', `Connection lost. Open Multiplayer and join room ${roomCode} again to take your seat back.`);
+    } else {
+      setCommentary('Multiplayer', 'You have left this match.');
+    }
+    renderAll();
+  }
+
   function initMultiplayer() {
     if (typeof window.CwMultiplayerManager !== 'function') return;
     mp = new window.CwMultiplayerManager({
+      seatTokenStore,
       onStatusChange: (st) => {
+        if (st.status === 'DISCONNECTED' && matchIsHosted) handleLostHostedMatch(st.roomCode);
         const pill = el('mp-status-pill');
         const sidePanel = el('mp-room-panel');
         if (st.status === 'DISCONNECTED') {
@@ -5577,6 +5631,7 @@
         el('board-loading').classList.add('hidden');
         if (state) {
           matchState = state;
+          matchIsHosted = isLiveMultiplayerGuest();
           clearTransientTurnUi();
           renderAll();
           maybeRunAiTurn();
@@ -5612,6 +5667,7 @@
           draftPlacements = draftPlacements.filter((d) => !occ.has(`${d.x},${d.y}`) && rackIds.has(d.tileId));
         }
         matchState = state;
+        matchIsHosted = isLiveMultiplayerGuest();
         if (message) setCommentary('Room Update', message);
         renderAll();
         if (isLiveMultiplayerHost()) {
@@ -7649,6 +7705,7 @@
         };
         lastRecordedFinishKey = null;
         matchState = restoredState;
+        matchIsHosted = false;
         updateActiveMatchJournalSummary(matchState);
         clearTransientTurnUi();
         el('board-loading')?.classList.add('hidden');
@@ -7661,6 +7718,7 @@
         // Keep the save: the cause may be temporary, such as a dictionary that failed to download.
         activeMatchJournal = null;
         matchState = null;
+        matchIsHosted = false;
         savedMatchError = 'Could not open this game. It is still saved, so check your connection and try again.';
         announceToScreenReader(savedMatchError);
         setActiveScreen('home');
