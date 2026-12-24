@@ -1,9 +1,9 @@
 package com.competitivewords.web
 
+import com.competitivewords.core.ai.AiDecisionTape
 import com.competitivewords.core.engine.*
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.*
-import kotlin.random.Random
 
 /**
  * Unified active session union covering every Android `:core` game mode natively in WebAssembly.
@@ -11,7 +11,8 @@ import kotlin.random.Random
 internal sealed class ActiveSession {
     abstract val lexicon: CompositeLexicon
     abstract val languageCode: String
-    var sessionRng: Random = Random.Default
+    /** Drives every random draw after the opening deal, and records AI decisions so saves replay exactly. */
+    var sessionRng: AiDecisionTape = AiDecisionTape(0L)
 
     private var cachedCountLexicon: CompositeLexicon? = null
     private var cachedWordCount: Int = 0

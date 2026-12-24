@@ -10,6 +10,7 @@ import com.competitivewords.core.model.Tile
 import com.competitivewords.core.model.TurnAction
 import com.competitivewords.core.model.ScoreAdjustmentRecord
 import com.competitivewords.core.model.TurnRecord
+import com.competitivewords.core.platform.CorePlatform
 
 /**
  * Pure-Kotlin match replay builder and shareable text recap formatter (Issue #16).
@@ -89,7 +90,7 @@ object MatchReplay {
         var adjustmentCursor = 0
         val baseScores = LinkedHashMap<Int, Int>().apply {
             for (s in seatIndices.sorted()) put(s, 0)
-            for (r in sortedRecords) putIfAbsent(r.seatIndex, 0)
+            for (r in sortedRecords) if (r.seatIndex !in this) put(r.seatIndex, 0)
         }
 
         val frames = ArrayList<ReplayFrame>(sortedRecords.size + 1)
@@ -407,7 +408,7 @@ object MatchReplay {
             val seatPlays = playsBySeat[entry.key].orEmpty()
             val statsSuffix = if (seatPlays.isNotEmpty()) {
                 val avg = seatPlays.sumOf { it.scoreDelta }.toDouble() / seatPlays.size.toDouble()
-                val avgStr = String.format(java.util.Locale.US, "%.1f", avg)
+                val avgStr = CorePlatform.formatOneDecimal(avg)
                 " (${seatPlays.size} plays, avg $avgStr)"
             } else ""
             appendLine("#${idx + 1} $medal${entry.value}: $sc pts$statsSuffix")
@@ -532,7 +533,7 @@ object MatchReplay {
                     '\n' -> append("\\n")
                     '\r' -> append("\\r")
                     '\t' -> append("\\t")
-                    else -> if (ch.code < 0x20) append("\\u%04x".format(ch.code)) else append(ch)
+                    else -> if (ch.code < 0x20) append("\\u").append(ch.code.toString(16).padStart(4, '0')) else append(ch)
                 }
             }
             append('"')

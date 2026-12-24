@@ -1,5 +1,6 @@
 package com.competitivewords.web
 
+import com.competitivewords.core.ai.AiDecisionTape
 import com.competitivewords.core.ai.AiDifficulty
 import com.competitivewords.core.ai.AiPlayerEngine
 import com.competitivewords.core.ai.RackLeaveEvaluator
@@ -606,7 +607,7 @@ internal object WasmModeHandlers {
 
             else -> throw IllegalArgumentException("Unsupported game mode: $gameMode")
         }
-        session.sessionRng = Random(seed xor 0x5EED5EEDL)
+        session.sessionRng = AiDecisionTape(seed xor 0x5EED5EEDL)
         return session
     }
 
@@ -1323,6 +1324,7 @@ internal object WasmModeHandlers {
                     bool("ok", true)
                     str("decisionKind", "PLAY")
                     str("speaker", speaker)
+                    recordedDecisions(active)
                     int("appliedSeatIndex", s.activeSeatIndex)
                     if (tookNewTurn && lastTurn != null) {
                         raw("appliedAction", serializeTurnAction(lastTurn.action))
@@ -1345,6 +1347,7 @@ internal object WasmModeHandlers {
                     bool("ok", true)
                     str("decisionKind", "PLAY")
                     str("speaker", seat.displayName)
+                    recordedDecisions(active)
                     int("appliedSeatIndex", seat.seatIndex)
                     int("score", lastTurn?.scoreDelta ?: 0)
                     arr("words") { for (fw in lastTurn?.formedWords.orEmpty()) str(fw.word) }
@@ -1366,6 +1369,7 @@ internal object WasmModeHandlers {
                     bool("ok", true)
                     str("decisionKind", "PLAY")
                     str("speaker", seat.displayName)
+                    recordedDecisions(active)
                     int("appliedSeatIndex", seat.seatIndex)
                     if (tookNewTurn && lastTurn != null) {
                         raw("appliedAction", serializeTurnAction(lastTurn.action))
@@ -1381,6 +1385,17 @@ internal object WasmModeHandlers {
     }
 
     fun tickSession(active: ActiveSession, deltaMs: Int, rng: Random): String {
+        val changed = advanceClock(active, deltaMs, rng)
+        return WasmJson.obj {
+            bool("ok", true)
+            bool("changed", changed)
+            recordedDecisions(active)
+            raw("state", WasmStateSerializer.serialize(active))
+        }
+    }
+
+    /** Advances timed modes by [deltaMs]; returns whether the session changed. */
+    fun advanceClock(active: ActiveSession, deltaMs: Int, rng: Random): Boolean {
         val dt = deltaMs.coerceIn(50, 5_000).toLong()
         var changed = false
         when (active) {
@@ -1429,10 +1444,36 @@ internal object WasmModeHandlers {
             }
             else -> Unit
         }
-        return WasmJson.obj {
-            bool("ok", true)
-            bool("changed", changed)
-            raw("state", WasmStateSerializer.serialize(active))
+        return changed
+    }
+
+    /** Adds the AI actions decided during this call, which a saved match needs to replay exactly. */
+    fun WasmJson.ObjBuilder.recordedDecisions(active: ActiveSession) {
+        val actions = active.sessionRng.drainRecorded()
+        if (actions.isEmpty()) return
+        arr("decisions") { for (a in actions) raw(serializeTurnAction(a)) }
+    }
+
+    fun parseTurnActionsOrNull(json: String): List<TurnAction>? {
+        val objects = WasmJson.parseObjectArrayOrNull(json) ?: return null
+        return objects.map { m ->
+            when (m["type"]) {
+                "PLAY" -> TurnAction.PlayWords(
+                    placements = parsePlacementsOrNull(m["placements"] ?: "[]") ?: return null,
+                    chosenLoopStarts = (WasmJson.parseObjectArrayOrNull(m["loopStarts"] ?: "[]") ?: return null)
+                        .associate { (it["span"] ?: return null) to (it["start"]?.toIntOrNull() ?: return null) },
+                    blankExchanges = (WasmJson.parseObjectArrayOrNull(m["blankExchanges"] ?: "[]") ?: return null).map {
+                        BlankExchange(
+                            boardCoord = Coord(it["x"]?.toIntOrNull() ?: return null, it["y"]?.toIntOrNull() ?: return null),
+                            rackTileId = it["tileId"]?.toIntOrNull() ?: return null
+                        )
+                    }
+                )
+                "SWAP" -> TurnAction.TileSwap(WasmJson.parseIntArrayOrNull(m["tileIds"] ?: "[]") ?: return null)
+                "PASS" -> TurnAction.Pass
+                "RESIGN" -> TurnAction.Resign
+                else -> return null
+            }
         }
     }
 
@@ -1587,6 +1628,22 @@ internal object WasmModeHandlers {
                         int("y", p.coord.y)
                         int("tileId", p.tileId)
                         str("blank", p.assignedBlankSymbol ?: "")
+                    }
+                }
+            }
+            if (action.chosenLoopStarts.isNotEmpty()) {
+                arr("loopStarts") {
+                    for ((span, start) in action.chosenLoopStarts) obj { str("span", span); int("start", start) }
+                }
+            }
+            if (action.blankExchanges.isNotEmpty()) {
+                arr("blankExchanges") {
+                    for (ex in action.blankExchanges) {
+                        obj {
+                            int("x", ex.boardCoord.x)
+                            int("y", ex.boardCoord.y)
+                            int("tileId", ex.rackTileId)
+                        }
                     }
                 }
             }

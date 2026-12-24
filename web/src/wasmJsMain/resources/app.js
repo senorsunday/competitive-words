@@ -104,6 +104,7 @@
   let pinnedRulesetIds = new Set();
   let activeMatchJournal = null;
   let savedActiveMatch = null;
+  let savedMatchError = '';
   let dailyProgressByDate = {};
   let showAllRulesets = false;
   let homeInDevExpanded = false;
@@ -219,6 +220,39 @@
     } catch {}
   }
 
+  // Records one replayable step of the current match. AI choices travel with the step that made them.
+  function journalStep(step, res) {
+    if (!activeMatchJournal) return;
+    const decisions = Array.isArray(res?.decisions) ? res.decisions : [];
+    activeMatchJournal.actions.push(decisions.length ? { ...step, decisions } : step);
+  }
+
+  let unsavedTickMs = 0;
+
+  function journalTick(deltaMs, res) {
+    if (!activeMatchJournal) return;
+    const actions = activeMatchJournal.actions;
+    const last = actions[actions.length - 1];
+    if (last?.kind === 'TICK' && last.deltaMs === deltaMs) {
+      last.count += 1;
+      if (Array.isArray(res?.decisions)) last.decisions = [...(last.decisions || []), ...res.decisions];
+    } else {
+      journalStep({ kind: 'TICK', deltaMs, count: 1 }, res);
+    }
+    // Clocks tick up to four times a second; storing every few seconds (and on leaving the page) is enough.
+    unsavedTickMs += deltaMs;
+    if (unsavedTickMs >= 5000 || res?.state?.status === 'FINISHED') {
+      updateActiveMatchJournalSummary(res.state);
+    }
+  }
+
+  // The saved game is offered on Home unless a different match is still being played.
+  function shouldOfferSavedMatch() {
+    if (!savedActiveMatch?.summary) return false;
+    if (!matchState) return true;
+    return !activeMatchJournal && (matchState.status === 'FINISHED' || matchState.modeFamily === 'RACK_PRACTICE');
+  }
+
   function clearSavedActiveMatch() {
     activeMatchJournal = null;
     savedActiveMatch = null;
@@ -242,6 +276,7 @@
       clearSavedActiveMatch();
       return;
     }
+    unsavedTickMs = 0;
     activeMatchJournal.savedAt = Date.now();
     activeMatchJournal.summary = buildSavedSummary(state);
     saveActiveMatchJournal();
@@ -442,6 +477,10 @@
   function exportCurrentMatchReplay(format = 'html') {
     closeMatchOverflowMenu();
     if (!matchState || !wasm || typeof wasm.exportMatchReplay !== 'function') return null;
+    if (isMultiplayerGuest()) {
+      setCommentary(null, 'Only the room host can export this match.');
+      return null;
+    }
     if (!isReplayExportableMode(matchState.modeFamily)) {
       setCommentary(null, 'Replay export is not available for this mode.');
       return null;
@@ -1150,6 +1189,11 @@
     return matchState?.visibleRackSeat ?? 0;
   }
 
+  // Guests only receive state from the host: their own engine holds no match, or an older one.
+  function isMultiplayerGuest() {
+    return Boolean(mp && mp.isGuest());
+  }
+
   function isLiveMultiplayerGuest() {
     return Boolean(mp && mp.isGuest() && mp.status === 'IN_MATCH');
   }
@@ -1198,6 +1242,7 @@
       }
       const res = callJson(wasm.tickSession, desiredMs);
       if (res.ok && res.state) {
+        journalTick(desiredMs, res);
         const hadBoardChange = res.changed;
         if (isLiveMultiplayerHost()) {
           if (hadBoardChange) {
@@ -1706,7 +1751,7 @@
     const resumeSec = el('home-resume-section');
     const discardBtn = el('btn-home-resume-discard');
     if (resumeSec) {
-      if (matchState) {
+      if (matchState && !shouldOfferSavedMatch()) {
         resumeSec.classList.remove('hidden');
         if (discardBtn) discardBtn.classList.add('hidden');
         const isDone = matchState.status === 'FINISHED';
@@ -1735,7 +1780,7 @@
         const titleEl = el('home-resume-title');
         if (titleEl) titleEl.textContent = sum.title || 'Saved Match';
         const scoresEl = el('home-resume-scores');
-        if (scoresEl) scoresEl.textContent = sum.scoresText || '';
+        if (scoresEl) scoresEl.textContent = savedMatchError || sum.scoresText || '';
       } else {
         resumeSec.classList.add('hidden');
         if (discardBtn) discardBtn.classList.add('hidden');
@@ -2082,7 +2127,8 @@
     browserStats.recentGames = browserStats.recentGames.slice(0, 10);
     saveBrowserStats();
     recordDailyProgress(state, didWin, Number(mySeat.score) || 0);
-    clearSavedActiveMatch();
+    // Finishing Rack Practice, a live mode or a multiplayer match leaves the saved game alone.
+    if (activeMatchJournal) clearSavedActiveMatch();
   }
 
   function syncMpInDevToggleButtons() {
@@ -2444,9 +2490,11 @@
           actions: [],
           summary: buildSavedSummary(matchState)
         };
+        savedMatchError = '';
         saveActiveMatchJournal();
       } else {
-        clearSavedActiveMatch();
+        // This match can't be saved, so keep the earlier saved game for later.
+        activeMatchJournal = null;
       }
 
       el('board-loading').classList.add('hidden');
@@ -3316,7 +3364,7 @@
         btnBox.appendChild(rematchBtn);
       }
 
-      if (isReplayExportableMode(matchState.modeFamily)) {
+      if (isReplayExportableMode(matchState.modeFamily) && !isMultiplayerGuest()) {
         const exportBtn = document.createElement('button');
         exportBtn.type = 'button';
         exportBtn.className = 'btn btn-outlined btn-sm';
@@ -5128,7 +5176,7 @@
     const hideResign = isGridlock || isBoardClear || isPuzzle;
     el('btn-resign').classList.toggle('hidden', hideResign);
     el('btn-resign').disabled = !human;
-    const hideReplayExport = !isReplayExportableMode(fam);
+    const hideReplayExport = !isReplayExportableMode(fam) || isMultiplayerGuest();
     el('btn-export-replay-html')?.classList.toggle('hidden', hideReplayExport);
     el('btn-export-replay-json')?.classList.toggle('hidden', hideReplayExport);
     document.querySelector('#match-overflow-menu .m3-menu-divider')?.classList.toggle('hidden', hideResign);
@@ -5181,7 +5229,7 @@
 
     matchState = res.state;
     if (activeMatchJournal) {
-      activeMatchJournal.actions.push({ kind: 'ACTION', seatIndex: seatIdx, action: actionObj });
+      journalStep({ kind: 'ACTION', seatIndex: seatIdx, action: actionObj }, res);
       updateActiveMatchJournalSummary(matchState);
     }
     draftPlacements = [];
@@ -5293,15 +5341,7 @@
         } else {
           matchState = res.state;
           if (activeMatchJournal) {
-            if (res.appliedAction && typeof res.appliedAction === 'object') {
-              activeMatchJournal.actions.push({
-                kind: 'ACTION',
-                seatIndex: typeof res.appliedSeatIndex === 'number' ? res.appliedSeatIndex : -1,
-                action: res.appliedAction
-              });
-            } else {
-              activeMatchJournal.actions.push({ kind: 'AI_TURN', budgetMs: 1100 });
-            }
+            journalStep({ kind: 'AI_TURN', budgetMs: 1100 }, res);
             updateActiveMatchJournalSummary(matchState);
           }
           setCommentary(res.speaker, msg);
@@ -5530,6 +5570,8 @@
         return res;
       },
       onMatchStarted: ({ state }) => {
+        // A room's match belongs to its host; stop journaling whatever was being played here.
+        activeMatchJournal = null;
         closeModal('modal-multiplayer');
         setActiveScreen('match');
         el('board-loading').classList.add('hidden');
@@ -7583,25 +7625,19 @@
         }
         let restoredState = startRes.state;
         for (const step of (saved.actions || [])) {
-          let stepRes;
-          if (step.kind === 'ACTION' && step.action) {
-            stepRes = callJson(wasm.applySeatAction, typeof step.seatIndex === 'number' ? step.seatIndex : -1, JSON.stringify(step.action));
-          } else if (step.kind === 'AI_TURN') {
-            stepRes = callJson(wasm.computeAiTurn, Number(step.budgetMs) || 1100);
-          } else {
-            continue;
-          }
-          if (!stepRes.ok || !stepRes.state) {
+          const stepRes = callJson(wasm.replayStep, JSON.stringify(step));
+          if (!stepRes.ok) {
             throw new Error(stepRes.error || 'Saved game step could not be replayed');
           }
-          restoredState = stepRes.state;
         }
         const finalStateRes = callJson(wasm.getState);
         if (finalStateRes.ok && finalStateRes.state) {
           restoredState = finalStateRes.state;
         }
 
+        if (mp && mp.isActive()) mp.leaveRoom();
         stopTicker();
+        savedMatchError = '';
         activeMatchConfig = saved.activeMatchConfig ? { ...saved.activeMatchConfig } : { ...lastMatchConfig, ...cfg };
         activeMatchJournal = {
           version: 1,
@@ -7622,27 +7658,41 @@
         ensureTickerRunning();
         return true;
       } catch {
-        clearSavedActiveMatch();
+        // Keep the save: the cause may be temporary, such as a dictionary that failed to download.
+        activeMatchJournal = null;
         matchState = null;
+        savedMatchError = 'Could not open this game. It is still saved, so check your connection and try again.';
+        announceToScreenReader(savedMatchError);
         setActiveScreen('home');
         renderHomeScreen();
         return false;
       }
     };
 
+    let restoringSavedMatch = false;
     const resumeActiveMatch = async () => {
-      if (matchState) {
+      if (shouldOfferSavedMatch()) {
+        if (restoringSavedMatch) return;
+        restoringSavedMatch = true;
+        try {
+          await restoreSavedActiveMatch(savedActiveMatch);
+        } finally {
+          restoringSavedMatch = false;
+        }
+      } else if (matchState) {
         setActiveScreen('match');
-      } else if (savedActiveMatch) {
-        await restoreSavedActiveMatch(savedActiveMatch);
       }
     };
     el('btn-home-resume')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
       resumeActiveMatch();
     });
+    window.addEventListener?.('pagehide', () => {
+      if (activeMatchJournal && unsavedTickMs > 0) updateActiveMatchJournalSummary(matchState);
+    });
     el('btn-home-resume-discard')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
+      savedMatchError = '';
       clearSavedActiveMatch();
       renderHomeScreen();
     });
