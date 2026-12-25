@@ -510,3 +510,8 @@ internal fun TurnTransferDialogsHost(
         )
     }
 }
+
+/** For news about something the current screen has no place for, such as a link that couldn't be opened. */
+internal fun showLongToast(context: android.content.Context, text: String) {
+    android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
+}

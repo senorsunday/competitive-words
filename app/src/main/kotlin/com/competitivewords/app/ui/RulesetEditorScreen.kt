@@ -1,6 +1,7 @@
 package com.competitivewords.app.ui
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -237,6 +238,42 @@ fun RulesetEditorScreen(
             shiftyLineShiftsEnabled = shiftyLineShiftsEnabled,
             shiftyRingRotationEnabled = shiftyRingRotationEnabled,
             shiftyRingCenterOnly = shiftyRingCenterOnly
+        )
+    }
+
+    // The rules as they were opened or last saved, so Back can tell whether it would drop changes. The
+    // override list's id is new on every build, and the dictionaries can still be loading.
+    fun rulesToCompare(): Ruleset = buildRuleset().let {
+        it.copy(wordOverrides = it.wordOverrides.copy(id = ""), lexiconRefs = emptyList())
+    }
+    var savedRules by remember(initial.id) { mutableStateOf(rulesToCompare()) }
+    var showDiscardConfirm by remember { mutableStateOf(false) }
+    fun requestBack() {
+        if (rulesToCompare() != savedRules) showDiscardConfirm = true else onBack()
+    }
+    BackHandler { requestBack() }
+
+    if (showDiscardConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDiscardConfirm = false },
+            modifier = Modifier.testTag("ruleset_discard_dialog"),
+            title = { Text(tr(R.string.ruleset_discard_title)) },
+            text = { Text(tr(R.string.ruleset_discard_body)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDiscardConfirm = false
+                        onBack()
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("ruleset_discard_btn")
+                ) { Text(tr(R.string.dup_leave_confirm_btn)) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDiscardConfirm = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text(tr(R.string.dup_leave_stay_btn)) }
+            }
         )
     }
 
@@ -1063,7 +1100,7 @@ fun RulesetEditorScreen(
             TopAppBar(
                 title = { Text(if (isCreatingNew) tr(R.string.ruleset_new_title) else tr(R.string.ruleset_edit_title)) },
                 navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                    IconButton(onClick = { requestBack() }, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, tr(R.string.action_back))
                     }
                 },
@@ -1100,7 +1137,10 @@ fun RulesetEditorScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedButton(
-                        onClick = { viewModel.saveRuleset(buildRuleset()) },
+                        onClick = {
+                            viewModel.saveRuleset(buildRuleset())
+                            savedRules = rulesToCompare()
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 52.dp)

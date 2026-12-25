@@ -141,7 +141,8 @@ class CloudTurnNotificationManager(private val context: Context) {
                     postNotification(
                         notificationId = TURN_NOTIF_BASE_ID + (room.id.hashCode() and 0x0FFF),
                         title = context.getString(R.string.notif_cloud_turn_title),
-                        body = context.getString(R.string.notif_cloud_turn_body, opponentNames, safeRoomCode)
+                        body = context.getString(R.string.notif_cloud_turn_body, opponentNames, safeRoomCode),
+                        roomId = room.id
                     )
                 }
 
@@ -157,7 +158,8 @@ class CloudTurnNotificationManager(private val context: Context) {
                         postNotification(
                             notificationId = JOIN_NOTIF_BASE_ID + (room.id.hashCode() and 0x0FFF),
                             title = context.getString(R.string.notif_cloud_join_title),
-                            body = context.getString(R.string.notif_cloud_join_body, newestMember, safeRoomCode)
+                            body = context.getString(R.string.notif_cloud_join_body, newestMember, safeRoomCode),
+                            roomId = room.id
                         )
                     }
                 }
@@ -199,7 +201,7 @@ class CloudTurnNotificationManager(private val context: Context) {
         channelCreated = true
     }
 
-    private fun postNotification(notificationId: Int, title: String, body: String) {
+    private fun postNotification(notificationId: Int, title: String, body: String, roomId: String) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(
                 context,
@@ -210,6 +212,7 @@ class CloudTurnNotificationManager(private val context: Context) {
         }
         val launchIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_CLOUD_ROOM_ID, roomId)
         }
         val pendingIntent = PendingIntent.getActivity(
             context,

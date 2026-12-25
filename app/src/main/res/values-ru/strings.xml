@@ -724,6 +724,10 @@
     <string name="dup_leave_dialog_body">У вас идёт активная партия в режиме дубликата. Вы сможете вернуться позже с главного экрана или начать новую.</string>
     <string name="dup_leave_confirm_btn">Выйти</string>
     <string name="dup_leave_stay_btn">Остаться</string>
+    <string name="live_leave_dialog_title">Выйти из этой игры?</string>
+    <string name="live_leave_dialog_body">Это живая игра с другими игроками, поэтому её нельзя оставить на потом.</string>
+    <string name="ruleset_discard_title">Выйти без сохранения?</string>
+    <string name="ruleset_discard_body">Изменения в этих правилах будут потеряны.</string>
     <string name="dup_sandbox_branch_note">Тренировочная ветка из разбора игры (без рейтинга)</string>
     <string name="dup_mystery_preview_note">Скрытые ? бонусы откроются после подтверждения хода.</string>
     <string name="preset_gallery_title">Популярные режимы</string>
@@ -863,6 +867,10 @@
     <string name="guest_upgrade_sync_body">У вас есть локальные партии, статистика или правила из гостевого режима. Сохранить их в аккаунте Google, чтобы не потерять на других устройствах?</string>
     <string name="guest_upgrade_sync_confirm">Синхронизировать</string>
     <string name="guest_upgrade_sync_later">Оставить локально</string>
+    <string name="link_open_failed">Не удалось открыть эту ссылку или код. Попросите новую.</string>
+    <string name="cloud_invite_sign_in_title">Войти, чтобы присоединиться?</string>
+    <string name="cloud_invite_sign_in_body">%1$s приглашает вас в облачную игру. Войдите, чтобы присоединиться.</string>
+    <string name="cloud_invite_not_now">Не сейчас</string>
     <string name="match_coach_top_missed_heading">Лучшие упущенные ходы</string>
     <string name="match_coach_top_missed_short">Упущено (%1$d)</string>
     <string name="lobby_cat_this_device">Это устройство</string>
@@ -922,6 +930,7 @@
     <string name="guide_four_way_body">Включите Влево (←) или Вверх (↑) в своих правилах или режиме Зеркала и палиндромы, чтобы составлять слова в четырёх направлениях. Когда активны противоположные направления, слова, верные в обе стороны, дают двойные очки (↔×2), а палиндромы — тройные (×3).</string>
     <string name="guide_modes_rating_title">Режимы игры, подсказки и рейтинг Эло</string>
     <string name="guide_modes_rating_body">Играйте офлайн против ИИ, в Солитере или на одном устройстве — либо войдите через Google для онлайн-матчей и облачной копии. Тренер подсказок отлично подходит для обучения и автоматически делает партию нерейтинговой, чтобы Эло оставался честным.</string>
+    <string name="guide_modes_rating_body_no_cloud">Играйте офлайн против ИИ, в Солитере или на одном устройстве либо с друзьями по Wi-Fi, через Nearby или по коду комнаты (ретранслятор). Тренер подсказок отлично подходит для обучения и автоматически делает партию нерейтинговой, чтобы Эло оставался честным.</string>
     <string name="theme_board_mirror_prism">Зеркальная призма</string>
     <string name="ach_hint_free_streak_5_title">Чистый тактик</string>
     <string name="ach_hint_free_streak_5_desc">Выиграйте 5 рейтинговых матчей подряд без единой подсказки.</string>
@@ -1155,6 +1164,7 @@
     <string name="nfc_read_error">Не удалось считать NFC — подержите секунду неподвижно и повторите.</string>
     <string name="nfc_write_error">Не удалось записать NFC-метку — проверьте, что она перезаписываемая и достаточно объёмная.</string>
     <string name="nfc_uhf_joined_invite_status">Загружено приглашение в игру от %1$s.</string>
+    <string name="cloud_invite_unavailable">Это приглашение в облачную игру, которой нет в этой версии приложения. Попросите у хоста код комнаты (ретранслятор).</string>
     <string name="nfc_uhf_web_url_status">Откройте %1$s в браузере в той же сети Wi-Fi, чтобы присоединиться.</string>
     <string name="status_lan_connecting">Подключение к LAN-хосту %1$s…</string>
     <string name="uhf_join_dialog_title">UHF-аудиоподключение</string>
@@ -1437,6 +1447,7 @@
     <string name="settings_clear_local_btn">Очистить локальные данные и статистику</string>
     <string name="settings_clear_local_title">Очистить локальные данные?</string>
     <string name="settings_clear_local_body">Навсегда удаляет локальную историю матчей, статистику, достижения, ежедневный прогресс, сохранённые партии, рекорды Растущего поля и Банк слов на этом устройстве. Облачный аккаунт не затронут.</string>
+    <string name="settings_clear_local_body_no_cloud">Навсегда удаляет локальную историю матчей, статистику, достижения, ежедневный прогресс, сохранённые партии, рекорды Растущего поля и Банк слов на этом устройстве.</string>
     <string name="settings_clear_local_include_rulesets">Также удалить пользовательские правила и схемы полей</string>
     <string name="settings_clear_local_confirm">Очистить</string>
     <string name="settings_clear_local_done">Локальные данные и статистика очищены.</string>
@@ -2458,6 +2469,7 @@
     <string name="mode_setup_tab_multiplayer">Мультиплеер</string>
     <string name="mode_setup_mp_card_title">Играть с друзьями</string>
     <string name="mode_setup_mp_card_desc">Создайте комнату или подключитесь через облако, локальный Wi-Fi, браузер, Nearby, USB, QR/NFC или SMS с уже выбранными правилами.</string>
+    <string name="mode_setup_mp_card_desc_no_cloud">Создайте комнату или подключитесь через код комнаты (ретранслятор), локальный Wi-Fi, браузер, Nearby, USB, QR/NFC или SMS с уже выбранными правилами.</string>
     <string name="mode_setup_mp_open_lobby_btn">Открыть лобби мультиплеера</string>
     <string name="gb_chase_mode_badge">Сложный • Погоня</string>
     <string name="gb_hard_variant_outer">Внешний распад</string>

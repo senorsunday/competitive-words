@@ -667,7 +667,10 @@ internal fun ModeMultiplayerLobbyCard(
                         modifier = Modifier.semantics { heading() }
                     )
                     Text(
-                        text = tr(R.string.mode_setup_mp_card_desc),
+                        text = tr(
+                            if (LocalCloudAccountAvailable.current) R.string.mode_setup_mp_card_desc
+                            else R.string.mode_setup_mp_card_desc_no_cloud
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

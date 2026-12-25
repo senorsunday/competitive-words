@@ -724,6 +724,10 @@
     <string name="dup_leave_dialog_body">Tienes una partida en Modo Duplicado en curso. Puedes volver más tarde desde la pantalla de inicio o empezar una nueva.</string>
     <string name="dup_leave_confirm_btn">Salir</string>
     <string name="dup_leave_stay_btn">Quedarse</string>
+    <string name="live_leave_dialog_title">¿Salir de esta partida?</string>
+    <string name="live_leave_dialog_body">Es una partida en vivo con otros jugadores, así que no se puede guardar para más tarde.</string>
+    <string name="ruleset_discard_title">¿Salir sin guardar?</string>
+    <string name="ruleset_discard_body">Se perderán los cambios que hiciste en estas reglas.</string>
     <string name="dup_sandbox_branch_note">Práctica desde la revisión de partida (sin puntuación)</string>
     <string name="dup_mystery_preview_note">Las casillas ? misteriosas se revelan al confirmar la jugada.</string>
     <string name="preset_gallery_title">Modos destacados</string>
@@ -863,6 +867,10 @@
     <string name="guest_upgrade_sync_body">Tienes partidas, estadísticas o reglas guardadas en Modo Invitado. ¿Quieres respaldarlas ahora en tu cuenta de Google para mantenerlas seguras entre dispositivos?</string>
     <string name="guest_upgrade_sync_confirm">Sincronizar ahora</string>
     <string name="guest_upgrade_sync_later">Mantener solo aquí</string>
+    <string name="link_open_failed">No se pudo abrir este enlace o código. Pide uno nuevo.</string>
+    <string name="cloud_invite_sign_in_title">¿Iniciar sesión para unirte?</string>
+    <string name="cloud_invite_sign_in_body">%1$s te invitó a una partida en la nube. Inicia sesión para unirte.</string>
+    <string name="cloud_invite_not_now">Ahora no</string>
     <string name="match_coach_top_missed_heading">Mejores jugadas perdidas</string>
     <string name="match_coach_top_missed_short">Perdidas (%1$d)</string>
     <string name="lobby_cat_this_device">Este dispositivo</string>
@@ -922,6 +930,7 @@
     <string name="guide_four_way_body">Activa Izquierda (←) o Arriba (↑) en Reglas personalizadas o en el modo Espejo y palíndromos para formar palabras en hasta cuatro direcciones. Cuando dos direcciones opuestas están activas, las palabras válidas en ambos sentidos puntúan doble (↔×2) y los palíndromos puntúan triple (×3).</string>
     <string name="guide_modes_rating_title">Modos de juego, pistas y Elo</string>
     <string name="guide_modes_rating_body">Juega al instante sin conexión contra la IA, en Solitario o Pasar y jugar, o inicia sesión con Google para partidas en línea y copia en la nube. Usar el entrenador de pistas ayuda a aprender y marca esa partida sin Elo para mantener la clasificación justa.</string>
+    <string name="guide_modes_rating_body_no_cloud">Juega al instante sin conexión contra la IA, en Solitario o Pasar y jugar, o reta a tus amigos por Wi-Fi, cercanía o un código de sala relay. Usar el entrenador de pistas ayuda a aprender y marca esa partida sin Elo para mantener la clasificación justa.</string>
     <string name="theme_board_mirror_prism">Prisma espejo</string>
     <string name="ach_hint_free_streak_5_title">Táctico puro</string>
     <string name="ach_hint_free_streak_5_desc">Gana 5 partidas clasificatorias seguidas sin usar pistas.</string>
@@ -1155,6 +1164,7 @@
     <string name="nfc_read_error">No se pudo leer NFC — mantén los dispositivos juntos un segundo e inténtalo de nuevo.</string>
     <string name="nfc_write_error">No se pudo grabar la etiqueta NFC — verifica que sea grabable y tenga espacio suficiente.</string>
     <string name="nfc_uhf_joined_invite_status">Invitación de partida cargada de %1$s.</string>
+    <string name="cloud_invite_unavailable">Esta invitación es para una partida en la nube, que esta versión de la app no incluye. Pide al anfitrión un código de sala relay.</string>
     <string name="nfc_uhf_web_url_status">Abre %1$s en un navegador en el mismo Wi-Fi para unirte.</string>
     <string name="status_lan_connecting">Conectando al anfitrión LAN %1$s…</string>
     <string name="uhf_join_dialog_title">Unión y baliza de audio UHF</string>
@@ -1437,6 +1447,7 @@
     <string name="settings_clear_local_btn">Borrar datos locales y estadísticas</string>
     <string name="settings_clear_local_title">¿Borrar datos locales?</string>
     <string name="settings_clear_local_body">Esto elimina permanentemente el historial local, estadísticas, logros, progreso diario, partidas guardadas, récords de Tablero Creciente y tu Banco de Palabras en este dispositivo. Tu cuenta en la nube no se ve afectada.</string>
+    <string name="settings_clear_local_body_no_cloud">Esto elimina permanentemente el historial local, estadísticas, logros, progreso diario, partidas guardadas, récords de Tablero Creciente y tu Banco de Palabras en este dispositivo.</string>
     <string name="settings_clear_local_include_rulesets">Eliminar también reglas y patrones de tablero personalizados</string>
     <string name="settings_clear_local_confirm">Borrar datos</string>
     <string name="settings_clear_local_done">Datos locales y estadísticas borrados.</string>
@@ -2456,6 +2467,7 @@
     <string name="mode_setup_tab_multiplayer">Multijugador</string>
     <string name="mode_setup_mp_card_title">Jugar con amigos</string>
     <string name="mode_setup_mp_card_desc">Crea o únete a una sala en vivo por nube en línea, Wi-Fi en la misma sala, navegador, cercanía, USB, QR/NFC o SMS con tus ajustes preseleccionados.</string>
+    <string name="mode_setup_mp_card_desc_no_cloud">Crea o únete a una sala en vivo por código de sala relay, Wi-Fi en la misma sala, navegador, cercanía, USB, QR/NFC o SMS con tus ajustes preseleccionados.</string>
     <string name="mode_setup_mp_open_lobby_btn">Abrir sala multijugador</string>
     <string name="gb_chase_mode_badge">Difícil • Persecución</string>
     <string name="gb_hard_variant_outer">Deterioro exterior</string>

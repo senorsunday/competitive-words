@@ -270,6 +270,39 @@
     } catch {}
   }
 
+  // True once a game holds something worth keeping: a move, not only a running clock.
+  function journalHasProgress(journal) {
+    return Boolean(journal?.actions?.some((step) => step.kind !== 'TICK')) || Number(journal?.summary?.turnNumber) > 1;
+  }
+
+  // Asks before a new or resumed game takes the player out of their room, which also ends it for the
+  // guests when they are the host. True means go ahead.
+  function confirmLeavingRoom() {
+    if (!mp?.isActive()) return true;
+    return window.confirm(mp.isHost()
+      ? 'This closes your room and ends the game for everyone in it. Continue?'
+      : 'This takes you out of the room you are in. Continue?');
+  }
+
+  // Asks before starting [gameMode] throws away an unfinished game. The browser keeps one saved game, so a
+  // game that can be saved replaces it; a game that can't be saved is gone once another one starts.
+  function confirmReplacingGame(gameMode, customDictFile) {
+    const willBeSaved = isPersistableMode(gameMode) && !customDictFile;
+    const replaced = activeMatchJournal || savedActiveMatch;
+    if (willBeSaved && journalHasProgress(replaced)) {
+      return window.confirm(
+        `Starting a new game replaces your unfinished game (${replaced.summary?.title || 'Saved Match'}, turn ${replaced.summary?.turnNumber || 1}). Continue?`
+      );
+    }
+    const losesUnsavedGame = !activeMatchJournal && !mp?.isActive() && !hasLostHostedMatch() &&
+      matchState?.status === 'IN_PROGRESS' && matchState.modeFamily !== 'RACK_PRACTICE' &&
+      (matchState.seats || []).some((seat) => Number(seat.score) !== 0);
+    if (losesUnsavedGame) {
+      return window.confirm('This game can’t be saved, so starting another one ends it. Continue?');
+    }
+    return true;
+  }
+
   function buildSavedSummary(state) {
     return {
       title: state?.rulesetName || 'Saved Match',
@@ -644,6 +677,82 @@
     } else {
       ensureTickerRunning();
     }
+    scheduleHistorySync();
+  }
+
+  // ---- Browser Back ----
+  // Each layer above Home (the match, then every open window) has one browser history entry, so Back
+  // closes the top window, then leaves the match for Home, and only then leaves the site. An entry
+  // records how many layers were open when it was added.
+  let historyDepth = 0;
+  let historySyncQueued = false;
+  let historyTraversing = false;
+
+  function supportsHistory() {
+    return typeof window.history?.pushState === 'function';
+  }
+
+  function openLayerCount() {
+    return (activeScreen === 'match' ? 1 : 0) + getOpenModals().length;
+  }
+
+  function initBrowserHistory() {
+    if (!supportsHistory()) return;
+    // After a reload the page starts at Home again, whatever layers this entry had.
+    window.history.replaceState({ ...(window.history.state || {}), cwDepth: 0 }, '');
+    historyDepth = 0;
+    window.addEventListener('popstate', handleHistoryPop);
+  }
+
+  // Waits for the current event to finish, so closing one window and opening another is one change.
+  function scheduleHistorySync() {
+    if (historySyncQueued || !supportsHistory()) return;
+    historySyncQueued = true;
+    setTimeout(() => {
+      historySyncQueued = false;
+      syncBrowserHistory();
+    }, 0);
+  }
+
+  function syncBrowserHistory() {
+    if (historyTraversing) return;
+    const wanted = openLayerCount();
+    while (historyDepth < wanted) {
+      historyDepth += 1;
+      window.history.pushState({ cwDepth: historyDepth }, '');
+    }
+    if (historyDepth > wanted) {
+      historyTraversing = true;
+      window.history.go(wanted - historyDepth);
+    }
+  }
+
+  function handleHistoryPop(ev) {
+    if (typeof ev.state?.cwDepth !== 'number') {
+      // An in-page link such as "Skip to main content" added this entry; it belongs to the open layer.
+      window.history.replaceState({ cwDepth: historyDepth }, '');
+      return;
+    }
+    historyDepth = ev.state.cwDepth;
+    if (historyTraversing) {
+      historyTraversing = false;
+    } else {
+      while (openLayerCount() > historyDepth && closeTopLayer()) { /* one layer per step */ }
+    }
+    // Puts entries back for a layer that couldn't be closed, and undoes Forward to a closed one.
+    scheduleHistorySync();
+  }
+
+  function closeTopLayer() {
+    const topModal = getTopOpenModal();
+    if (topModal) {
+      if (!DISMISSIBLE_MODAL_IDS.includes(topModal.id)) return false;
+      closeModal(topModal.id);
+      return true;
+    }
+    if (activeScreen !== 'match') return false;
+    setActiveScreen('home');
+    return true;
   }
 
   function setActiveHomeTab(tabId) {
@@ -2372,6 +2481,9 @@
   }
 
   async function startModeSession(config, isMultiplayerHostStart = false) {
+    if (!isMultiplayerHostStart && !(confirmLeavingRoom() && confirmReplacingGame(config?.gameMode, config?.customDictFile))) {
+      return { ok: false, cancelled: true };
+    }
     const reqGen = ++setupRequestGeneration;
     const prevMatchState = matchState;
     const prevScreen = activeScreen;
@@ -4844,6 +4956,7 @@
     if (existingIdx >= 0) openModalStack.splice(existingIdx, 1);
     openModalStack.push(modalId);
     syncBackgroundModalInert();
+    scheduleHistorySync();
 
     const target = focusTarget || getModalFocusableElements(modal)[0] || modal.querySelector?.('.modal-card') || modal;
     if (target) {
@@ -4865,6 +4978,7 @@
     if (idx >= 0) openModalStack.splice(idx, 1);
     if (modalId === 'modal-new-match') clearPendingCustomDict();
     syncBackgroundModalInert();
+    scheduleHistorySync();
 
     if (!wasOpen) return;
     const nextTop = getTopOpenModal();
@@ -7755,6 +7869,7 @@
     // Home Resume Card (in-memory live match OR persisted reload recovery)
     const restoreSavedActiveMatch = async (saved) => {
       if (!saved || !saved.config) return false;
+      if (!confirmLeavingRoom()) return false;
       try {
         setActiveScreen('match');
         el('board-loading')?.classList.remove('hidden');
@@ -7859,8 +7974,15 @@
     window.addEventListener?.('pagehide', () => {
       if (activeMatchJournal && unsavedTickMs > 0) updateActiveMatchJournalSummary(matchState);
     });
+    // Closing the page ends a live room, and the guests lose the game when the host does it.
+    window.addEventListener?.('beforeunload', (ev) => {
+      if (!mp?.isActive()) return;
+      ev.preventDefault();
+      ev.returnValue = '';
+    });
     el('btn-home-resume-discard')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
+      if (!window.confirm('Delete this saved game? You can’t get it back.')) return;
       savedMatchError = '';
       clearSavedActiveMatch();
       renderHomeScreen();
@@ -8671,6 +8793,7 @@
     loadDisplayPrefs();
     initMultiplayer();
     bindUiEvents();
+    initBrowserHistory();
     catalog = callJson(wasm.init, Date.now());
     populateDisplayModal();
     setColorMode(initialThemePref);

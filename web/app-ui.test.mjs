@@ -561,8 +561,9 @@ test('app.js launches Growing Board Chase from Android-matched Home Mode Launche
   assert.equal(centerCell.classList.contains('decay-danger'), true);
 });
 
-async function bootApp(searchQuery = '', initialStorage = null) {
+async function bootApp(searchQuery = '', initialStorage = null, prepareWindow = null) {
   const ctx = buildDomFromIndexHtml(searchQuery);
+  prepareWindow?.(ctx.sandbox.window);
   if (initialStorage) {
     for (const [k, v] of Object.entries(initialStorage)) {
       ctx.localStorage.setItem(k, v);
@@ -2928,4 +2929,157 @@ test('Two people sharing a device with a computer player get the Pass to screen'
   assert.equal(await waitForCondition(handoffShown, 200), true, 'The first person must be prompted after the computer plays');
   byId.get('btn-handoff-reveal').click();
   assert.equal(byId.get('rack-row').children.length, 7);
+});
+
+/** Browser history for one tab: go() lands in a later task and fires popstate, as in a real browser. */
+function fakeHistory(win) {
+  const entries = [{ state: null }];
+  let index = 0;
+  const pop = () => win.dispatchEvent({ type: 'popstate', state: entries[index].state });
+  return {
+    get state() { return entries[index].state; },
+    get index() { return index; },
+    leftSite: false,
+    pushState(state) { entries.splice(++index, Infinity, { state }); },
+    replaceState(state) { entries[index] = { state }; },
+    go(delta) {
+      setTimeout(() => {
+        if (index + delta < 0) { this.leftSite = true; return; }
+        index = Math.min(index + delta, entries.length - 1);
+        pop();
+      }, 0);
+    },
+    back() { this.go(-1); },
+    followInPageLink() { entries.splice(++index, Infinity, { state: null }); pop(); }
+  };
+}
+
+const settle = () => new Promise((r) => setTimeout(r, 30));
+
+test('The browser Back button closes the top window, then the match, and only then leaves the site', async () => {
+  const { sandbox, byId } = await bootApp('', {}, (win) => { win.history = fakeHistory(win); });
+  const { history } = sandbox.window;
+  const shown = (id) => !byId.get(id).classList.contains('hidden');
+  const back = async () => { history.back(); await settle(); };
+
+  byId.get('btn-home-new-game').click();
+  await settle();
+  assert.equal(history.index, 1);
+  byId.get('btn-quick-play').click();
+  assert.equal(await waitForCondition(() => shown('screen-match') && byId.get('rack-row').children.length === 7), true);
+  await settle();
+  assert.equal(history.index, 1, 'Swapping the New game window for the match keeps one entry');
+
+  byId.get('btn-display').click();
+  await settle();
+  assert.equal(history.index, 2);
+  await back();
+  assert.equal(shown('modal-display'), false);
+  assert.equal(shown('screen-match'), true);
+
+  // Closing a window with its own button takes its entry away too, so no Back press does nothing.
+  byId.get('btn-display').click();
+  await settle();
+  byId.get('modal-display').dispatchEvent({ type: 'click', target: byId.get('modal-display') });
+  await settle();
+  assert.equal(shown('modal-display'), false);
+  assert.equal(history.index, 1);
+
+  // "Skip to main content" adds an entry of the browser's own; it must not close the match.
+  history.followInPageLink();
+  await settle();
+  assert.equal(shown('screen-match'), true);
+
+  byId.get('btn-back-home').click();
+  await settle();
+  assert.equal(shown('screen-home'), true);
+  assert.equal(history.index, 0);
+
+  byId.get('btn-home-resume').click();
+  await settle();
+  await back();
+  assert.equal(shown('screen-home'), true);
+  assert.equal(history.leftSite, false);
+  await back();
+  assert.equal(history.leftSite, true);
+});
+
+test('The app asks before it replaces or deletes an unfinished game', async () => {
+  const { sandbox, byId, document, localStorage } = await bootApp('');
+  const questions = [];
+  let answer = false;
+  const record = (win) => { win.confirm = (q) => { questions.push(q); return answer; }; };
+  record(sandbox.window);
+  const saved = () => JSON.parse(localStorage.getItem('cw-active-match') || 'null');
+
+  byId.get('btn-quick-play').click();
+  assert.equal(await waitForCondition(() => saved() !== null), true);
+  const untouched = saved().config.seed;
+  await new Promise((r) => setTimeout(r, 5));
+  byId.get('btn-back-home').click();
+  byId.get('btn-quick-play').click();
+  assert.equal(await waitForCondition(() => saved().config.seed !== untouched), true);
+  assert.deepEqual(questions, [], 'A game with no moves is replaced without a question');
+
+  await waitForCondition(() => !byId.get('btn-pass').disabled);
+  byId.get('btn-pass').click();
+  assert.equal(await waitForCondition(() => saved().actions.length > 0), true);
+  const played = saved().config.seed;
+  byId.get('btn-back-home').click();
+  byId.get('btn-quick-play').click();
+  await settle();
+  assert.equal(questions.length, 1);
+  assert.match(questions[0], /replaces your unfinished game/);
+  assert.equal(saved().config.seed, played, 'Cancel keeps the game');
+  assert.equal(byId.get('screen-home').classList.contains('hidden'), false);
+
+  // A game that is never saved leaves the saved one alone, so there is nothing to ask.
+  document.querySelector('[data-quick-launch="SPEED_BLITZ"]').click();
+  assert.equal(await waitForCondition(() => !byId.get('screen-match').classList.contains('hidden')), true);
+  assert.equal(questions.length, 1);
+  assert.equal(saved().config.seed, played);
+  // Leaving the round stops its clock, which would otherwise keep this test process alive.
+  byId.get('btn-back-home').click();
+
+  const later = await bootApp('', { 'cw-active-match': localStorage.getItem('cw-active-match') });
+  record(later.sandbox.window);
+  later.byId.get('btn-home-resume-discard').click();
+  assert.match(questions.at(-1), /Delete this saved game/);
+  assert.ok(later.localStorage.getItem('cw-active-match'));
+  answer = true;
+  later.byId.get('btn-home-resume-discard').click();
+  assert.equal(later.localStorage.getItem('cw-active-match'), null);
+});
+
+test('The app asks before a new game or a closed page ends a live room', async () => {
+  let inRoom = true;
+  let left = 0;
+  class RoomManager extends CwMultiplayerManager {
+    isActive() { return inRoom; }
+    isHost() { return true; }
+    leaveRoom() { left += 1; inRoom = false; }
+  }
+  const { sandbox, byId } = await bootApp('', {}, (win) => { win.CwMultiplayerManager = RoomManager; });
+  const questions = [];
+  let answer = false;
+  sandbox.window.confirm = (q) => { questions.push(q); return answer; };
+
+  const closing = () => {
+    let asked = false;
+    sandbox.window.dispatchEvent({ type: 'beforeunload', preventDefault() { asked = true; } });
+    return asked;
+  };
+  assert.equal(closing(), true);
+
+  byId.get('btn-quick-play').click();
+  await settle();
+  assert.equal(questions.length, 1);
+  assert.match(questions[0], /ends the game for everyone/);
+  assert.equal(left, 0);
+
+  answer = true;
+  byId.get('btn-quick-play').click();
+  assert.equal(await waitForCondition(() => left === 1), true);
+  assert.equal(closing(), false);
+  byId.get('btn-back-home').click();
 });

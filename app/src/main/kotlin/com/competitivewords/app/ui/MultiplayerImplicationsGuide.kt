@@ -240,7 +240,7 @@ private val ALL_MULTIPLAYER_IMPLICATIONS: List<MultiplayerOptionImplication> = l
 /**
  * Full-screen interactive reference dialog comparing power/battery, audio/human & pet audibility,
  * security & historical wireless/protocol vulnerabilities, privacy/permissions, and Elo impact
- * for all 11 multiplayer and turn-transfer options.
+ * for all 11 multiplayer and turn-transfer options (without Cloud Games when this build can't sign in).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -248,18 +248,24 @@ fun MultiplayerImplicationsDialog(
     highlightMode: ConnectionMode? = null,
     onDismiss: () -> Unit
 ) {
+    val cloudAccountAvailable = LocalCloudAccountAvailable.current
+    val options = remember(cloudAccountAvailable) {
+        ALL_MULTIPLAYER_IMPLICATIONS.filter {
+            cloudAccountAvailable || it.connectionMode != ConnectionMode.FIREBASE_CLOUD
+        }
+    }
     var selectedFilter by remember { mutableStateOf(ImplicationFilter.ALL) }
     val initialExpanded = remember(highlightMode) {
-        val highlighted = ALL_MULTIPLAYER_IMPLICATIONS.firstOrNull { it.connectionMode == highlightMode }?.id
-        if (highlighted != null) setOf(highlighted) else setOf(ALL_MULTIPLAYER_IMPLICATIONS.first().id)
+        val highlighted = options.firstOrNull { it.connectionMode == highlightMode }?.id
+        if (highlighted != null) setOf(highlighted) else setOf(options.first().id)
     }
     var expandedIds by remember(highlightMode) { mutableStateOf(initialExpanded) }
 
-    val filteredItems = remember(selectedFilter, highlightMode) {
+    val filteredItems = remember(options, selectedFilter, highlightMode) {
         val base = if (selectedFilter == ImplicationFilter.ALL) {
-            ALL_MULTIPLAYER_IMPLICATIONS
+            options
         } else {
-            ALL_MULTIPLAYER_IMPLICATIONS.filter { it.filter == selectedFilter }
+            options.filter { it.filter == selectedFilter }
         }
         // Keep highlighted mode at top when viewing All so users immediately see their selected option
         if (selectedFilter == ImplicationFilter.ALL && highlightMode != null) {

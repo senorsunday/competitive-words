@@ -71,7 +71,15 @@ fun LobbyScreen(
     onGrowingBoardMatchStarted: () -> Unit = onMatchStarted,
     onFreeForAllMatchStarted: () -> Unit = onMatchStarted,
     onSpecialModeMatchStarted: () -> Unit = onMatchStarted,
-    onRequestSignIn: () -> Unit = {}
+    onRequestSignIn: () -> Unit = {},
+    /** Opens whatever a scan, tap or pasted code imported, by its route. */
+    onOpenRoute: (String) -> Unit = { route ->
+        when (route) {
+            "match" -> onMatchStarted()
+            "item_mode" -> onItemModeMatchStarted()
+            "growing_board" -> onGrowingBoardMatchStarted()
+        }
+    }
 ) {
     val res = LocalAppResources.current
     var joinCodeInput by remember { mutableStateOf("") }
@@ -79,7 +87,15 @@ fun LobbyScreen(
     var showManualInviteFallback by remember { mutableStateOf(false) }
     var editingAiSeat by remember { mutableStateOf<PlayerSeat?>(null) }
     var showCapacityWarning by remember { mutableStateOf(false) }
-    var navigatedToOnlineMatchId by remember { mutableStateOf<String?>(null) }
+    // A match that was already running when this screen opened must not pull the player back into it.
+    var navigatedToOnlineMatchId by remember {
+        mutableStateOf(
+            uiState.activeMatch?.matchId?.takeIf { id ->
+                id == uiState.liveP2pMatchId ||
+                    uiState.activeFirebaseRoom?.let { it.status == RoomStatus.IN_PROGRESS && it.matchId == id } == true
+            }
+        )
+    }
     var navigatedToItemSessionId by remember { mutableStateOf(uiState.itemModeSession?.sessionId) }
     var navigatedToGrowingSessionId by remember { mutableStateOf(uiState.growingBoardSession?.sessionId) }
     var navigatedToFfaSessionId by remember { mutableStateOf(uiState.freeForAllSession?.sessionId) }
@@ -107,6 +123,14 @@ fun LobbyScreen(
     var usbHostIpInput by remember { mutableStateOf("") }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val cloudAccountAvailable = LocalCloudAccountAvailable.current
+
+    // A saved or imported Cloud match can leave Cloud selected in a build that has no Cloud Games.
+    LaunchedEffect(cloudAccountAvailable, uiState.connectionMode) {
+        if (!cloudAccountAvailable && uiState.connectionMode == ConnectionMode.FIREBASE_CLOUD) {
+            viewModel.setConnectionMode(ConnectionMode.INTERNET_WEBRTC)
+        }
+    }
 
     val activeFbRoom = uiState.activeFirebaseRoom
     val activeMatchId = uiState.activeMatch?.matchId
@@ -1064,7 +1088,11 @@ fun LobbyScreen(
                             Text(tr(R.string.mp_guide_short_btn))
                         }
                     }
-                    val activeCategory = when {
+                    // Remote Free-for-All runs only through Cloud Games.
+                    val categories = LobbyCategory.entries.filter {
+                        it != LobbyCategory.ONLINE || cloudAccountAvailable || !isFreeForAll
+                    }
+                    val selectedCategory = when {
                         isFreeForAll && uiState.ffaOnlineRoom != null -> LobbyCategory.ONLINE
                         isFreeForAll && uiState.ffaSameRoom.isActive -> LobbyCategory.SAME_ROOM_WIFI
                         uiState.connectionMode == ConnectionMode.PASS_AND_PLAY -> LobbyCategory.THIS_DEVICE
@@ -1075,13 +1103,14 @@ fun LobbyScreen(
                             uiState.connectionMode == ConnectionMode.UHF_RADIO -> LobbyCategory.SAME_ROOM_WIFI
                         else -> LobbyCategory.ONLINE
                     }
+                    val activeCategory = selectedCategory.takeIf { it in categories } ?: LobbyCategory.THIS_DEVICE
 
                     SingleChoiceSegmentedButtonRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("lobby_category_tabs")
                     ) {
-                        LobbyCategory.entries.forEachIndexed { index, category ->
+                        categories.forEachIndexed { index, category ->
                             val selected = activeCategory == category
                             val labelRes = when (category) {
                                 LobbyCategory.THIS_DEVICE -> R.string.lobby_cat_this_device
@@ -1107,7 +1136,7 @@ fun LobbyScreen(
                                 },
                                 shape = SegmentedButtonDefaults.itemShape(
                                     index = index,
-                                    count = LobbyCategory.entries.size
+                                    count = categories.size
                                 ),
                                 modifier = Modifier
                                     .defaultMinSize(minHeight = 48.dp)
@@ -1234,8 +1263,8 @@ fun LobbyScreen(
                             ConnectionMode.USB_DIRECT,
                             ConnectionMode.UHF_RADIO
                         )
-                        LobbyCategory.ONLINE -> listOf(
-                            ConnectionMode.FIREBASE_CLOUD,
+                        LobbyCategory.ONLINE -> listOfNotNull(
+                            ConnectionMode.FIREBASE_CLOUD.takeIf { cloudAccountAvailable },
                             ConnectionMode.INTERNET_WEBRTC,
                             ConnectionMode.SMS_MMS_RCS
                         )
@@ -1821,12 +1850,9 @@ fun LobbyScreen(
                             if (showImportTurnDialog) {
                                 MessageTurnImportDialog(
                                     onImport = { raw ->
-                                        val isItem = com.competitivewords.app.firebase.ItemModeSessionCodec.isItemTurnCode(raw)
-                                        val ok = viewModel.importMessageTurn(raw)
-                                        if (ok) {
-                                            if (isItem) onItemModeMatchStarted() else onMatchStarted()
-                                        }
-                                        ok
+                                        val route = viewModel.importMessageTurnRoute(raw)
+                                        route?.let(onOpenRoute)
+                                        route != null
                                     },
                                     onDismiss = { showImportTurnDialog = false }
                                 )
@@ -1918,7 +1944,7 @@ fun LobbyScreen(
                             uiState.webHostUrls,
                             uiState.activeRuleset,
                             uiState.uhfBand
-                        ) { viewModel.buildJoinInviteForCurrentLobby() }
+                        ) { viewModel.buildJoinInviteForCurrentLobby(newRoom = true) }
                         val code = remember(invite) { com.competitivewords.core.util.JoinInviteCodec.encode(invite) }
                         val uri = remember(code) { com.competitivewords.core.util.JoinInviteCodec.buildDeepLink(code) }
                         NfcJoinAndHandoffDialog(
@@ -1927,11 +1953,7 @@ fun LobbyScreen(
                             outboundDeepLinkUri = uri,
                             onPayloadReceived = { payload ->
                                 val route = viewModel.applyJoinInvitePayload(payload)
-                                when (route) {
-                                    "match" -> onMatchStarted()
-                                    "item_mode" -> onItemModeMatchStarted()
-                                    "growing_board" -> onGrowingBoardMatchStarted()
-                                }
+                                route?.let(onOpenRoute)
                                 route != null
                             },
                             onDismiss = { showNfcJoinDialog = false }
@@ -1946,18 +1968,14 @@ fun LobbyScreen(
                             uiState.webHostUrls,
                             uiState.activeRuleset,
                             uiState.uhfBand
-                        ) { viewModel.buildJoinInviteForCurrentLobby() }
+                        ) { viewModel.buildJoinInviteForCurrentLobby(newRoom = true) }
                         UhfJoinDialog(
                             selectedBand = uiState.uhfBand,
                             onSelectBand = { viewModel.setUhfBand(it) },
                             outboundInvite = invite,
                             onInviteReceived = { decoded ->
                                 val route = viewModel.applyJoinInvite(decoded)
-                                when (route) {
-                                    "match" -> onMatchStarted()
-                                    "item_mode" -> onItemModeMatchStarted()
-                                    "growing_board" -> onGrowingBoardMatchStarted()
-                                }
+                                route?.let(onOpenRoute)
                             },
                             onTurnBytesReceived = { bytes ->
                                 val isItemBytes = com.competitivewords.app.firebase.ItemModeSessionCodec.decodeCompactBytes(bytes) != null
@@ -1985,7 +2003,7 @@ fun LobbyScreen(
                             uiState.usbDirectIp,
                             uiState.activeRuleset,
                             uiState.uhfBand
-                        ) { viewModel.buildJoinInviteForCurrentLobby() }
+                        ) { viewModel.buildJoinInviteForCurrentLobby(newRoom = true) }
                         val qrPayload = remember(invite) {
                             com.competitivewords.core.util.JoinInviteCodec.encode(invite)
                         }
@@ -2007,12 +2025,9 @@ fun LobbyScreen(
                             subtitle = tr(R.string.qr_scan_dialog_subtitle),
                             onScanned = { scanned ->
                                 showQrJoinScanDialog = false
-                                val route = viewModel.applyJoinInvitePayload(scanned)
-                                when (route) {
-                                    "match" -> onMatchStarted()
-                                    "item_mode" -> onItemModeMatchStarted()
-                                    "growing_board" -> onGrowingBoardMatchStarted()
-                                }
+                                viewModel.importOrExplain(onFailed = { showLongToast(context, it) }) {
+                                    viewModel.applyJoinInvitePayload(scanned)
+                                }?.let(onOpenRoute)
                             },
                             onDismiss = { showQrJoinScanDialog = false }
                         )
@@ -2031,17 +2046,9 @@ fun LobbyScreen(
                     if (showResumeMsgImportDialog) {
                         MessageTurnImportDialog(
                             onImport = { raw ->
-                                val isItem = com.competitivewords.app.firebase.ItemModeSessionCodec.isItemTurnCode(raw)
-                                val isGb = com.competitivewords.app.firebase.GrowingBoardSessionCodec.isGrowingBoardTurnCode(raw)
-                                val ok = viewModel.importMessageTurn(raw)
-                                if (ok) {
-                                    when {
-                                        isItem -> onItemModeMatchStarted()
-                                        isGb -> onGrowingBoardMatchStarted()
-                                        else -> onMatchStarted()
-                                    }
-                                }
-                                ok
+                                val route = viewModel.importMessageTurnRoute(raw)
+                                route?.let(onOpenRoute)
+                                route != null
                             },
                             onDismiss = { showResumeMsgImportDialog = false }
                         )

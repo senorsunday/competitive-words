@@ -415,87 +415,89 @@ fun MatchSyncMethodDialog(
                 }
 
                 // 1F. Firebase Cloud (Online)
-                SyncOptionCard(title = tr(R.string.conn_firebase_online)) {
-                    if (uiState.authenticatedUid.isNotBlank()) {
-                        if (uiState.firebaseBusy) {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        }
-                        uiState.firebaseError?.let { err ->
-                            Text(
-                                text = err,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                        Button(
-                            onClick = { viewModel.promoteActiveMatchToFirebaseCloud() },
-                            enabled = !uiState.firebaseBusy,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("sync_cloud_move_btn")
-                        ) {
-                            Icon(AppIcons.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(tr(R.string.sync_cloud_move_btn))
-                        }
-                        val activeCloudCode = uiState.activeFirebaseRoom?.roomCode.orEmpty()
-                        if (activeCloudCode.isNotBlank()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
+                if (LocalCloudAccountAvailable.current) {
+                    SyncOptionCard(title = tr(R.string.conn_firebase_online)) {
+                        if (uiState.authenticatedUid.isNotBlank()) {
+                            if (uiState.firebaseBusy) {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+                            uiState.firebaseError?.let { err ->
                                 Text(
-                                    text = "${tr(R.string.fb_room_code_label)}: $activeCloudCode",
+                                    text = err,
                                     style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.weight(1f)
+                                    color = MaterialTheme.colorScheme.error
                                 )
-                                IconButton(
-                                    onClick = { clipboard.setText(AnnotatedString(activeCloudCode)) },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .testTag("sync_cloud_copy_code_btn")
+                            }
+                            Button(
+                                onClick = { viewModel.promoteActiveMatchToFirebaseCloud() },
+                                enabled = !uiState.firebaseBusy,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("sync_cloud_move_btn")
+                            ) {
+                                Icon(AppIcons.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(tr(R.string.sync_cloud_move_btn))
+                            }
+                            val activeCloudCode = uiState.activeFirebaseRoom?.roomCode.orEmpty()
+                            if (activeCloudCode.isNotBlank()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(AppIcons.ContentCopy, contentDescription = tr(R.string.action_copy_link))
+                                    Text(
+                                        text = "${tr(R.string.fb_room_code_label)}: $activeCloudCode",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = { clipboard.setText(AnnotatedString(activeCloudCode)) },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("sync_cloud_copy_code_btn")
+                                    ) {
+                                        Icon(AppIcons.ContentCopy, contentDescription = tr(R.string.action_copy_link))
+                                    }
                                 }
                             }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedTextField(
-                                value = cloudCodeInput,
-                                onValueChange = { cloudCodeInput = it.trim().uppercase() },
-                                label = { Text(tr(R.string.fb_room_code_label)) },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("sync_cloud_code_input")
-                            )
-                            FilledTonalButton(
-                                onClick = {
-                                    if (cloudCodeInput.length >= 4) {
-                                        viewModel.joinFirebaseCloudRoomMidMatch(cloudCodeInput)
-                                    }
-                                },
-                                enabled = !uiState.firebaseBusy && cloudCodeInput.length >= 4,
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("sync_cloud_join_btn")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(tr(R.string.sync_cloud_join_btn))
+                                OutlinedTextField(
+                                    value = cloudCodeInput,
+                                    onValueChange = { cloudCodeInput = it.trim().uppercase() },
+                                    label = { Text(tr(R.string.fb_room_code_label)) },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("sync_cloud_code_input")
+                                )
+                                FilledTonalButton(
+                                    onClick = {
+                                        if (cloudCodeInput.length >= 4) {
+                                            viewModel.joinFirebaseCloudRoomMidMatch(cloudCodeInput)
+                                        }
+                                    },
+                                    enabled = !uiState.firebaseBusy && cloudCodeInput.length >= 4,
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("sync_cloud_join_btn")
+                                ) {
+                                    Text(tr(R.string.sync_cloud_join_btn))
+                                }
                             }
+                        } else {
+                            Text(
+                                text = tr(R.string.sync_cloud_signin_required),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                    } else {
-                        Text(
-                            text = tr(R.string.sync_cloud_signin_required),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
 

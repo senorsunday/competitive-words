@@ -85,6 +85,7 @@ fun HomeScreen(
     onOpenClearBag: () -> Unit = {},
     onOpenSpeedBlitz: () -> Unit = {},
     onOpenSpecialMode: (com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind?) -> Unit = {},
+    onResumeSpecialMode: () -> Unit = {},
     onOpenFinishedMatch: (matchId: String) -> Unit,
     onReplaySameTiles: (MatchHistoryEntry) -> Unit = {},
     onOpenLexicons: () -> Unit,
@@ -119,7 +120,7 @@ fun HomeScreen(
     @Composable
     fun HeroPlaySection() {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (isGuestMode) {
+            if (isGuestMode && LocalCloudAccountAvailable.current) {
                 GuestDisabledFeaturesCard(
                     onRequestSignIn = onRequestSignIn,
                     testTagPrefix = "home"
@@ -204,7 +205,8 @@ fun HomeScreen(
                                         onReadyForMatch = onResumeMatch,
                                         onOpenWaitingLobby = onOpenLobby,
                                         onReadyForItemMode = onOpenItemMode,
-                                        onReadyForGrowingBoard = onOpenGrowingBoard
+                                        onReadyForGrowingBoard = onOpenGrowingBoard,
+                                        onFailed = { showLongToast(context, it) }
                                     )
                                 }
                         ) {
@@ -282,7 +284,8 @@ fun HomeScreen(
                                             onReadyForMatch = onResumeMatch,
                                             onOpenWaitingLobby = onOpenLobby,
                                             onReadyForItemMode = onOpenItemMode,
-                                            onReadyForGrowingBoard = onOpenGrowingBoard
+                                            onReadyForGrowingBoard = onOpenGrowingBoard,
+                                            onFailed = { showLongToast(context, it) }
                                         )
                                     },
                                     modifier = Modifier.size(48.dp)
@@ -396,6 +399,70 @@ fun HomeScreen(
                             title = tr(R.string.ffa_home_title),
                             subtitle = tr(R.string.gb_hud_score, session.totalCombinedScore()),
                             onResume = onOpenFreeForAll
+                        )
+                    )
+                }
+                uiState.setAsideGames.forEach { game ->
+                    val turnOrScore = when (game) {
+                        is SetAsideGame.ItemMode -> tr(R.string.saved_games_turn_label, game.session.turnNumber)
+                        is SetAsideGame.FreeForAll -> tr(R.string.gb_hud_score, game.session.totalCombinedScore())
+                        is SetAsideGame.SpecialMode -> tr(R.string.saved_games_turn_label, game.session.matchState.turnNumber)
+                    }
+                    add(
+                        HomeResumable(
+                            key = "aside_${game.sessionId}",
+                            icon = when (game) {
+                                is SetAsideGame.ItemMode -> AppIcons.AutoAwesome
+                                is SetAsideGame.FreeForAll -> AppIcons.Bolt
+                                is SetAsideGame.SpecialMode -> AppIcons.PlayCircle
+                            },
+                            title = when (game) {
+                                is SetAsideGame.ItemMode -> tr(R.string.item_home_title)
+                                is SetAsideGame.FreeForAll -> tr(R.string.ffa_home_title)
+                                is SetAsideGame.SpecialMode -> tr(LabsModes.first { it.first == game.session.modeKind }.second)
+                            },
+                            subtitle = turnOrScore,
+                            onResume = {
+                                viewModel.resumeSetAsideGame(game.sessionId)
+                                when (game) {
+                                    is SetAsideGame.ItemMode -> onOpenItemMode()
+                                    is SetAsideGame.FreeForAll -> onOpenFreeForAll()
+                                    is SetAsideGame.SpecialMode -> onResumeSpecialMode()
+                                }
+                            }
+                        )
+                    )
+                }
+                uiState.duplicateSession?.takeIf { uiState.hasDuplicateToContinue() }?.let { session ->
+                    add(
+                        HomeResumable(
+                            key = "duplicate",
+                            icon = AppIcons.EmojiEvents,
+                            title = tr(R.string.dup_screen_title),
+                            subtitle = tr(R.string.dup_round_label, session.roundNumber),
+                            onResume = onOpenDuplicate
+                        )
+                    )
+                }
+                uiState.clearBagSession?.takeIf { uiState.hasClearBagToContinue() }?.let { session ->
+                    add(
+                        HomeResumable(
+                            key = "clear_bag",
+                            icon = AppIcons.Style,
+                            title = tr(R.string.clear_bag_title),
+                            subtitle = tr(R.string.clear_bag_score_line, session.totalScore, session.turnsTaken),
+                            onResume = onOpenClearBag
+                        )
+                    )
+                }
+                uiState.speedBlitzSession?.takeIf { uiState.hasSpeedBlitzToContinue() }?.let { session ->
+                    add(
+                        HomeResumable(
+                            key = "speed_blitz",
+                            icon = AppIcons.Timer,
+                            title = tr(R.string.blitz_title),
+                            subtitle = tr(R.string.blitz_score_line, session.score, session.wordsPlayed.size),
+                            onResume = onOpenSpeedBlitz
                         )
                     )
                 }
@@ -846,7 +913,7 @@ fun HomeScreen(
                     }
                     OutlinedButton(
                         onClick = {
-                            viewModel.startDuplicateMatch(currentAiTier)
+                            viewModel.openDuplicate(currentAiTier)
                             onOpenDuplicate()
                         },
                         modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
@@ -1770,14 +1837,17 @@ fun MyRulesSection() {
             },
             onOpenGrowingBoard = {
                 showNewGameSheet = false
+                viewModel.clearFinishedGrowingBoardGame()
                 onOpenGrowingBoard()
             },
             onOpenFreeForAll = {
                 showNewGameSheet = false
+                viewModel.clearFinishedFreeForAllGame()
                 onOpenFreeForAll()
             },
             onOpenItemMode = {
                 showNewGameSheet = false
+                viewModel.clearFinishedItemModeGame()
                 onOpenItemMode()
             },
             onOpenShiftyMode = {

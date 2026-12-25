@@ -724,6 +724,10 @@
     <string name="dup_leave_dialog_body">Je hebt een actieve duplicaatwedstrijd lopen. Je kunt later terugkeren vanaf het startscherm of een nieuwe beginnen.</string>
     <string name="dup_leave_confirm_btn">Verlaten</string>
     <string name="dup_leave_stay_btn">Blijven</string>
+    <string name="live_leave_dialog_title">Dit spel verlaten?</string>
+    <string name="live_leave_dialog_body">Dit is een live spel met andere spelers, dus het kan niet voor later worden bewaard.</string>
+    <string name="ruleset_discard_title">Verlaten zonder op te slaan?</string>
+    <string name="ruleset_discard_body">Je wijzigingen in deze regels gaan verloren.</string>
     <string name="dup_sandbox_branch_note">Oefenvertakking uit wedstrijdoverzicht (ongerangschikt)</string>
     <string name="dup_mystery_preview_note">Verborgen ?-mysteriebonussen worden onthuld bij bevestigen.</string>
     <string name="preset_gallery_title">Aanbevolen spelmodi</string>
@@ -863,6 +867,10 @@
     <string name="guest_upgrade_sync_body">Je hebt lokale spellen, statistieken of regels uit de Gastmodus. Nu opslaan in je Google-account zodat ze op al je apparaten veilig blijven?</string>
     <string name="guest_upgrade_sync_confirm">Nu synchroniseren</string>
     <string name="guest_upgrade_sync_later">Alleen lokaal houden</string>
+    <string name="link_open_failed">Deze link of code kon niet worden geopend. Vraag om een nieuwe.</string>
+    <string name="cloud_invite_sign_in_title">Inloggen om mee te doen?</string>
+    <string name="cloud_invite_sign_in_body">%1$s heeft je uitgenodigd voor een cloudspel. Log in om mee te doen.</string>
+    <string name="cloud_invite_not_now">Niet nu</string>
     <string name="match_coach_top_missed_heading">Beste gemiste zetten</string>
     <string name="match_coach_top_missed_short">Gemist (%1$d)</string>
     <string name="lobby_cat_this_device">Dit apparaat</string>
@@ -922,6 +930,7 @@
     <string name="guide_four_way_body">Schakel Links (←) of Omhoog (↑) in bij Aangepaste regels of Spiegel &amp; Palindromen om woorden in vier richtingen te leggen. Wanneer tegengestelde richtingen actief zijn, tellen tweerichtingswoorden dubbel (↔×2) en palindromen driedubbel (×3).</string>
     <string name="guide_modes_rating_title">Spelmodi, hints &amp; Elo-rating</string>
     <string name="guide_modes_rating_body">Speel direct offline tegen de AI, Solitaire of Doorgeven, of log in met Google voor online wedstrijden en cloudback-up. De Hint-coach is handig om te oefenen en maakt het potje automatisch ongewaardeerd zodat je Elo eerlijk blijft.</string>
+    <string name="guide_modes_rating_body_no_cloud">Speel direct offline tegen de AI, Solitaire of Doorgeven, of speel met vrienden via wifi, Nearby of een relay-kamercode. De Hint-coach is handig om te oefenen en maakt het potje automatisch ongewaardeerd zodat je Elo eerlijk blijft.</string>
     <string name="theme_board_mirror_prism">Spiegelprisma</string>
     <string name="ach_hint_free_streak_5_title">Puur tacticus</string>
     <string name="ach_hint_free_streak_5_desc">Win 5 gerangschikte potjes op rij zonder hints te gebruiken.</string>
@@ -1155,6 +1164,7 @@
     <string name="nfc_read_error">Kan NFC niet lezen — houd even stil en probeer opnieuw.</string>
     <string name="nfc_write_error">Kan NFC-tag niet schrijven — controleer of deze beschrijfbaar en groot genoeg is.</string>
     <string name="nfc_uhf_joined_invite_status">Speluitnodiging van %1$s geladen.</string>
+    <string name="cloud_invite_unavailable">Deze uitnodiging is voor een cloudspel, en dat zit niet in deze versie van de app. Vraag de host om een relay-kamercode.</string>
     <string name="nfc_uhf_web_url_status">Open %1$s in een browser op dezelfde wifi om mee te doen.</string>
     <string name="status_lan_connecting">Verbinden met LAN-host %1$s…</string>
     <string name="uhf_join_dialog_title">UHF-audio deelnemen &amp; baken</string>
@@ -1437,6 +1447,7 @@
     <string name="settings_clear_local_btn">Lokale gegevens &amp; statistieken wissen</string>
     <string name="settings_clear_local_title">Lokale gegevens wissen?</string>
     <string name="settings_clear_local_body">Dit verwijdert permanent de lokale spelgeschiedenis, statistieken, prestaties, dagelijkse voortgang, opgeslagen spellen, Groeiend Bord-records en je Woordbank op dit apparaat. Je cloudaccount blijft ongewijzigd.</string>
+    <string name="settings_clear_local_body_no_cloud">Dit verwijdert permanent de lokale spelgeschiedenis, statistieken, prestaties, dagelijkse voortgang, opgeslagen spellen, Groeiend Bord-records en je Woordbank op dit apparaat.</string>
     <string name="settings_clear_local_include_rulesets">Verwijder ook aangepaste spelregels &amp; bordpatronen</string>
     <string name="settings_clear_local_confirm">Gegevens wissen</string>
     <string name="settings_clear_local_done">Lokale gegevens en statistieken gewist.</string>
@@ -2454,6 +2465,7 @@
     <string name="mode_setup_tab_multiplayer">Multiplayer</string>
     <string name="mode_setup_mp_card_title">Speel met vrienden</string>
     <string name="mode_setup_mp_card_desc">Maak een live kamer of neem deel via Cloud Online, lokale wifi, browser, Nearby, USB, QR/NFC of sms met je instellingen vooraf gekozen.</string>
+    <string name="mode_setup_mp_card_desc_no_cloud">Maak een live kamer of neem deel via relay-kamercode, lokale wifi, browser, Nearby, USB, QR/NFC of sms met je instellingen vooraf gekozen.</string>
     <string name="mode_setup_mp_open_lobby_btn">Multiplayer-lobby openen</string>
     <string name="gb_chase_mode_badge">Moeilijk • Achtervolging</string>
     <string name="gb_hard_variant_outer">Buitenverval</string>

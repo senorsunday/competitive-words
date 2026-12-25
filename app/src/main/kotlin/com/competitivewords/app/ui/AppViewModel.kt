@@ -275,6 +275,8 @@ data class AppUiState(
     val specialModeSession: com.competitivewords.core.engine.SpecialModesEngine.SpecialModeSession? = null,
     val selectedSpecialModeSetupKind: com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind? = null,
     val specialModeBusy: Boolean = false,
+    /** Unfinished Item Mode, Free-for-All and In-Development games left with Back, newest first. */
+    val setAsideGames: List<SetAsideGame> = emptyList(),
     val lobbyCoopTargetScore: Int = com.competitivewords.core.engine.SpecialModesEngine.COOP_DEFAULT_TARGET,
     val lobbyThemeCategory: com.competitivewords.core.engine.ThemeModeEngine.ThemeCategory =
         com.competitivewords.core.engine.ThemeModeEngine.ThemeCategory.FOODS,
@@ -318,7 +320,9 @@ class AppViewModel(
     application: Application,
     private val authenticatedUid: String = "",
     private val authenticatedDisplayName: String? = null,
-    private val authenticatedEmail: String? = null
+    private val authenticatedEmail: String? = null,
+    /** False when this build has no Google Sign-In, so a Cloud invite can never be joined. */
+    private val cloudAccountAvailable: Boolean = true
 ) : AndroidViewModel(application) {
     private val storage = LocalStorageRepository(application)
     private val lexiconRepo = LexiconPackRepository(application)
@@ -582,24 +586,54 @@ class AppViewModel(
     }
     private var reactionDismissJob: Job? = null
 
+    /** Tells a view model that outlived the activity from one made after Android closed the app. */
+    val instanceId: String = UUID.randomUUID().toString()
+
+    /** The match that was open when Android closed the app. Launch then leaves picking a saved match to it. */
+    @Volatile
+    private var reopeningMatchId: String? = null
+
+    /**
+     * Loads the match that was on screen when Android closed the app, in place of the saved match that
+     * launch would pick. [onGone] runs when that match is no longer saved.
+     */
+    fun reopenMatchAfterRestart(matchId: String, onGone: () -> Unit) {
+        val openNow = _uiState.value.activeMatch?.matchId
+        if (openNow == matchId) return
+        reopeningMatchId = matchId
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                storage.loadInProgressMatch(matchId)?.takeIf {
+                    it.state.status == MatchStatus.IN_PROGRESS || it.state.status == MatchStatus.PAUSED_DISCONNECTED
+                }?.let { it to lexiconForSnapshot(it) }
+            }
+            // An invite or a link may have opened something else in the meantime.
+            if (_uiState.value.activeMatch?.matchId != openNow) return@launch
+            if (saved != null) loadSnapshotIntoActiveState(saved.first, preloadedLexicon = saved.second) else onGone()
+        }
+    }
+
+    private fun lexiconForSnapshot(snap: ActiveMatchSnapshot): CompositeLexicon {
+        val ruleset = snap.state.ruleset
+        val installed = _uiState.value.installedLexicons
+        val resolvedLexIds = ruleset.lexiconRefs.map { it.id }.ifEmpty {
+            ruleset.languageCodes.mapNotNull { lang ->
+                installed.firstOrNull { it.languageCode.equals(lang, ignoreCase = true) }?.id
+            }.ifEmpty { installed.take(1).map { it.id } }
+        }
+        return lexiconRepo.buildCompositeLexicon(
+            lexiconIds = resolvedLexIds,
+            splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1,
+            overrides = snap.state.activeOverrides
+        )
+    }
+
     init {
         viewModelScope.launch {
             val savedSnap = withContext(Dispatchers.IO) {
                 val snap = storage.loadInProgressMatches(_uiState.value.profile.publicKeyHex).firstOrNull()
                 if (snap != null && (snap.state.status == MatchStatus.IN_PROGRESS || snap.state.status == MatchStatus.PAUSED_DISCONNECTED)) {
-                    val ruleset = snap.state.ruleset
-                    val installed = _uiState.value.installedLexicons
-                    val resolvedLexIds = ruleset.lexiconRefs.map { it.id }.ifEmpty {
-                        ruleset.languageCodes.mapNotNull { lang ->
-                            installed.firstOrNull { it.languageCode.equals(lang, ignoreCase = true) }?.id
-                        }.ifEmpty { installed.take(1).map { it.id } }
-                    }
-                    val lex = lexiconRepo.buildCompositeLexicon(
-                        lexiconIds = resolvedLexIds,
-                        splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1,
-                        overrides = snap.state.activeOverrides
-                    )
-                    snap to lex
+                    snap to lexiconForSnapshot(snap)
                 } else {
                     if (snap != null) {
                         storage.deleteInProgressMatch(snap.state.matchId)
@@ -614,12 +648,14 @@ class AppViewModel(
             val updatedActiveRuleset = currentActiveRuleset.copy(
                 lexiconRefs = currentActiveRuleset.lexiconRefs.map { refreshedById[it.id] ?: it }
             )
+            // Read before the copy: a game started from another thread during the read would be overwritten.
+            val savedMatchesNow = storage.loadInProgressMatches(_uiState.value.profile.publicKeyHex)
             _uiState.value = _uiState.value.copy(
                 installedLexicons = refreshedLexicons,
                 activeRuleset = updatedActiveRuleset,
-                savedMatches = storage.loadInProgressMatches(_uiState.value.profile.publicKeyHex)
+                savedMatches = savedMatchesNow
             )
-            if (savedSnap != null && _uiState.value.activeMatch == null) {
+            if (savedSnap != null && _uiState.value.activeMatch == null && reopeningMatchId == null) {
                 loadSnapshotIntoActiveState(savedSnap.first, preloadedLexicon = savedSnap.second)
             }
         }
@@ -817,6 +853,7 @@ class AppViewModel(
         ) {
             persistCurrentMatch(current)
         }
+        leaveLiveLobbyForOwnGame()
         loadSnapshotIntoActiveState(snap)
         return true
     }
@@ -2438,7 +2475,9 @@ class AppViewModel(
         onReadyForItemMode: () -> Unit = onReadyForMatch,
         onReadyForGrowingBoard: () -> Unit = onReadyForMatch,
         /** Called for a match that just started: stay in the lobby until its first snapshot is there. */
-        onlyIfStarted: Boolean = false
+        onlyIfStarted: Boolean = false,
+        /** Called with the reason when the room can't be opened, for screens that don't show [AppUiState.firebaseError]. */
+        onFailed: (String) -> Unit = {}
     ) {
         if (!firebaseCoordinator.isEnabled) return
         val activeGbRoom = _uiState.value.growingBoardActiveFirebaseRoom
@@ -2537,10 +2576,9 @@ class AppViewModel(
                 recordRemotelyFinishedMatch(snapshot.state, room.id)
                 onReadyForMatch()
             }.onFailure { err ->
-                _uiState.value = _uiState.value.copy(
-                    firebaseBusy = false,
-                    firebaseError = err.localizedMessage ?: "Could not resume cloud match."
-                )
+                val reason = err.localizedMessage ?: "Could not resume cloud match."
+                _uiState.value = _uiState.value.copy(firebaseBusy = false, firebaseError = reason)
+                onFailed(reason)
             }
         }
     }
@@ -4825,6 +4863,11 @@ class AppViewModel(
         addDraftPlacement(DraftPlacement(coord, tile, assignedBlankSymbol = symbol), advanceCursor = true)
     }
 
+    /** Closes the blank picker without choosing a letter: the blank stays on the rack. */
+    fun cancelPendingBlank() {
+        _uiState.value = _uiState.value.copy(pendingBlankCoord = null)
+    }
+
     fun recallDraftTiles() {
         val match = _uiState.value.activeMatch
         val drafts = _uiState.value.draftPlacements
@@ -5989,6 +6032,7 @@ class AppViewModel(
                 duplicateDrafts = emptyList(),
                 duplicatePreview = null,
                 duplicateStats = DuplicateMatchEngine.DuplicateStatsSummary(),
+                setAsideGames = emptyList(),
                 growingBoardSession = null,
                 growingBoardDrafts = emptyList(),
                 growingBoardPreview = null,
@@ -9982,6 +10026,8 @@ class AppViewModel(
         targetMode: ConnectionMode
     ): Boolean {
         val hydrated = hydrateItemModeSessionLexicons(rawSession)
+        // The next turn of a game that was set aside brings it back, so an older turn can't replace it.
+        resumeSetAsideGame(hydrated.sessionId)
         val cur = _uiState.value.itemModeSession
         if (cur != null && cur.sessionId == hydrated.sessionId) {
             val curRev = ItemModeSessionCodec.syncRevision(cur)
@@ -10166,6 +10212,8 @@ class AppViewModel(
                             progressSeat = resolveItemModeProgressSeat(s, latest)
                         )
                     } ?: break
+                    // Left while the computer was thinking: the game must not come back by itself.
+                    if (_uiState.value.itemModeSession?.sessionId != outcome.session.sessionId) break
                     applyItemModeOutcome(outcome, clearDrafts = true, prevActiveSeat = prevSeat)
                     if (_uiState.value.itemModePendingItemSplash != null) break
                     if (outcome.session.isFinished || outcome.session.isFrenzyActive) break
@@ -11145,12 +11193,15 @@ class AppViewModel(
     fun startClearBagSolitaire() {
         viewModelScope.launch(Dispatchers.Default) {
             val (resolvedLang, refs, lex) = resolveSoloLanguageAndLexicon("Clear the Bag")
-            clearBagLexicon = lex
             val session = com.competitivewords.core.engine.ClearBagSolitaireEngine.startNew(
                 languageCode = resolvedLang,
                 lexiconRefs = refs
             )
-            _uiState.value = _uiState.value.copy(clearBagSession = session)
+            // On the main thread, where the rest of the screen's state changes, so neither overwrites the other.
+            withContext(Dispatchers.Main) {
+                clearBagLexicon = lex
+                _uiState.value = _uiState.value.copy(clearBagSession = session)
+            }
         }
     }
 
@@ -11206,7 +11257,6 @@ class AppViewModel(
         val soloMultiplier = _uiState.value.accessibilitySettings.soloTimerMultiplier
         viewModelScope.launch(Dispatchers.Default) {
             val (resolvedLang, refs, lex) = resolveSoloLanguageAndLexicon("Speed Blitz")
-            speedBlitzLexicon = lex
             val baseSession = com.competitivewords.core.engine.SpeedBlitzEngine.startNew(
                 languageCode = resolvedLang,
                 lexiconRefs = refs
@@ -11216,7 +11266,10 @@ class AppViewModel(
             } else {
                 baseSession
             }
-            _uiState.value = _uiState.value.copy(speedBlitzSession = session)
+            withContext(Dispatchers.Main) {
+                speedBlitzLexicon = lex
+                _uiState.value = _uiState.value.copy(speedBlitzSession = session)
+            }
         }
     }
 
@@ -11442,6 +11495,151 @@ class AppViewModel(
             specialModeSession = null,
             specialModeBusy = false
         )
+    }
+
+    // ---------- Leaving a game and coming back to it ----------
+
+    /** What a set-aside In-Development game needs besides its session. */
+    private val setAsideSpecialModeSetups =
+        java.util.concurrent.ConcurrentHashMap<String, Pair<CompositeLexicon, SpecialModeLaunchConfig>>()
+
+    private fun setAside(game: SetAsideGame) {
+        _uiState.value = _uiState.value.let { state ->
+            state.copy(setAsideGames = listOf(game) + state.setAsideGames.filterNot { it.sessionId == game.sessionId })
+        }
+    }
+
+    /**
+     * Leaves the Item Mode game on screen. A game on this phone, or one passed on by message, is set
+     * aside for Home; a cloud game stays in its room; a live one is left, which the screen asks about first.
+     */
+    fun leaveItemModeGame() {
+        val state = _uiState.value
+        val session = state.itemModeSession
+        exitItemModeSession()
+        if (session != null && !session.isFinished && !state.isItemModeGameLive() &&
+            state.itemModeConnectionMode != ConnectionMode.FIREBASE_CLOUD
+        ) {
+            setAside(SetAsideGame.ItemMode(session, state.itemModeConnectionMode, state.itemModeLocalSeatIndex))
+        }
+    }
+
+    /** Leaves the Free-for-All on screen. A game against bots is set aside for Home, paused. */
+    fun leaveFreeForAllGame() {
+        val state = _uiState.value
+        val session = state.freeForAllSession
+        clearFreeForAllSession()
+        if (session != null && !session.isFinished && !state.isFreeForAllGameLive()) {
+            setAside(SetAsideGame.FreeForAll(session))
+        }
+    }
+
+    /** Leaves the In-Development game on screen and sets it aside for Home. */
+    fun leaveSpecialModeGame() {
+        val state = _uiState.value
+        val session = state.specialModeSession
+        val lexicon = specialModeLexicon
+        val config = lastSpecialModeConfig
+        exitSpecialModeToSetup()
+        if (session != null && !session.isFinished && lexicon != null && config != null) {
+            setAsideSpecialModeSetups[session.sessionId] = lexicon to config
+            setAside(SetAsideGame.SpecialMode(session, state.selectedSpecialModeSetupKind))
+        }
+    }
+
+    /** Puts a set-aside game back on screen. Another open game of the same mode is set aside in its place. */
+    fun resumeSetAsideGame(sessionId: String): Boolean {
+        val game = _uiState.value.setAsideGames.firstOrNull { it.sessionId == sessionId } ?: return false
+        when (game) {
+            is SetAsideGame.ItemMode -> {
+                if (_uiState.value.isItemModeGameLive()) return false
+                leaveLiveLobbyForOwnGame()
+                leaveItemModeGame()
+                synchronized(itemStateLock) {
+                    val restored = _uiState.value.copy(
+                        itemModeConnectionMode = game.connectionMode,
+                        itemModeLocalSeatIndex = game.localSeatIndex
+                    )
+                    // Players sharing this phone get the cover first: anyone could have opened the game.
+                    val sharedPhone = game.connectionMode == ConnectionMode.PASS_AND_PLAY &&
+                        game.session.isMultiHuman() &&
+                        !game.session.isFrenzyActive &&
+                        game.session.activeSeat().kind == PlayerKind.HUMAN
+                    _uiState.value = restored.copy(
+                        itemModeSession = game.session,
+                        itemModeHandoffSeatName = if (sharedPhone) {
+                            game.session.activeSeat().displayName
+                        } else {
+                            itemModeSharedPhoneHandoffName(restored, game.session)
+                        }
+                    )
+                }
+                schedulePendingItemModeAiTurnsIfNeeded()
+            }
+            is SetAsideGame.FreeForAll -> {
+                if (_uiState.value.isFreeForAllGameLive()) return false
+                leaveFreeForAllGame()
+                synchronized(ffaStateLock) {
+                    _uiState.value = _uiState.value.copy(freeForAllSession = game.session, freeForAllPaused = true)
+                }
+            }
+            is SetAsideGame.SpecialMode -> {
+                val (lexicon, config) = setAsideSpecialModeSetups.remove(sessionId) ?: return false
+                leaveSpecialModeGame()
+                specialModeLexicon = lexicon
+                lastSpecialModeConfig = config
+                _uiState.value = _uiState.value.copy(
+                    specialModeSession = game.session,
+                    selectedSpecialModeSetupKind = game.setupKind
+                )
+            }
+        }
+        _uiState.value = _uiState.value.let { state ->
+            state.copy(setAsideGames = state.setAsideGames.filterNot { it.sessionId == sessionId })
+        }
+        return true
+    }
+
+    /** Clears a finished game left on the mode's screen, so choosing the mode for a new game opens its setup. */
+    fun clearFinishedItemModeGame() {
+        if (_uiState.value.itemModeSession?.isFinished == true) exitItemModeSession()
+    }
+
+    /** As [clearFinishedItemModeGame]. A room that is still open keeps its result, for the rematch. */
+    fun clearFinishedFreeForAllGame() {
+        val state = _uiState.value
+        if (state.freeForAllSession?.isFinished == true && state.ffaOnlineRoom == null && !state.ffaSameRoom.isActive) {
+            clearFreeForAllSession()
+        }
+    }
+
+    /** As [clearFinishedItemModeGame]. A room that is still open keeps its result, for the rematch. */
+    fun clearFinishedGrowingBoardGame() {
+        val state = _uiState.value
+        if (state.growingBoardSession?.isFinished == true &&
+            state.growingHardOnlineRoom == null && !state.growingHardSameRoom.isActive
+        ) {
+            clearGrowingBoardSession()
+        }
+    }
+
+    /** Opens Duplicate: the unfinished match if there is one, otherwise a new match. */
+    fun openDuplicate(aiTier: Int) {
+        if (!_uiState.value.hasDuplicateToContinue()) startDuplicateMatch(aiTier)
+    }
+
+    /** Opens Clear the Bag: the unfinished bag if there is one, otherwise a new bag. */
+    fun openClearBagSolitaire() {
+        if (!_uiState.value.hasClearBagToContinue()) startClearBagSolitaire()
+    }
+
+    /** Opens Speed Blitz: the unfinished round, paused, if there is one, otherwise a new round. */
+    fun openSpeedBlitz() {
+        if (!_uiState.value.hasSpeedBlitzToContinue()) {
+            startSpeedBlitz()
+        } else if (_uiState.value.speedBlitzSession?.isPaused == false) {
+            toggleSpeedBlitzPause()
+        }
     }
 
     fun startSpecialModeWithRoster(
@@ -11706,6 +11904,30 @@ class AppViewModel(
         }
     }
 
+    /**
+     * Runs an import and returns what it opened. When it fails, [onFailed] gets the reason the import
+     * posted, or a general one, so that the screen can say something.
+     */
+    fun <T : Any> importOrExplain(onFailed: (String) -> Unit, import: () -> T?): T? {
+        val earlier = _uiState.value.statusMessage
+        _uiState.value = _uiState.value.copy(statusMessage = null)
+        val opened = import()
+        val posted = _uiState.value.statusMessage
+        if (opened == null) onFailed(posted ?: res().getString(R.string.link_open_failed))
+        if (posted == null) _uiState.value = _uiState.value.copy(statusMessage = earlier)
+        return opened
+    }
+
+    /** Imports a turn code and returns the route of the game it belongs to, or null when it can't be used. */
+    fun importMessageTurnRoute(rawCodeOrLink: String): String? {
+        val route = when {
+            ItemModeSessionCodec.isItemTurnCode(rawCodeOrLink) -> "item_mode"
+            GrowingBoardSessionCodec.isGrowingBoardTurnCode(rawCodeOrLink) -> "growing_board"
+            else -> "match"
+        }
+        return route.takeIf { importMessageTurn(rawCodeOrLink) }
+    }
+
     fun importMessageTurn(rawCodeOrLink: String, targetMode: ConnectionMode = ConnectionMode.SMS_MMS_RCS): Boolean {
         if (com.competitivewords.core.util.MessageTurnCodec.isLegacyCode(rawCodeOrLink)) {
             postStatus("This turn link uses an older unsupported format (CWT1/CWT2). Ask your opponent to share a fresh turn link from the latest version.")
@@ -11934,7 +12156,8 @@ class AppViewModel(
         return applyDecodedTurnPacket(decoded, ConnectionMode.UHF_RADIO)
     }
 
-    fun buildJoinInviteForCurrentLobby(): com.competitivewords.core.util.JoinInviteCodec.JoinInvite {
+    /** With [newRoom], the invite is to the lobby on screen, not to a match that happens to be loaded behind it. */
+    fun buildJoinInviteForCurrentLobby(newRoom: Boolean = false): com.competitivewords.core.util.JoinInviteCodec.JoinInvite {
         val st = _uiState.value
         val baseWebUrl = st.webHostUrls.firstOrNull()
         val inviteWebUrl = if (!baseWebUrl.isNullOrBlank() && st.webHostRequirePin && st.webHostJoinPin.isNotBlank()) {
@@ -11953,7 +12176,7 @@ class AppViewModel(
             detectedUsbIp = usbDirectTransport?.detectUsbInterfaceIp(),
             activeLanHostPort = activeLanHostPort,
             uhfBand = st.uhfBand,
-            activeMatchId = st.activeMatch?.matchId
+            activeMatchId = st.activeMatch?.matchId?.takeUnless { newRoom }
         )
     }
 
@@ -11988,6 +12211,13 @@ class AppViewModel(
             invite.roomCode.isNotBlank() && invite.turnCode.isBlank()
     }
 
+    /** The host's name from a Cloud invite, for asking a guest to sign in and join. */
+    fun cloudInviteHostName(rawPayload: String): String {
+        val parsed = runCatching { turnTransferCoordinator.classifyIncomingPayload(rawPayload, false) }.getOrNull()
+        val name = (parsed as? TurnTransferCoordinator.ParsedTransferPayload.JoinInvitePacket)?.invite?.hostName.orEmpty()
+        return name.ifBlank { res().getString(R.string.label_player_default) }
+    }
+
     fun applyJoinInvite(invite: com.competitivewords.core.util.JoinInviteCodec.JoinInvite): String? {
         // Hydrate shared ruleset if attached
         if (invite.rulesetCode.isNotBlank()) {
@@ -12011,14 +12241,21 @@ class AppViewModel(
         }
 
         val hostLabel = invite.hostName.ifBlank { res().getString(R.string.label_player_default) }
-        // A solo game left unfinished is not what the invite is about.
+        // The invite names the match it belongs to. Any other unfinished game stays as it is, saved, and
+        // the invite opens the waiting room. A match that is saved but not open is opened first.
+        if (invite.sessionId.isNotBlank() && _uiState.value.activeMatch?.matchId != invite.sessionId) {
+            resumeSavedMatch(invite.sessionId)
+        }
         val inActiveMatch = _uiState.value.activeMatch?.let { match ->
-            match.status != MatchStatus.FINISHED && match.seats.count { it.kind == PlayerKind.HUMAN } > 1
+            match.matchId == invite.sessionId &&
+                match.status != MatchStatus.FINISHED && match.seats.count { it.kind == PlayerKind.HUMAN } > 1
         } == true
         val targetRoute = if (inActiveMatch) "match" else "lobby"
         when (invite.channel) {
             com.competitivewords.core.util.JoinInviteCodec.JoinChannel.FIREBASE_CLOUD -> {
-                if (inActiveMatch && invite.roomCode.isNotBlank()) {
+                if (!cloudAccountAvailable) {
+                    postStatus(res().getString(R.string.cloud_invite_unavailable))
+                } else if (inActiveMatch && invite.roomCode.isNotBlank()) {
                     joinFirebaseCloudRoomMidMatch(invite.roomCode)
                 } else {
                     setConnectionMode(ConnectionMode.FIREBASE_CLOUD)
@@ -12257,7 +12494,8 @@ class AppViewModel(
             application: Application,
             authenticatedUid: String,
             authenticatedDisplayName: String?,
-            authenticatedEmail: String?
+            authenticatedEmail: String?,
+            cloudAccountAvailable: Boolean = true
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -12265,7 +12503,8 @@ class AppViewModel(
                     application = application,
                     authenticatedUid = authenticatedUid,
                     authenticatedDisplayName = authenticatedDisplayName,
-                    authenticatedEmail = authenticatedEmail
+                    authenticatedEmail = authenticatedEmail,
+                    cloudAccountAvailable = cloudAccountAvailable
                 ) as T
             }
         }

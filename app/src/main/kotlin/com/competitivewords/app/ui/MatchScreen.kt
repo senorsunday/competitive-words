@@ -109,9 +109,12 @@ fun MatchScreen(
     viewModel: AppViewModel,
     onExitToHome: () -> Unit,
     onOpenGuide: () -> Unit = {},
-    onBackToLobby: () -> Unit = {}
+    onBackToLobby: () -> Unit = {},
+    /** Opens whatever a scan, tap or pasted code imported, by its route: it can be another mode's game. */
+    onOpenRoute: (String) -> Unit = {}
 ) {
     val res = LocalAppResources.current
+    val context = LocalContext.current
     val match = uiState.activeMatch
     if (match == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -2314,7 +2317,8 @@ fun MatchScreen(
             filteredSpecs.groupBy { it.points }.toSortedMap()
         }
         AlertDialog(
-            onDismissRequest = { viewModel.recallDraftTiles() },
+            // Only the blank goes back to the rack; the tiles already on the board stay there.
+            onDismissRequest = { viewModel.cancelPendingBlank() },
             title = { Text(tr(R.string.match_blank_picker_title)) },
             text = {
                 if (useGroupedSearch) {
@@ -2386,7 +2390,15 @@ fun MatchScreen(
                     }
                 }
             },
-            confirmButton = {}
+            confirmButton = {},
+            dismissButton = {
+                TextButton(
+                    onClick = { viewModel.cancelPendingBlank() },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("blank_picker_cancel_btn")
+                ) {
+                    Text(tr(R.string.action_cancel))
+                }
+            }
         )
     }
 
@@ -2599,7 +2611,11 @@ fun MatchScreen(
 
     if (showSmsImportTurnDialog) {
         MessageTurnImportDialog(
-            onImport = { raw -> viewModel.importMessageTurn(raw) },
+            onImport = { raw ->
+                val route = viewModel.importMessageTurnRoute(raw)
+                route?.let(onOpenRoute)
+                route != null
+            },
             onDismiss = { showSmsImportTurnDialog = false }
         )
     }
@@ -2617,7 +2633,11 @@ fun MatchScreen(
                 title = tr(R.string.nfc_turn_handoff_title),
                 outboundPayloadText = deepLink,
                 outboundDeepLinkUri = deepLink,
-                onPayloadReceived = { raw -> viewModel.applyJoinInvitePayload(raw) != null },
+                onPayloadReceived = { raw ->
+                    val route = viewModel.applyJoinInvitePayload(raw)
+                    route?.let(onOpenRoute)
+                    route != null
+                },
                 onDismiss = { showNfcTurnDialog = false }
             )
         } else {
@@ -2652,7 +2672,9 @@ fun MatchScreen(
             subtitle = tr(R.string.qr_scan_dialog_subtitle),
             onScanned = { scanned ->
                 showQrTurnScanDialog = false
-                viewModel.applyJoinInvitePayload(scanned)
+                viewModel.importOrExplain(onFailed = { showLongToast(context, it) }) {
+                    viewModel.applyJoinInvitePayload(scanned)
+                }?.let(onOpenRoute)
             },
             onDismiss = { showQrTurnScanDialog = false }
         )

@@ -724,6 +724,10 @@
     <string name="dup_leave_dialog_body">Hai una partita in Modalità Duplicato in corso. Puoi tornare più tardi dalla schermata Home o iniziarne una nuova.</string>
     <string name="dup_leave_confirm_btn">Esci</string>
     <string name="dup_leave_stay_btn">Resta</string>
+    <string name="live_leave_dialog_title">Uscire da questa partita?</string>
+    <string name="live_leave_dialog_body">È una partita dal vivo con altri giocatori, quindi non può essere conservata per dopo.</string>
+    <string name="ruleset_discard_title">Uscire senza salvare?</string>
+    <string name="ruleset_discard_body">Le modifiche a queste regole andranno perse.</string>
     <string name="dup_sandbox_branch_note">Variante di pratica dalla revisione (non classificata)</string>
     <string name="dup_mystery_preview_note">I bonus misteriosi ? nascosti si rivelano alla conferma.</string>
     <string name="preset_gallery_title">Modalità consigliate</string>
@@ -863,6 +867,10 @@
     <string name="guest_upgrade_sync_body">Hai partite, statistiche o regole salvate in Modalità Ospite. Vuoi eseguirne il backup sul tuo account Google ora per tenerle al sicuro su tutti i dispositivi?</string>
     <string name="guest_upgrade_sync_confirm">Sincronizza ora</string>
     <string name="guest_upgrade_sync_later">Mantieni solo qui</string>
+    <string name="link_open_failed">Impossibile aprire questo link o codice. Chiedine uno nuovo.</string>
+    <string name="cloud_invite_sign_in_title">Accedere per partecipare?</string>
+    <string name="cloud_invite_sign_in_body">%1$s ti ha invitato a una partita cloud. Accedi per partecipare.</string>
+    <string name="cloud_invite_not_now">Non ora</string>
     <string name="match_coach_top_missed_heading">Migliori giocate mancate</string>
     <string name="match_coach_top_missed_short">Mancate (%1$d)</string>
     <string name="lobby_cat_this_device">Questo dispositivo</string>
@@ -922,6 +930,7 @@
     <string name="guide_four_way_body">Attiva Sinistra (←) o Su (↑) nelle regole personalizzate o nel preset Specchio e palindromi per comporre parole in quattro direzioni. Con due direzioni opposte attive, le parole valide nei due versi valgono doppio (↔×2) e i palindromi triplo (×3).</string>
     <string name="guide_modes_rating_title">Modalità di gioco, aiuti ed Elo</string>
     <string name="guide_modes_rating_body">Gioca subito offline contro l\'IA, in Solitario o Passa e gioca, oppure accedi con Google per partite online e backup cloud. Usare il Coach suggerimenti è ottimo per imparare e rende la partita non classificata per proteggere l\'Elo.</string>
+    <string name="guide_modes_rating_body_no_cloud">Gioca subito offline contro l\'IA, in Solitario o Passa e gioca, oppure sfida gli amici via Wi-Fi, prossimità o codice stanza relay. Usare il Coach suggerimenti è ottimo per imparare e rende la partita non classificata per proteggere l\'Elo.</string>
     <string name="theme_board_mirror_prism">Prisma specchio</string>
     <string name="ach_hint_free_streak_5_title">Tattico puro</string>
     <string name="ach_hint_free_streak_5_desc">Vinci 5 partite classificate di fila senza usare suggerimenti.</string>
@@ -1155,6 +1164,7 @@
     <string name="nfc_read_error">Impossibile leggere NFC — tieni fermo per un secondo e riprova.</string>
     <string name="nfc_write_error">Impossibile scrivere sul tag NFC — verifica che sia scrivibile e abbastanza capiente.</string>
     <string name="nfc_uhf_joined_invite_status">Invito alla partita caricato da %1$s.</string>
+    <string name="cloud_invite_unavailable">Questo invito è per una partita Cloud, non disponibile in questa versione dell\'app. Chiedi all\'host un codice stanza relay.</string>
     <string name="nfc_uhf_web_url_status">Apri %1$s nel browser sulla stessa rete Wi-Fi per unirti.</string>
     <string name="status_lan_connecting">Connessione all\'host LAN %1$s…</string>
     <string name="uhf_join_dialog_title">Accesso e segnale audio UHF</string>
@@ -1437,6 +1447,7 @@
     <string name="settings_clear_local_btn">Cancella dati locali e statistiche</string>
     <string name="settings_clear_local_title">Cancellare i dati locali?</string>
     <string name="settings_clear_local_body">Elimina definitivamente cronologia locale, statistiche, obiettivi, progressi giornalieri, partite in corso, record Tabellone Crescente e Banca Parole su questo dispositivo. Il tuo account cloud non viene toccato.</string>
+    <string name="settings_clear_local_body_no_cloud">Elimina definitivamente cronologia locale, statistiche, obiettivi, progressi giornalieri, partite in corso, record Tabellone Crescente e Banca Parole su questo dispositivo.</string>
     <string name="settings_clear_local_include_rulesets">Elimina anche regole e schemi tabellone personalizzati</string>
     <string name="settings_clear_local_confirm">Cancella dati</string>
     <string name="settings_clear_local_done">Dati locali e statistiche cancellati.</string>
@@ -2456,6 +2467,7 @@
     <string name="mode_setup_tab_multiplayer">Multigiocatore</string>
     <string name="mode_setup_mp_card_title">Gioca con gli amici</string>
     <string name="mode_setup_mp_card_desc">Crea o unisciti a una stanza dal vivo tramite Cloud online, Wi-Fi locale, browser, prossimità, USB, QR/NFC o SMS con le tue impostazioni già pronte.</string>
+    <string name="mode_setup_mp_card_desc_no_cloud">Crea o unisciti a una stanza dal vivo tramite codice stanza relay, Wi-Fi locale, browser, prossimità, USB, QR/NFC o SMS con le tue impostazioni già pronte.</string>
     <string name="mode_setup_mp_open_lobby_btn">Apri lobby multigiocatore</string>
     <string name="gb_chase_mode_badge">Difficile • Inseguimento</string>
     <string name="gb_hard_variant_outer">Decadimento esterno</string>

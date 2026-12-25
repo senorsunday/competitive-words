@@ -34,6 +34,8 @@ The debug build is signed with a project `debug.keystore`, which is not checked 
 ./gradlew :app:assembleDebug
 ```
 
+Google Sign-In, Cloud Games and cloud backup need a real `app/google-services.json`, and Google Play Games needs real IDs in [`games-ids.xml`](docs/PLAY_GAMES_SETUP.md). A build made without them hides those features and plays as a guest.
+
 ## Open-Source & Data Licensing
 
 All bundled lexicons, fonts, icons, and third-party libraries use permissive open-source, open-font, or public-domain licenses. Full verbatim notices are documented in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) and bundled offline inside the APK under **Settings → Open-Source & Data Licenses**.

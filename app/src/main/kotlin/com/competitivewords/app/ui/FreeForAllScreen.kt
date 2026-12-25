@@ -67,6 +67,7 @@ fun FreeForAllScreen(
     initialGrowingBoard: Boolean = false,
     onRequestSignIn: () -> Unit = {},
     onBack: () -> Unit,
+    onExitToHome: () -> Unit = onBack,
     onOpenReplay: (String) -> Unit = {}
 ) {
     val session = uiState.freeForAllSession
@@ -178,13 +179,32 @@ fun FreeForAllScreen(
         }
     }
 
+    var showLeaveConfirm by remember(session?.sessionId) { mutableStateOf(false) }
+    fun leaveGame() {
+        viewModel.leaveFreeForAllGame()
+        onExitToHome()
+    }
+    fun requestLeaveGame() {
+        if (uiState.isFreeForAllGameLive()) showLeaveConfirm = true else leaveGame()
+    }
+
+    if (showLeaveConfirm) {
+        LeaveLiveGameDialog(
+            onLeave = {
+                showLeaveConfirm = false
+                leaveGame()
+            },
+            onStay = { showLeaveConfirm = false }
+        )
+    }
+
     BackHandler(
         enabled = (session != null && !session.isFinished) ||
             sameRoom.isActive ||
             onlineRoom != null
     ) {
         if (session != null && !session.isFinished) {
-            viewModel.clearFreeForAllSession()
+            requestLeaveGame()
         } else if (sameRoom.isActive) {
             viewModel.leaveFfaSameRoom()
         } else if (onlineRoom != null) {
@@ -199,7 +219,7 @@ fun FreeForAllScreen(
                 title = tr(R.string.ffa_title),
                 onBack = {
                     if (session != null && !session.isFinished) {
-                        viewModel.clearFreeForAllSession()
+                        requestLeaveGame()
                     } else if (sameRoom.isActive) {
                         viewModel.leaveFfaSameRoom()
                     } else if (onlineRoom != null) {
@@ -1124,6 +1144,7 @@ private fun FreeForAllSetupContent(
     onStart: () -> Unit
 ) {
     val lockedInRoom = onlineRoom != null || sameRoom.isActive
+    val cloudAccountAvailable = LocalCloudAccountAvailable.current
 
     ModeSetupScrollContainer(modifier = modifier) {
         ModeSetupHeroCard(
@@ -1136,9 +1157,9 @@ private fun FreeForAllSetupContent(
             badgeContentColor = MaterialTheme.colorScheme.onTertiary
         )
 
-        // 3-way mode switcher: Local / Bots | Same Room | Online
+        // Mode switcher: Local / Bots | Same Room | Online (Online rooms need a Google account)
         ModeSetupPlayModeTabs(
-            options = listOf(
+            options = listOfNotNull(
                 ModeSetupTabOption(
                     value = FfaOpponentMode.VS_BOTS,
                     label = tr(R.string.gb_hard_mp_local_tab),
@@ -1153,7 +1174,7 @@ private fun FreeForAllSetupContent(
                     value = FfaOpponentMode.ONLINE_HUMANS,
                     label = tr(R.string.ffa_mode_online_humans),
                     testTag = "ffa_mode_online_chip"
-                )
+                ).takeIf { cloudAccountAvailable }
             ),
             selected = opponentMode,
             onSelect = onSelectOpponentMode,
