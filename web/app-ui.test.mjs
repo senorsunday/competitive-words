@@ -2983,6 +2983,8 @@ test('The app asks before it replaces or deletes an unfinished game', async () =
   assert.equal(await waitForCondition(() => !byId.get('screen-match').classList.contains('hidden')), true);
   assert.equal(questions.length, 1);
   assert.equal(saved().config.seed, played);
+  // Leaving the round stops its clock, which would otherwise keep this test process alive.
+  byId.get('btn-back-home').click();
 
   const later = await bootApp('', { 'cw-active-match': localStorage.getItem('cw-active-match') });
   record(later.sandbox.window);
@@ -3024,4 +3026,5 @@ test('The app asks before a new game or a closed page ends a live room', async (
   byId.get('btn-quick-play').click();
   assert.equal(await waitForCondition(() => left === 1), true);
   assert.equal(closing(), false);
+  byId.get('btn-back-home').click();
 });
