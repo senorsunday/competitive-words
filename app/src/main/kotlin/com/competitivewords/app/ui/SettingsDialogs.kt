@@ -39,7 +39,10 @@ internal fun SettingsClearLocalDataDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = tr(R.string.settings_clear_local_body),
+                    text = tr(
+                        if (LocalCloudAccountAvailable.current) R.string.settings_clear_local_body
+                        else R.string.settings_clear_local_body_no_cloud
+                    ),
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Row(

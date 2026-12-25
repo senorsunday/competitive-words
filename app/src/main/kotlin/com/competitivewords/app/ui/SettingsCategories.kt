@@ -70,11 +70,11 @@ enum class SettingsCategory(
 internal val SettingsListCategories: List<SettingsCategory> =
     SettingsCategory.entries.filter { it != SettingsCategory.ACCOUNT }
 
-/** Account header row: the player's name with sign-in status, opening the Account category. */
+/** Account header row: the player's name with any sign-in status, opening the Account category. */
 @Composable
 internal fun SettingsAccountHeaderRow(
     displayName: String,
-    statusLine: String,
+    statusLine: String?,
     onClick: () -> Unit
 ) {
     ElevatedCard(
@@ -115,7 +115,7 @@ internal fun SettingsCategoryList(onOpen: (SettingsCategory) -> Unit) {
 private fun SettingsCategoryRowContent(
     icon: ImageVector,
     title: String,
-    summary: String,
+    summary: String?,
     onClick: () -> Unit
 ) {
     Row(
@@ -138,13 +138,15 @@ private fun SettingsCategoryRowContent(
         }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text(
-                summary,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (summary != null) {
+                Text(
+                    summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         Icon(AppIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }

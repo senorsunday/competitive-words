@@ -917,6 +917,7 @@
     <string name="guide_four_way_body">Enable Left (←) or Up (↑) in Custom Rulesets or the Mirror &amp; Palindromes preset to build words in up to four directions. When opposite directions are both active, you can score double (↔×2) for words valid forward and backward (like STAR / RATS) and triple (×3) for palindromes (like RADAR).</string>
     <string name="guide_modes_rating_title">Play Modes, Hints &amp; Elo Ratings</string>
     <string name="guide_modes_rating_body">Play instantly offline against AI, Solitaire, or Pass &amp; Play — or sign in with Google for Online Cloud Matches and backup sync. Using the in-match Hint Coach is great for learning and automatically keeps that match unrated so your Elo stays fair.</string>
+    <string name="guide_modes_rating_body_no_cloud">Play instantly offline against AI, Solitaire, or Pass &amp; Play, or meet friends over Wi-Fi, Nearby, or a Relay Room Code. Using the in-match Hint Coach is great for learning and automatically keeps that match unrated so your Elo stays fair.</string>
     <string name="theme_board_mirror_prism">Mirror Prism</string>
     <string name="ach_hint_free_streak_5_title">Pure Tactician</string>
     <string name="ach_hint_free_streak_5_desc">Win 5 rated matches in a row without using any hints.</string>
@@ -1150,6 +1151,7 @@
     <string name="nfc_read_error">Could not read NFC device — hold steady for a second and try again.</string>
     <string name="nfc_write_error">Could not write NFC tag — ensure it is writable and has enough capacity.</string>
     <string name="nfc_uhf_joined_invite_status">Loaded game invite from %1$s.</string>
+    <string name="cloud_invite_unavailable">This invite is for a Cloud Game, which this version of the app doesn\'t have. Ask the host for a Relay Room Code instead.</string>
     <string name="nfc_uhf_web_url_status">Open %1$s in a browser on the same Wi-Fi to join.</string>
     <string name="status_lan_connecting">Connecting to LAN host %1$s…</string>
     <string name="uhf_join_dialog_title">UHF Audio Join &amp; Beacon</string>
@@ -1432,6 +1434,7 @@
     <string name="settings_clear_local_btn">Clear Local Data &amp; Reset Stats</string>
     <string name="settings_clear_local_title">Clear Local Data?</string>
     <string name="settings_clear_local_body">This permanently deletes local match history, stats, achievements, daily progress, saved in-progress matches, Growing Board records, and your Word Bank on this device. Your cloud account is unaffected.</string>
+    <string name="settings_clear_local_body_no_cloud">This permanently deletes local match history, stats, achievements, daily progress, saved in-progress matches, Growing Board records, and your Word Bank on this device.</string>
     <string name="settings_clear_local_include_rulesets">Also delete custom rulesets &amp; board patterns</string>
     <string name="settings_clear_local_confirm">Clear Data</string>
     <string name="settings_clear_local_done">Local data and stats cleared.</string>
@@ -2459,6 +2462,7 @@
     <string name="mode_setup_tab_multiplayer">Multiplayer</string>
     <string name="mode_setup_mp_card_title">Play with Friends</string>
     <string name="mode_setup_mp_card_desc">Create or join a live room via Cloud Online, Same-Room Wi-Fi, Browser, Nearby, USB, QR/NFC, or SMS with your settings pre-selected.</string>
+    <string name="mode_setup_mp_card_desc_no_cloud">Create or join a live room via Relay Room Code, Same-Room Wi-Fi, Browser, Nearby, USB, QR/NFC, or SMS with your settings pre-selected.</string>
     <string name="mode_setup_mp_open_lobby_btn">Open Multiplayer Lobby</string>
     <string name="wasm_host_title">Serve WebAssembly web app</string>
     <string name="wasm_host_desc">Download the full browser version (~1.4 MB) so anyone on your Wi-Fi can play directly from this device without installing the app.</string>

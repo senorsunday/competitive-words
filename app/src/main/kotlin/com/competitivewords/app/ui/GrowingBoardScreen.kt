@@ -1608,6 +1608,7 @@ private fun GrowingBoardSetupContent(
     onOpenMultiplayerLobby: () -> Unit = {}
 ) {
     val lockedInHardRoom = hardOnlineRoom != null || hardSameRoom.isActive
+    val cloudAccountAvailable = LocalCloudAccountAvailable.current
     var normalMultiplayerTab by rememberSaveable { mutableStateOf(false) }
 
     ModeSetupScrollContainer(modifier = modifier) {
@@ -1727,7 +1728,7 @@ private fun GrowingBoardSetupContent(
             )
         } else {
             ModeSetupPlayModeTabs(
-                options = listOf(
+                options = listOfNotNull(
                     ModeSetupTabOption(
                         value = GbHardOpponentMode.LOCAL,
                         label = tr(R.string.gb_hard_mp_local_tab),
@@ -1742,7 +1743,7 @@ private fun GrowingBoardSetupContent(
                         value = GbHardOpponentMode.ONLINE_HUMANS,
                         label = tr(R.string.ffa_mode_online_humans),
                         testTag = "gb_hard_tab_online"
-                    )
+                    ).takeIf { cloudAccountAvailable }
                 ),
                 selected = hardOpponentMode,
                 onSelect = onSelectHardOpponentMode,
@@ -1765,7 +1766,9 @@ private fun GrowingBoardSetupContent(
             val toggleHard: (Boolean) -> Unit = { enabled ->
                 if (!lockedInHardRoom) {
                     if (enabled && normalMultiplayerTab && hardOpponentMode == GbHardOpponentMode.LOCAL) {
-                        onSelectHardOpponentMode(GbHardOpponentMode.ONLINE_HUMANS)
+                        onSelectHardOpponentMode(
+                            if (cloudAccountAvailable) GbHardOpponentMode.ONLINE_HUMANS else GbHardOpponentMode.SAME_ROOM
+                        )
                     } else if (!enabled && hardOpponentMode != GbHardOpponentMode.LOCAL) {
                         normalMultiplayerTab = true
                         if (selectedMode == GrowingBoardMode.SOLO) {

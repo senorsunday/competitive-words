@@ -107,6 +107,14 @@ fun LobbyScreen(
     var usbHostIpInput by remember { mutableStateOf("") }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val cloudAccountAvailable = LocalCloudAccountAvailable.current
+
+    // A saved or imported Cloud match can leave Cloud selected in a build that has no Cloud Games.
+    LaunchedEffect(cloudAccountAvailable, uiState.connectionMode) {
+        if (!cloudAccountAvailable && uiState.connectionMode == ConnectionMode.FIREBASE_CLOUD) {
+            viewModel.setConnectionMode(ConnectionMode.INTERNET_WEBRTC)
+        }
+    }
 
     val activeFbRoom = uiState.activeFirebaseRoom
     val activeMatchId = uiState.activeMatch?.matchId
@@ -1058,7 +1066,11 @@ fun LobbyScreen(
                             Text(tr(R.string.mp_guide_short_btn))
                         }
                     }
-                    val activeCategory = when {
+                    // Remote Free-for-All runs only through Cloud Games.
+                    val categories = LobbyCategory.entries.filter {
+                        it != LobbyCategory.ONLINE || cloudAccountAvailable || !isFreeForAll
+                    }
+                    val selectedCategory = when {
                         isFreeForAll && uiState.ffaOnlineRoom != null -> LobbyCategory.ONLINE
                         isFreeForAll && uiState.ffaSameRoom.isActive -> LobbyCategory.SAME_ROOM_WIFI
                         uiState.connectionMode == ConnectionMode.PASS_AND_PLAY -> LobbyCategory.THIS_DEVICE
@@ -1069,13 +1081,14 @@ fun LobbyScreen(
                             uiState.connectionMode == ConnectionMode.UHF_RADIO -> LobbyCategory.SAME_ROOM_WIFI
                         else -> LobbyCategory.ONLINE
                     }
+                    val activeCategory = selectedCategory.takeIf { it in categories } ?: LobbyCategory.THIS_DEVICE
 
                     SingleChoiceSegmentedButtonRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("lobby_category_tabs")
                     ) {
-                        LobbyCategory.entries.forEachIndexed { index, category ->
+                        categories.forEachIndexed { index, category ->
                             val selected = activeCategory == category
                             val labelRes = when (category) {
                                 LobbyCategory.THIS_DEVICE -> R.string.lobby_cat_this_device
@@ -1101,7 +1114,7 @@ fun LobbyScreen(
                                 },
                                 shape = SegmentedButtonDefaults.itemShape(
                                     index = index,
-                                    count = LobbyCategory.entries.size
+                                    count = categories.size
                                 ),
                                 modifier = Modifier
                                     .defaultMinSize(minHeight = 48.dp)
@@ -1228,8 +1241,8 @@ fun LobbyScreen(
                             ConnectionMode.USB_DIRECT,
                             ConnectionMode.UHF_RADIO
                         )
-                        LobbyCategory.ONLINE -> listOf(
-                            ConnectionMode.FIREBASE_CLOUD,
+                        LobbyCategory.ONLINE -> listOfNotNull(
+                            ConnectionMode.FIREBASE_CLOUD.takeIf { cloudAccountAvailable },
                             ConnectionMode.INTERNET_WEBRTC,
                             ConnectionMode.SMS_MMS_RCS
                         )

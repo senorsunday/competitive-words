@@ -917,6 +917,7 @@
     <string name="guide_four_way_body">Aktivera Vänster (←) eller Uppåt (↑) i Anpassade regler eller Spegel &amp; Palindromer för att bilda ord i fyra riktningar. När motsatta riktningar är aktiva ger ord som är giltiga åt båda hållen dubbla poäng (↔×2) och palindromer ger tredubbla poäng (×3).</string>
     <string name="guide_modes_rating_title">Spellägen, tips &amp; Elo-rating</string>
     <string name="guide_modes_rating_body">Spela direkt offline mot AI, Solitär eller Passa &amp; spela — eller logga in med Google för onlinematcher och molnbackup. Tipscoachen är perfekt för träning och gör automatiskt matchen orankad så din Elo förblir rättvis.</string>
+    <string name="guide_modes_rating_body_no_cloud">Spela direkt offline mot AI, Solitär eller Passa &amp; spela, eller möt vänner via Wi-Fi, Nearby eller en relay-rumskod. Tipscoachen är perfekt för träning och gör automatiskt matchen orankad så din Elo förblir rättvis.</string>
     <string name="theme_board_mirror_prism">Spegelprisma</string>
     <string name="ach_hint_free_streak_5_title">Ren taktiker</string>
     <string name="ach_hint_free_streak_5_desc">Vinn 5 rankade matcher i rad utan att använda några tips.</string>
@@ -1150,6 +1151,7 @@
     <string name="nfc_read_error">Kunde inte läsa NFC — håll stilla en sekund och försök igen.</string>
     <string name="nfc_write_error">Kunde inte skriva NFC-tagg — kontrollera att den är skrivbar och tillräckligt stor.</string>
     <string name="nfc_uhf_joined_invite_status">Spelinbjudan från %1$s laddad.</string>
+    <string name="cloud_invite_unavailable">Inbjudan gäller ett molnspel, som inte finns i den här versionen av appen. Be värden om en relay-rumskod i stället.</string>
     <string name="nfc_uhf_web_url_status">Öppna %1$s i en webbläsare på samma Wi-Fi för att gå med.</string>
     <string name="status_lan_connecting">Ansluter till LAN-värd %1$s…</string>
     <string name="uhf_join_dialog_title">UHF-ljudanslutning &amp; fyr</string>
@@ -1432,6 +1434,7 @@
     <string name="settings_clear_local_btn">Rensa lokal data &amp; återställ statistik</string>
     <string name="settings_clear_local_title">Rensa lokal data?</string>
     <string name="settings_clear_local_body">Detta raderar permanent lokal matchhistorik, statistik, prestationer, dagliga framsteg, sparade matcher, Växande Bräde-rekord och din ordbank på denna enhet. Ditt molnkonto påverkas inte.</string>
+    <string name="settings_clear_local_body_no_cloud">Detta raderar permanent lokal matchhistorik, statistik, prestationer, dagliga framsteg, sparade matcher, Växande Bräde-rekord och din ordbank på denna enhet.</string>
     <string name="settings_clear_local_include_rulesets">Radera även egna regelverk &amp; brädmönster</string>
     <string name="settings_clear_local_confirm">Rensa data</string>
     <string name="settings_clear_local_done">Lokal data och statistik rensad.</string>
@@ -2449,6 +2452,7 @@
     <string name="mode_setup_tab_multiplayer">Flerspelare</string>
     <string name="mode_setup_mp_card_title">Spela med vänner</string>
     <string name="mode_setup_mp_card_desc">Skapa eller gå med i ett liverum via Moln online, lokalt Wi-Fi, webbläsare, Nearby, USB, QR/NFC eller SMS med dina inställningar förvalda.</string>
+    <string name="mode_setup_mp_card_desc_no_cloud">Skapa eller gå med i ett liverum via relay-rumskod, lokalt Wi-Fi, webbläsare, Nearby, USB, QR/NFC eller SMS med dina inställningar förvalda.</string>
     <string name="mode_setup_mp_open_lobby_btn">Öppna flerspelarlobby</string>
     <string name="gb_chase_mode_badge">Svår • Jakt</string>
     <string name="gb_hard_variant_outer">Yttre förfall</string>

@@ -95,6 +95,12 @@ object GoogleAuthManager {
     }
 
     /**
+     * True when this build carries a real Google web client ID (from `google-services.json`). Without
+     * one nobody can sign in, so the app hides everything that needs a Google account.
+     */
+    fun isSignInConfigured(context: Context): Boolean = resolveDefaultWebClientId(context).isNotBlank()
+
+    /**
      * Attempts silent auto sign-in for returning users who already authorized this app.
      * Uses a dedicated GetCredentialRequest with only GetGoogleIdOption (API 36 safe).
      */
