@@ -964,6 +964,7 @@ object MatchEngine {
         require(state.status == MatchStatus.IN_PROGRESS) { "Match is not in progress" }
         require(seatIndex == state.activeSeatIndex) { "Not seat $seatIndex's turn" }
         require(swappedTileIds.isNotEmpty()) { "Must swap at least 1 Tile" }
+        require(swappedTileIds.distinct().size == swappedTileIds.size) { "Each Tile can be swapped only once" }
         require(state.remainingBagCount >= state.ruleset.minBagSizeForSwap) {
             "Tile Swap requires at least ${state.ruleset.minBagSizeForSwap} Tiles in the Tile Bag (have ${state.remainingBagCount})"
         }

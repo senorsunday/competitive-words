@@ -550,4 +550,29 @@ class MatchEngineTest {
         val noDigraph = MatchEngine.previewPlay(english, 0, play("CH"), esLex) as MatchEngine.MovePreviewResult.Invalid
         assertEquals(MatchEngine.InvalidMoveCode.BLANK_NEEDS_SYMBOL, noDigraph.code)
     }
+
+    @Test
+    fun tileSwapRejectsARepeatedTileId() {
+        val seats = listOf(
+            PlayerSeat(0, "p0", "Alice", PlayerKind.HUMAN),
+            PlayerSeat(1, "p1", "Bob", PlayerKind.HUMAN)
+        )
+        val rack0 = listOf(Tile(0, "Q", 10), Tile(1, "U", 1), Tile(2, "A", 1))
+        val state = MatchEngine.createInitialState(
+            "swap-dupes",
+            Ruleset.classic(),
+            seats,
+            mapOf(0 to rack0, 1 to listOf(Tile(3, "A", 1))),
+            mapOf(0 to rack0.size, 1 to 1),
+            remainingBagCount = 50
+        )
+        // [0, 0] would return one tile and hand back two replacements, growing the rack.
+        val repeated = runCatching {
+            MatchEngine.applyTileSwap(state, 0, listOf(0, 0), listOf(Tile(10, "E", 1), Tile(11, "E", 1)))
+        }
+        assertTrue(repeated.exceptionOrNull() is IllegalArgumentException)
+
+        val swapped = MatchEngine.applyTileSwap(state, 0, listOf(0), listOf(Tile(10, "E", 1)))
+        assertEquals(listOf(1, 2, 10), swapped.racks[0].orEmpty().map { it.id })
+    }
 }
