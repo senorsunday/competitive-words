@@ -602,10 +602,12 @@ class AppViewModel(
             val updatedActiveRuleset = currentActiveRuleset.copy(
                 lexiconRefs = currentActiveRuleset.lexiconRefs.map { refreshedById[it.id] ?: it }
             )
+            // Read before the copy: a game started from another thread during the read would be overwritten.
+            val savedMatchesNow = storage.loadInProgressMatches(_uiState.value.profile.publicKeyHex)
             _uiState.value = _uiState.value.copy(
                 installedLexicons = refreshedLexicons,
                 activeRuleset = updatedActiveRuleset,
-                savedMatches = storage.loadInProgressMatches(_uiState.value.profile.publicKeyHex)
+                savedMatches = savedMatchesNow
             )
             if (savedSnap != null && _uiState.value.activeMatch == null) {
                 loadSnapshotIntoActiveState(savedSnap.first, preloadedLexicon = savedSnap.second)
@@ -10946,12 +10948,15 @@ class AppViewModel(
     fun startClearBagSolitaire() {
         viewModelScope.launch(Dispatchers.Default) {
             val (resolvedLang, refs, lex) = resolveSoloLanguageAndLexicon("Clear the Bag")
-            clearBagLexicon = lex
             val session = com.competitivewords.core.engine.ClearBagSolitaireEngine.startNew(
                 languageCode = resolvedLang,
                 lexiconRefs = refs
             )
-            _uiState.value = _uiState.value.copy(clearBagSession = session)
+            // On the main thread, where the rest of the screen's state changes, so neither overwrites the other.
+            withContext(Dispatchers.Main) {
+                clearBagLexicon = lex
+                _uiState.value = _uiState.value.copy(clearBagSession = session)
+            }
         }
     }
 
@@ -11007,7 +11012,6 @@ class AppViewModel(
         val soloMultiplier = _uiState.value.accessibilitySettings.soloTimerMultiplier
         viewModelScope.launch(Dispatchers.Default) {
             val (resolvedLang, refs, lex) = resolveSoloLanguageAndLexicon("Speed Blitz")
-            speedBlitzLexicon = lex
             val baseSession = com.competitivewords.core.engine.SpeedBlitzEngine.startNew(
                 languageCode = resolvedLang,
                 lexiconRefs = refs
@@ -11017,7 +11021,10 @@ class AppViewModel(
             } else {
                 baseSession
             }
-            _uiState.value = _uiState.value.copy(speedBlitzSession = session)
+            withContext(Dispatchers.Main) {
+                speedBlitzLexicon = lex
+                _uiState.value = _uiState.value.copy(speedBlitzSession = session)
+            }
         }
     }
 
