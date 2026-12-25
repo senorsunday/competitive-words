@@ -218,6 +218,7 @@ internal fun MatchRackAndActionsPanel(
     onShowSummary: () -> Unit,
     onReplaySameTiles: () -> Unit,
     onRematch: () -> Unit,
+    onBackToLobby: (() -> Unit)? = null,
     onExitToHome: () -> Unit,
     onPlayConfirmVisibleChanged: (Boolean) -> Unit = {}
 ) {
@@ -326,6 +327,7 @@ internal fun MatchRackAndActionsPanel(
                         Spacer(Modifier.width(6.dp))
                         Text(tr(R.string.match_summary_view_btn))
                     }
+                    if (onBackToLobby != null) BackToLobbyButton(onBackToLobby)
                     OutlinedButton(
                         onClick = onExitToHome,
                         modifier = Modifier.defaultMinSize(minWidth = 130.dp, minHeight = 52.dp)

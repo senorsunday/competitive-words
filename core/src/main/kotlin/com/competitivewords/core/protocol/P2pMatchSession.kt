@@ -23,6 +23,8 @@ import java.security.SecureRandom
  *    Tile ownership and crossword word/score legality
  * 4. Mid-Match Word Override proposals & unanimous human voting when Override Lock is disabled
  * 5. Automatic pause on peer disconnect & resume upon reconnect
+ * 6. Staying together after a match: once it is over the session is a lobby again, and any connected
+ *    peer can start the next match over the same links
  */
 class P2pMatchSession(
     val profile: PlayerProfile,
@@ -130,6 +132,7 @@ class P2pMatchSession(
     private var tileBagViolationListener: ((peerId: String) -> Unit)? = null
     private var challengeListener: ((ChallengeResult) -> Unit)? = null
     private var outdatedPeerListener: ((peerId: String) -> Unit)? = null
+    private var peersListener: ((Map<String, String>) -> Unit)? = null
     private val peerCapabilities: MutableMap<String, Set<String>> = HashMap()
 
     // Verifiable bag setup: every shuffle and lock step is broadcast with a proof, and every peer
@@ -167,6 +170,19 @@ class P2pMatchSession(
     /** Tile Swap announcements that arrived before the swapper's turn began here, by seat. */
     private val earlySwapAnnounces: MutableMap<Int, Pair<String, PeerMessage.SwapRemaskStep>> = HashMap()
     private var drainingEarlyTurns = false
+
+    /** Who started the match being set up, and when; used to settle two phones starting at once. */
+    private var setupCreatorPeerId: String? = null
+    private var setupStartedAtNs: Long = 0L
+
+    /**
+     * Peers whose session still holds the match that ended here. An older app never gives that session a
+     * second match, so those peers need [CAP_NEXT_MATCH]; one that reconnects has a fresh session.
+     */
+    private val peersHoldingLastMatch: MutableSet<String> = HashSet()
+
+    /** A next match that was announced before this peer had the last one's final score. */
+    private var earlyNextMatch: Pair<String, PeerMessage.RulesetSync>? = null
 
     init {
         peerChecksums[profile.publicKeyHex] = localLexiconChecksums
@@ -207,6 +223,34 @@ class P2pMatchSession(
         outdatedPeerListener = listener
     }
 
+    /** Called (under the session lock) with [connectedPeers] whenever someone joins, leaves or is named. */
+    fun setPeersListener(listener: ((Map<String, String>) -> Unit)?) {
+        peersListener = listener
+    }
+
+    /** True once the match is over and its final score is in, so the players are back in a lobby together. */
+    val isMatchOver: Boolean
+        get() = synchronized(connectionLock) { matchIsOver() }
+
+    /** True while a match started by this phone or another is being set up. */
+    val isSettingUpMatch: Boolean
+        get() = synchronized(connectionLock) { state == null && setupIsAlive() }
+
+    private fun matchIsOver(): Boolean = state?.status == MatchStatus.FINISHED && !awaitingFinalRacks
+
+    /** Whether the match being set up can still complete: nobody left, and it hasn't stalled. */
+    private fun setupIsAlive(): Boolean {
+        if (matchId == null || setupCreatorPeerId == null || setupAborted) return false
+        if (System.nanoTime() - setupStartedAtNs > SETUP_STALL_NS) return false
+        val connected = transport.connectedPeerIds()
+        return physicalPeerIds.all { it == profile.publicKeyHex || it in connected }
+    }
+
+    /** The peers whose app can't take another match after the one that just ended without reconnecting. */
+    fun peersNeedingReconnect(peerIds: Collection<String>): List<String> = synchronized(connectionLock) {
+        peerIds.filter { it in peersHoldingLastMatch && CAP_NEXT_MATCH !in peerCapabilities[it].orEmpty() }
+    }
+
     /**
      * The peers whose app can't play [targetRuleset] live: challenges and the catch-up blank need every
      * phone to handle them the same way, and older versions don't.
@@ -231,7 +275,7 @@ class P2pMatchSession(
         peerId = profile.publicKeyHex,
         displayName = profile.displayName,
         lexiconChecksums = localLexiconChecksums,
-        capabilities = setOf(CAP_LIVE_RULES)
+        capabilities = setOf(CAP_LIVE_RULES, CAP_NEXT_MATCH)
     )
 
     /** Display names of the peers connected now, by peer id; blank for one that hasn't introduced itself. */
@@ -269,6 +313,7 @@ class P2pMatchSession(
                     updateState(current.copy(status = MatchStatus.IN_PROGRESS))
                 }
             }
+            notifyPeers()
         }
         sendLobbyHello()
     }
@@ -300,6 +345,10 @@ class P2pMatchSession(
     ) {
         serialized {
             require(targetSeats.size in 2..4) { "Match requires 2–4 Players" }
+            require(state == null || matchIsOver()) { "The current match isn't over" }
+            require(state != null || !setupIsAlive() || setupCreatorPeerId == profile.publicKeyHex) {
+                "Another player is already starting a match"
+            }
             val peers = extractPhysicalPeerOrder(targetSeats)
             val checksumErrors = verifyLexiconChecksums(targetRuleset, peers)
             require(checksumErrors.isEmpty()) {
@@ -308,6 +357,9 @@ class P2pMatchSession(
 
             require(peersTooOldFor(targetRuleset, peers).isEmpty()) {
                 "Another player's app is too old for these rules"
+            }
+            require(peersNeedingReconnect(peers).isEmpty()) {
+                "Another player's app has to reconnect before the next match"
             }
 
             val syncMsg = PeerMessage.RulesetSync(newMatchId, targetRuleset, targetSeats, liveRules = true)
@@ -689,6 +741,7 @@ class P2pMatchSession(
                                 peerChecksums[fromPeerId] = message.lexiconChecksums
                             }
                             peerNames[fromPeerId] = message.displayName
+                            notifyPeers()
                         }
                     }
                     is PeerMessage.RulesetSync -> handleRulesetSync(fromPeerId, message)
@@ -783,6 +836,10 @@ class P2pMatchSession(
                     earlyTurns.clear()
                     earlyChallenges.clear()
                     earlySwapAnnounces.clear()
+                    if (awaitingFinalRacks) return
+                    val (from, next) = earlyNextMatch ?: return
+                    earlyNextMatch = null
+                    runEarly { handleRulesetSync(from, next) }
                     return
                 }
                 if (current.status != MatchStatus.IN_PROGRESS) return
@@ -834,7 +891,9 @@ class P2pMatchSession(
 
     private fun applyConnectionChange(peerId: String, connected: Boolean) {
         val current = state
-        if (current == null) {
+        if (connected && matchIsOver()) peersHoldingLastMatch.remove(peerId)
+        notifyPeers()
+        if (current == null || matchIsOver()) {
             // In the lobby: the match can't start until each side knows the other's dictionaries.
             if (connected) transport.sendToPeer(peerId, lobbyHello())
             return
@@ -853,15 +912,33 @@ class P2pMatchSession(
         }
     }
 
+    private fun notifyPeers() {
+        peersListener?.invoke(connectedPeers())
+    }
+
     private fun handleRulesetSync(fromPeerId: String, msg: PeerMessage.RulesetSync) {
-        // A remote ruleset only sets up a new match during lobby setup. Once a match is installed
-        // (in progress, paused for a disconnect, or finished) a remote peer cannot replace its match
-        // ID, ruleset or keys; a new match uses a new session.
-        if (state != null && fromPeerId != profile.publicKeyHex) {
-            return
+        // A remote ruleset only sets up a new match in the lobby: before the first match, or once the
+        // last one is over. While a match is in progress or paused for a disconnect, a remote peer
+        // cannot replace its match ID, ruleset or keys.
+        if (fromPeerId != profile.publicKeyHex) {
+            if (state != null) {
+                if (msg.matchId == matchId) return
+                if (!matchIsOver()) {
+                    // The sender got the final score first. Kept until this peer has it too.
+                    if (awaitingFinalRacks && fromPeerId in activePhysicalPeers()) earlyNextMatch = fromPeerId to msg
+                    return
+                }
+            } else {
+                // Two phones started a match at the same moment. Every phone keeps the one from the lower
+                // peer ID, so they all end up in the same match.
+                val creator = setupCreatorPeerId
+                if (creator != null && creator < fromPeerId && setupIsAlive()) return
+            }
         }
         val candidatePeers = extractPhysicalPeerOrder(msg.seats)
-        if (fromPeerId != profile.publicKeyHex && fromPeerId !in candidatePeers) {
+        if (fromPeerId != profile.publicKeyHex &&
+            (fromPeerId !in candidatePeers || profile.publicKeyHex !in candidatePeers)
+        ) {
             return
         }
         if (!msg.liveRules && needsLiveRules(msg.ruleset)) {
@@ -869,6 +946,9 @@ class P2pMatchSession(
             outdatedPeerListener?.invoke(fromPeerId)
             return
         }
+        if (state != null) leaveFinishedMatch()
+        setupCreatorPeerId = fromPeerId
+        setupStartedAtNs = System.nanoTime()
         matchId = msg.matchId
         ruleset = msg.ruleset
         seats = msg.seats
@@ -924,6 +1004,20 @@ class P2pMatchSession(
         if (fromPeerId != profile.publicKeyHex) advanceSetup()
     }
 
+    /** Drops what is left of a finished match that setting up the next one doesn't already reset. */
+    private fun leaveFinishedMatch() {
+        state = null
+        lastError = null
+        earlyNextMatch = null
+        disconnectedPeers.clear()
+        ownSlotIdsBySeat.clear()
+        pendingDrawSlotsBySeat.clear()
+        slotCiphertexts.clear()
+        undrawnSlotQueue.clear()
+        pendingSwapActionSeat = null
+        pendingSwapReturnedTileIds = emptyList()
+    }
+
     private fun setupMatchIdOf(msg: PeerMessage): String? = when (msg) {
         is PeerMessage.ShuffleDeckStep -> msg.matchId
         is PeerMessage.LockSlotsStep -> msg.matchId
@@ -936,8 +1030,8 @@ class P2pMatchSession(
      * own last verified deck, so no peer can add, drop or duplicate a tile.
      */
     private fun handleSetupStep(fromPeerId: String, msg: PeerMessage) {
-        if (state != null) return // Never allow resetting an already-initialized match
         val stepMatchId = setupMatchIdOf(msg) ?: return
+        if (state != null && stepMatchId == matchId) return // Never allow resetting an already-initialized match
         if (stepMatchId != matchId || pokerPeer == null) {
             // Possibly ahead of its RulesetSync: keep it (bounded) until that match is set up.
             if (earlySetupSteps.size >= MAX_EARLY_STEPS) earlySetupSteps.removeAt(0)
@@ -1068,6 +1162,8 @@ class P2pMatchSession(
             remainingBagCount = undrawnSlotQueue.size
         )
         updateState(baseState)
+        peersHoldingLastMatch.clear()
+        peersHoldingLastMatch.addAll(physicalPeerIds.filter { it != profile.publicKeyHex })
 
         // Deal initial Racks to all seats via Mental Poker key sharing
         for (seat in seats) {
@@ -2086,6 +2182,12 @@ class P2pMatchSession(
     companion object {
         /** Capability: plays challenges and the catch-up blank the same way on every phone. */
         const val CAP_LIVE_RULES = "live_rules_2"
+
+        /** Capability: takes another match over the same connection once the last one is over. */
+        const val CAP_NEXT_MATCH = "next_match_1"
+
+        /** A setup that has gone this long without finishing no longer keeps another player from starting. */
+        private const val SETUP_STALL_NS = 60_000_000_000L
 
         /** Ends whose final score depends on the racks left in hand. */
         private val RACK_SCORED_ENDS = setOf(MatchEndCode.PLAYER_EMPTIED_RACK, MatchEndCode.CONSECUTIVE_SCORELESS_TURNS)

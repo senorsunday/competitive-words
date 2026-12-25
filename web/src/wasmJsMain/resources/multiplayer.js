@@ -281,6 +281,7 @@
         onStatusChange: options.onStatusChange || (() => {}),
         onLobbyUpdate: options.onLobbyUpdate || (() => {}),
         onMatchStarted: options.onMatchStarted || (() => {}),
+        onBackToLobby: options.onBackToLobby || (() => {}),
         onStateSync: options.onStateSync || (() => {}),
         onHostSeatAction: options.onHostSeatAction || (async () => ({ ok: false, error: 'Host handler not configured' })),
         onHostGetSeatState: options.onHostGetSeatState || (() => null),
@@ -1432,6 +1433,11 @@
                 system: true
               });
             }
+          } else if (leftId === this.hostPeerId && this.status === 'LOBBY') {
+            // The host's browser runs every match, so a lobby without its host can't start another one.
+            this.leaveRoom(true);
+            this.setStatus('DISCONNECTED', 'Host closed the room');
+            this.callbacks.onError('The host left, so this room is closed.');
           } else if (leftId === this.hostPeerId) {
             this.setStatus(this.status, 'Host disconnected');
             this.callbacks.onError('Host disconnected from the room.');
@@ -1638,6 +1644,13 @@
           if (msg.state) {
             this.callbacks.onStateSync(msg.state, msg.message || null);
           }
+          break;
+        }
+        case 'back_to_lobby': {
+          if (this.status !== 'IN_MATCH') return;
+          this.guestReady = false;
+          this.setStatus('LOBBY', 'Back in the lobby');
+          this.callbacks.onBackToLobby();
           break;
         }
         case 'state_sync': {
@@ -1905,6 +1918,24 @@
         state: hostState
       });
       return { ok: true, state: hostState };
+    }
+
+    /**
+     * Takes everyone from a match back to the room's lobby, still connected, to pick the next one. A guest
+     * on a page from before this existed stays on the finished board until that match starts.
+     */
+    async returnToLobby() {
+      if (this.role !== 'HOST' || this.status !== 'IN_MATCH') return;
+      this.matchSeats = [];
+      // Players who are gone aren't in the lobby; if they return they join as new guests.
+      this.humanPeers = this.humanPeers.filter((p) => p.isHost || p.connected);
+      for (const peer of this.humanPeers) if (!peer.isHost) peer.ready = false;
+      this.setStatus('LOBBY', 'Back in the lobby');
+      for (const peer of this.humanPeers) {
+        if (!peer.isHost) await this.sendRelay(peer.peerId, { kind: 'back_to_lobby' });
+      }
+      this.callbacks.onBackToLobby();
+      await this.broadcastLobbyState();
     }
 
     async syncSeatToGuest(seat, message = null) {

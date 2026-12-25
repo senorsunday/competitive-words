@@ -109,6 +109,7 @@ fun MatchScreen(
     viewModel: AppViewModel,
     onExitToHome: () -> Unit,
     onOpenGuide: () -> Unit = {},
+    onBackToLobby: () -> Unit = {},
     /** Opens whatever a scan, tap or pasted code imported, by its route: it can be another mode's game. */
     onOpenRoute: (String) -> Unit = {}
 ) {
@@ -128,6 +129,7 @@ fun MatchScreen(
         return
     }
 
+    val backToLobby = onBackToLobby.takeIf { viewModel.canReturnToLobby(match) }
     val accessibility = LocalAccessibilitySettings.current
     val hostView = LocalView.current
     fun hapticTick() {
@@ -1125,6 +1127,7 @@ fun MatchScreen(
                 forceShowSummary = false
                 viewModel.rematchCurrentMatch()
             },
+            onBackToLobby = backToLobby,
             onExitToHome = onExitToHome,
             onPlayConfirmVisibleChanged = { playConfirmDialogVisible = it }
         )
@@ -2549,7 +2552,8 @@ fun MatchScreen(
             },
             onRematch = {
                 forceShowSummary = false
-                dismissedSummaryMatchId = null
+                // A live rematch takes a moment to set up; the finished board shows how it's going.
+                dismissedSummaryMatchId = match.matchId.takeIf { it == uiState.liveP2pMatchId }
                 viewModel.rematchCurrentMatch()
             },
             onInspectBoard = {
@@ -2559,6 +2563,7 @@ fun MatchScreen(
             onShowScoreBreakdown = { seatIdx ->
                 scoreBreakdownSeat = seatIdx
             },
+            onBackToLobby = backToLobby,
             onExitToHome = {
                 forceShowSummary = false
                 dismissedSummaryMatchId = match.matchId

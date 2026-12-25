@@ -692,6 +692,19 @@ private fun AppContent(
                 )
             }
 
+            val backToLobby: (ConnectionMode) -> Unit = { mode ->
+                vm.returnToLobby(mode)
+                nav.popBackStack("home", inclusive = false)
+                nav.navigate("lobby")
+            }
+            FollowNextLiveGame(
+                uiState = uiState,
+                currentRoute = { nav.currentRoute },
+                onOpen = { route ->
+                    nav.popBackStack("home", inclusive = false)
+                    nav.navigate(route)
+                }
+            )
             NavHost(navController = navController, startDestination = "home") {
                 composable("home") {
                     HomeScreen(
@@ -825,6 +838,7 @@ private fun AppContent(
                             vm.openLobbyForGrowingBoard(gbMode)
                             nav.navigate("lobby")
                         },
+                        onBackToLobby = backToLobby,
                         onRequestSignIn = onRequestSignIn
                     )
                 }
@@ -849,7 +863,8 @@ private fun AppContent(
                         onOpenMultiplayerLobby = { boardSize ->
                             vm.openLobbyForItemMode(boardSize)
                             nav.navigate("lobby")
-                        }
+                        },
+                        onBackToLobby = backToLobby
                     )
                 }
                 composable("history") {
@@ -1008,6 +1023,7 @@ private fun AppContent(
                         uiState = uiState,
                         viewModel = vm,
                         onOpenGuide = { nav.navigate("guide") },
+                        onBackToLobby = { backToLobby(uiState.connectionMode) },
                         onExitToHome = { nav.popBackStack("home", inclusive = false) },
                         onOpenRoute = nav::navigate
                     )

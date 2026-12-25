@@ -195,6 +195,11 @@
     <string name="lobby_remote_min_humans_warning">Il gioco remoto richiede almeno 2 giocatori umani. Aggiungi un giocatore remoto o locale sopra.</string>
     <string name="lobby_live_connect_everyone">Per iniziare, ogni altro giocatore deve essere connesso dal proprio telefono. Rimuovi i giocatori computer e chi condivide questo telefono.</string>
     <string name="lobby_live_update_needed">Le contestazioni e il jolly handicap richiedono l\'ultima versione dell\'app su ogni telefono. Chiedi agli altri giocatori di aggiornarla, poi riprova.</string>
+    <string name="live_lobby_back_btn">Torna alla lobby</string>
+    <string name="live_lobby_connected_title">Giocatori connessi</string>
+    <string name="live_lobby_hint">Dopo la partita restano tutti connessi. Chiunque può iniziare la prossima.</string>
+    <string name="live_lobby_reconnect_needed">Un altro giocatore ha una versione meno recente dell\'app. Chiedigli di aggiornarla o di riconnettersi prima della prossima partita.</string>
+    <string name="live_lobby_starting">Avvio della prossima partita…</string>
     <string name="sync_live_cannot_move">Una partita dal vivo non può essere spostata nel Cloud. Terminala su questa connessione.</string>
     <string name="lobby_start_game">Avvia partita</string>
     <string name="ai_dialog_title">Computer (Posto %1$d)</string>

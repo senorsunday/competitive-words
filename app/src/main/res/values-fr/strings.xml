@@ -195,6 +195,11 @@
     <string name="lobby_remote_min_humans_warning">Le jeu à distance nécessite au moins 2 joueurs humains. Ajoutez un joueur distant ou local ci-dessus.</string>
     <string name="lobby_live_connect_everyone">Pour commencer, chaque autre joueur doit être connecté avec son propre téléphone. Retirez les joueurs ordinateur et ceux qui partagent ce téléphone.</string>
     <string name="lobby_live_update_needed">Les contestations et le joker de handicap nécessitent la dernière version de l\'application sur chaque téléphone. Demandez aux autres joueurs de la mettre à jour, puis réessayez.</string>
+    <string name="live_lobby_back_btn">Retour au salon</string>
+    <string name="live_lobby_connected_title">Joueurs connectés</string>
+    <string name="live_lobby_hint">Tout le monde reste connecté après une partie. N\'importe quel joueur peut lancer la suivante.</string>
+    <string name="live_lobby_reconnect_needed">Un autre joueur a une version plus ancienne de l\'application. Demandez-lui de la mettre à jour ou de se reconnecter avant la prochaine partie.</string>
+    <string name="live_lobby_starting">Lancement de la prochaine partie…</string>
     <string name="sync_live_cannot_move">Une partie en direct ne peut pas être déplacée vers le Cloud. Terminez-la sur cette connexion.</string>
     <string name="lobby_start_game">Lancer la partie</string>
     <string name="ai_dialog_title">Ordinateur (Place %1$d)</string>

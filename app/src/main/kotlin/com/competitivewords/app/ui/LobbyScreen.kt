@@ -247,6 +247,12 @@ fun LobbyScreen(
                     val isStandardVariant = uiState.lobbyGameVariant == LobbyGameVariant.STANDARD
                     val ffaLockedInRoom = uiState.ffaOnlineRoom != null || uiState.ffaSameRoom.isActive
 
+                    if (uiState.liveLobbyPeers.isNotEmpty() && uiState.connectionMode.isLiveLink &&
+                        !uiState.hasUnfinishedLiveGame()
+                    ) {
+                        LiveLobbyPeersCard(uiState.liveLobbyPeers, onLeave = { viewModel.leaveLiveLobby() })
+                    }
+
                     ElevatedCard(Modifier.fillMaxWidth()) {
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),

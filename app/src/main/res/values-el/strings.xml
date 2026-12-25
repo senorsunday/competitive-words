@@ -195,6 +195,11 @@
     <string name="lobby_remote_min_humans_warning">Το απομακρυσμένο παιχνίδι απαιτεί τουλάχιστον 2 ανθρώπους παίκτες. Προσθέστε έναν απομακρυσμένο ή τοπικό παίκτη παραπάνω.</string>
     <string name="lobby_live_connect_everyone">Για να ξεκινήσετε, κάθε άλλος παίκτης πρέπει να είναι συνδεδεμένος από το δικό του τηλέφωνο. Αφαιρέστε τους παίκτες υπολογιστή και όσους μοιράζονται αυτό το τηλέφωνο.</string>
     <string name="lobby_live_update_needed">Οι αμφισβητήσεις και το μπαλαντέρ χάντικαπ χρειάζονται την τελευταία έκδοση της εφαρμογής σε κάθε τηλέφωνο. Ζητήστε από τους άλλους παίκτες να ενημερώσουν και δοκιμάστε ξανά.</string>
+    <string name="live_lobby_back_btn">Πίσω στο λόμπι</string>
+    <string name="live_lobby_connected_title">Συνδεδεμένοι παίκτες</string>
+    <string name="live_lobby_hint">Μετά το παιχνίδι όλοι μένουν συνδεδεμένοι. Οποιοσδήποτε παίκτης μπορεί να ξεκινήσει το επόμενο.</string>
+    <string name="live_lobby_reconnect_needed">Ένας άλλος παίκτης έχει παλαιότερη έκδοση της εφαρμογής. Ζητήστε του να την ενημερώσει ή να συνδεθεί ξανά πριν από το επόμενο παιχνίδι.</string>
+    <string name="live_lobby_starting">Έναρξη του επόμενου παιχνιδιού…</string>
     <string name="sync_live_cannot_move">Ένας ζωντανός αγώνας δεν μπορεί να μεταφερθεί στο Cloud. Ολοκληρώστε τον σε αυτή τη σύνδεση.</string>
     <string name="lobby_start_game">Έναρξη παιχνιδιού</string>
     <string name="ai_dialog_title">Υπολογιστής (Θέση %1$d)</string>

@@ -298,6 +298,8 @@ data class AppUiState(
     val myFirebaseRooms: List<MultiplayerRoomDoc> = emptyList(),
     /** The live phone-to-phone match that started from the lobby, so the lobby can open it on every phone. */
     val liveP2pMatchId: String? = null,
+    /** The players connected to this phone over a live link, by player ID; they stay after a game ends. */
+    val liveLobbyPeers: Map<String, String> = emptyMap(),
     val openFirebaseRooms: List<MultiplayerRoomDoc> = emptyList(),
     val activeFirebaseRoom: MultiplayerRoomDoc? = null,
     val activeCloudReaction: RoomReactionEvent? = null,
@@ -528,6 +530,18 @@ class AppViewModel(
     @Volatile private var lastHandledTurnCode: String? = null
     @Volatile private var latestWebCommentary: AiCommentaryMessage? = null
     private var p2pSession: P2pMatchSession? = null
+        set(value) {
+            if (field !== value) {
+                playedLiveGame = false
+                if (_uiState.value.liveLobbyPeers.isNotEmpty()) {
+                    _uiState.value = _uiState.value.copy(liveLobbyPeers = emptyMap())
+                }
+            }
+            field = value
+        }
+
+    /** True once a game has ended over [p2pSession]: its players are back in a lobby together. */
+    @Volatile private var playedLiveGame = false
 
     /**
      * The live peer-to-peer session when it is the one playing [match]. A finished online match keeps its
@@ -839,6 +853,7 @@ class AppViewModel(
         ) {
             persistCurrentMatch(current)
         }
+        leaveLiveLobbyForOwnGame()
         loadSnapshotIntoActiveState(snap)
         return true
     }
@@ -1105,6 +1120,7 @@ class AppViewModel(
 
     fun setConnectionMode(mode: ConnectionMode) {
         _uiState.value = _uiState.value.copy(connectionMode = mode)
+        if (playedLiveGame) seatLiveLobby(_uiState.value.lobbySeats)
     }
 
     private fun resolveActiveLanguageLexicons(state: AppUiState): Triple<List<String>, List<LexiconRef>, Boolean> {
@@ -2271,6 +2287,8 @@ class AppViewModel(
 
     fun joinInternetRoomCode(code: String, forActiveMatch: Boolean = false) {
         val profile = _uiState.value.profile
+        // The room's creator needs the room's secret to come back to it after losing the connection.
+        val hostToken = remoteTransport?.hostTokenFor(code)
         remoteTransport?.closeAll()
         val transport = RemoteRelayTransport(
             localPeerId = profile.publicKeyHex,
@@ -2281,6 +2299,7 @@ class AppViewModel(
         attachP2pSession(transport, forActiveMatch)
         transport.joinRoomViaSignaling(
             roomCode = code,
+            hostToken = hostToken,
             onJoined = { joinedCode, peers ->
                 _uiState.value = _uiState.value.copy(
                     roomCode = joinedCode,
@@ -3386,6 +3405,9 @@ class AppViewModel(
                 postStatus(res().getString(R.string.lobby_live_update_needed))
             }
         }
+        session.setPeersListener { peers ->
+            viewModelScope.launch(Dispatchers.Main) { if (p2pSession === session) showLivePeers(peers) }
+        }
         var shownMatchId: String? = null
         session.addStateListener { updated ->
             if (updated.matchId != shownMatchId) {
@@ -3407,10 +3429,107 @@ class AppViewModel(
                 refreshHistoryAndStats()
                 recordMatchAchievements(updated)
                 syncCloudBackupNow(showStatus = false)
+                if (prev?.matchId != updated.matchId || prev.status != MatchStatus.FINISHED) {
+                    viewModelScope.launch(Dispatchers.Main) {
+                        if (p2pSession === session) {
+                            playedLiveGame = true
+                            seatLiveLobby(updated.seats)
+                        }
+                    }
+                }
             }
         }
         p2pSession = session
+        showLivePeers(session.connectedPeers())
         session.sendLobbyHello()
+    }
+
+    private fun showLivePeers(peers: Map<String, String>) {
+        _uiState.value = _uiState.value.copy(liveLobbyPeers = peers)
+        // Nobody is left for the game that was being set up.
+        if (peers.isEmpty() && _uiState.value.statusMessage == res().getString(R.string.live_lobby_starting)) {
+            postStatus(res().getString(R.string.lobby_live_connect_everyone))
+        }
+        if (playedLiveGame) seatLiveLobby(_uiState.value.lobbySeats)
+    }
+
+    /** Seats this phone first and everyone still connected after it, starting from the last game's [seats]. */
+    private fun seatLiveLobby(seats: List<PlayerSeat>) {
+        val state = _uiState.value
+        if (!state.connectionMode.isLiveLink) return
+        val myId = state.profile.publicKeyHex
+        val next = seatsForNextLiveGame(seats.sortedBy { it.playerId != myId }, myId, state.profile.displayName, state.liveLobbyPeers)
+        updateLobbySeats(next)
+    }
+
+    /**
+     * Whether the players of a finished game played in [mode] are still together, so there is a lobby to go
+     * back to. Cloud rooms aren't included: Rematch already keeps their players and rules.
+     */
+    fun canReturnToLobby(mode: ConnectionMode): Boolean {
+        val state = _uiState.value
+        return when {
+            mode.isLiveLink -> p2pSession != null && liveTurnRelayTransport == null
+            mode == ConnectionMode.LOCAL_WEB_HOST ->
+                state.webHostRunning && state.lobbySeats.any { it.playerId.startsWith("web-") }
+            else -> false
+        }
+    }
+
+    fun canReturnToLobby(match: MatchState): Boolean {
+        val mode = _uiState.value.connectionMode
+        val playedWithGroup = if (mode.isLiveLink) {
+            match.matchId == _uiState.value.liveP2pMatchId
+        } else {
+            match.seats.any { it.playerId.startsWith("web-") }
+        }
+        return match.status == MatchStatus.FINISHED && playedWithGroup && canReturnToLobby(mode)
+    }
+
+    /** Puts the players of the game that just finished in [mode] back in the lobby, ready for the next one. */
+    fun returnToLobby(mode: ConnectionMode = _uiState.value.connectionMode) {
+        _uiState.value = _uiState.value.copy(connectionMode = mode, statusMessage = null)
+        val item = _uiState.value.itemModeSession?.takeIf { it.isFinished && _uiState.value.itemModeConnectionMode == mode }
+        val growing = _uiState.value.growingBoardSession
+            ?.takeIf { it.isFinished && !it.hardModeDecay && _uiState.value.growingBoardConnectionMode == mode }
+        // A finished game left loaded would keep browser players on its board instead of in the lobby.
+        if (item != null) exitItemModeSession()
+        if (growing != null) clearGrowingBoardSession()
+        if (mode == ConnectionMode.LOCAL_WEB_HOST) {
+            synchronized(hostStateLock) {
+                if (_uiState.value.activeMatch?.status == MatchStatus.FINISHED) {
+                    _uiState.value = _uiState.value.copy(activeMatch = null)
+                }
+            }
+            bumpWebStateVersion()
+        } else if (p2pSession != null) {
+            playedLiveGame = true
+            seatLiveLobby(item?.seats ?: growing?.seats ?: _uiState.value.lobbySeats)
+        }
+    }
+
+    /** Leaves the group: the others see this player go, and their next game no longer opens here. */
+    fun leaveLiveLobby() {
+        p2pSession = null
+        if (liveTurnRelayTransport == null) {
+            nearbyTransport?.stopAll()
+            lanTransport?.stopAll()
+            usbDirectTransport?.stop()
+            remoteTransport?.closeAll()
+            nearbyTransport = null
+            lanTransport = null
+            usbDirectTransport = null
+            remoteTransport = null
+        }
+        reliableWrapper?.shutdown()
+        reliableWrapper = null
+        _uiState.value = _uiState.value.copy(activeLanHostDisplay = "", discoveredLocalLobbies = emptyList())
+        seatLiveLobby(_uiState.value.lobbySeats)
+    }
+
+    /** A player who starts a game of their own has left the group, whose next game would take the screen over. */
+    private fun leaveLiveLobbyForOwnGame() {
+        if (playedLiveGame && !hasUnfinishedLiveSession()) leaveLiveLobby()
     }
 
     /** Says on every phone how a challenge in a live match turned out. */
@@ -3445,6 +3564,7 @@ class AppViewModel(
             _uiState.value = _uiState.value.copy(
                 activeMatch = match,
                 liveP2pMatchId = match.matchId,
+                statusMessage = null,
                 draftPlacements = emptyList(),
                 draftBlankExchanges = emptyList(),
                 livePreview = null,
@@ -3483,7 +3603,7 @@ class AppViewModel(
 
     private fun startLiveLobbyMatch() {
         val state = _uiState.value
-        val session = p2pSession?.takeIf { it.state == null }
+        val session = p2pSession?.takeIf { it.state == null || it.isMatchOver }
         val seats = session?.let {
             seatConnectedPhones(state.lobbySeats, state.profile.publicKeyHex, it.connectedPeers())
         }
@@ -3495,19 +3615,31 @@ class AppViewModel(
             LobbyGameVariant.SHIFTY -> buildIsolatedShiftyRuleset(state)
             else -> state.activeRuleset.copy(shiftyIntervalTurns = 0)
         }
+        startLiveMatch(session, seats, baseRuleset)
+    }
+
+    private fun startLiveMatch(session: P2pMatchSession, seats: List<PlayerSeat>, baseRuleset: Ruleset) {
         val ruleset = Ruleset.withBagForSeats(baseRuleset, seats.size).copy(
             lexiconRefs = baseRuleset.lexiconRefs.map { lexiconRepo.resolveRefWithChecksum(it) }
         )
-        if (session.verifyLexiconChecksums(ruleset, seats.map { it.playerId }).isNotEmpty()) {
+        val playerIds = seats.map { it.playerId }
+        if (session.verifyLexiconChecksums(ruleset, playerIds).isNotEmpty()) {
             session.sendLobbyHello()
             postStatus(res().getString(R.string.fb_status_syncing_lexicons))
             return
         }
-        if (session.peersTooOldFor(ruleset, seats.map { it.playerId }).isNotEmpty()) {
+        if (session.peersTooOldFor(ruleset, playerIds).isNotEmpty()) {
             postStatus(res().getString(R.string.lobby_live_update_needed))
             return
         }
+        if (session.peersNeedingReconnect(playerIds).isNotEmpty()) {
+            postStatus(res().getString(R.string.live_lobby_reconnect_needed))
+            return
+        }
+        postStatus(res().getString(R.string.live_lobby_starting))
         viewModelScope.launch(Dispatchers.Default) {
+            // Pressed twice, or another player was first: that match is already on its way.
+            if (session.isSettingUpMatch) return@launch
             runCatching { session.startMatchAsLobbyCreator(UUID.randomUUID().toString(), ruleset, seats) }
                 .onFailure { postStatus(it.message ?: it.javaClass.simpleName) }
         }
@@ -3718,6 +3850,7 @@ class AppViewModel(
         bundle: SoloModesCoordinator.BuiltMatchBundle,
         statusMsg: String
     ) {
+        leaveLiveLobbyForOwnGame()
         activeLexicon = bundle.lexicon
         activeDailyIsoDate = bundle.dailyIsoDate
         recentCommentaryIds.clear()
@@ -3803,6 +3936,7 @@ class AppViewModel(
             startLobbyItemModeMatch()
             return
         }
+        leaveLiveLobbyForOwnGame()
         synchronized(hostStateLock) {
             val curState = _uiState.value
             val baseRuleset = rulesetOverride ?: when (curState.lobbyGameVariant) {
@@ -3914,6 +4048,11 @@ class AppViewModel(
         if (fbRoom != null && fbRoom.members.size in 2..4 && firebaseCoordinator.isEnabled) {
             return match.status == MatchStatus.FINISHED
         }
+        // Between phones, the same group has to be here still, and not already setting up its next match.
+        if (match.matchId == _uiState.value.liveP2pMatchId) {
+            return match.status == MatchStatus.FINISHED && liveSessionFor(match) != null &&
+                _uiState.value.liveLobbyPeers.isNotEmpty()
+        }
         return liveSessionFor(match) == null && match.seats.size in 2..4
     }
 
@@ -3966,6 +4105,18 @@ class AppViewModel(
                     )
                 }
             }
+            return
+        }
+
+        val liveSession = liveSessionFor(finished)
+        if (liveSession != null) {
+            if (!liveSession.isMatchOver) return
+            val profile = _uiState.value.profile
+            val seats = seatsForNextLiveGame(
+                finished.seats, profile.publicKeyHex, profile.displayName, liveSession.connectedPeers()
+            )
+            if (seats.size < 2) postStatus(res().getString(R.string.lobby_live_connect_everyone))
+            else startLiveMatch(liveSession, seats, finished.ruleset)
             return
         }
 
@@ -4082,6 +4233,7 @@ class AppViewModel(
         follows: MatchState? = null
     ): Boolean {
         if (!DeterministicBagReplay.canReplay(orderedBag, ruleset, seats.size)) return false
+        leaveLiveLobbyForOwnGame()
         // A rematch of a game sent by text, QR or NFC is sent the same way, from the same seat.
         val remoteMode = _uiState.value.connectionMode.takeIf { follows != null && isRemoteTurnExchangeMode(it) }
         val remoteSeat = if (remoteMode != null && follows != null) {
@@ -6140,6 +6292,7 @@ class AppViewModel(
     ) {
         if (_uiState.value.growingBoardBusy) return
         if (!keepGrowingBoardSessionIfUnsaved()) return
+        leaveLiveLobbyForOwnGame()
         recordAchievementProgress { it.copy(growingMatchesPlayed = it.growingMatchesPlayed + 1) }
         val ruleset = _uiState.value.activeRuleset
         val localName = _uiState.value.profile.displayName
@@ -6276,6 +6429,37 @@ class AppViewModel(
             ) {
                 broadcastLiveGrowingBoardSync()
             }
+        }
+    }
+
+    /** Starts the finished Growing Board game again with the players who are still here. */
+    fun rematchLobbyGrowingBoard() {
+        val state = _uiState.value
+        val finished = state.growingBoardSession?.takeIf { it.isFinished } ?: return
+        val mode = state.growingBoardConnectionMode
+        if (mode.isLiveLink && state.liveLobbyPeers.isEmpty()) {
+            postStatus(res().getString(R.string.lobby_live_connect_everyone))
+            return
+        }
+        _uiState.value = state.copy(connectionMode = mode)
+        seatLiveLobby(finished.seats)
+        openLobbyForGrowingBoard(finished.mode)
+        startLobbyGrowingBoardMatch()
+    }
+
+    /** Clears a finished Hard Mode game but keeps its same-room players connected for another. */
+    fun returnToGrowingHardSameRoomLobby() {
+        if (!_uiState.value.growingHardSameRoom.isActive) return
+        synchronized(gbStateLock) {
+            if (_uiState.value.growingBoardSession?.isFinished == false) return
+            _uiState.value = _uiState.value.copy(
+                growingBoardSession = null,
+                growingBoardLocalSeatIndex = null,
+                growingBoardDrafts = emptyList(),
+                growingBoardBlankExchanges = emptyList(),
+                growingBoardPreview = null,
+                growingBoardBusy = false
+            )
         }
     }
 
@@ -7953,6 +8137,22 @@ class AppViewModel(
         }
     }
 
+    /** Clears a finished game but keeps the same-room players connected for another. */
+    fun returnToFfaSameRoomLobby() {
+        if (!_uiState.value.ffaSameRoom.isActive) return
+        synchronized(ffaStateLock) {
+            if (_uiState.value.freeForAllSession?.isFinished == false) return
+            _uiState.value = _uiState.value.copy(
+                freeForAllSession = null,
+                freeForAllDrafts = emptyList(),
+                freeForAllBlankExchanges = emptyList(),
+                freeForAllPreview = null,
+                freeForAllBusy = false,
+                freeForAllPaused = false
+            )
+        }
+    }
+
     fun rematchFfaSameRoom() {
         val sr = _uiState.value.ffaSameRoom
         if (!sr.isActive || !sr.isHost || sr.players.size < 2) return
@@ -9335,6 +9535,7 @@ class AppViewModel(
         aiTier: Int = _uiState.value.quickPlaySettings.aiTier,
         boardSize: Int = 11
     ) {
+        leaveLiveLobbyForOwnGame()
         itemAiJob?.cancel()
         itemAiJob = null
         _uiState.value = _uiState.value.copy(
@@ -9431,6 +9632,17 @@ class AppViewModel(
             broadcastLiveItemModeSync()
             schedulePendingItemModeAiTurnsIfNeeded()
         }
+    }
+
+    /** Starts the finished Item Mode game again; over a live link, with the players who are still here. */
+    fun rematchLobbyItemMode() {
+        val state = _uiState.value
+        val finished = state.itemModeSession?.takeIf { it.isFinished } ?: return
+        if (state.itemModeConnectionMode.isLiveLink) {
+            _uiState.value = state.copy(connectionMode = state.itemModeConnectionMode)
+            seatLiveLobby(finished.seats)
+        }
+        startLobbyItemModeMatch()
     }
 
     /** Who to hand the phone to before showing the next rack, when players of a multi-device match share it. */
@@ -11341,6 +11553,7 @@ class AppViewModel(
         when (game) {
             is SetAsideGame.ItemMode -> {
                 if (_uiState.value.isItemModeGameLive()) return false
+                leaveLiveLobbyForOwnGame()
                 leaveItemModeGame()
                 synchronized(itemStateLock) {
                     val restored = _uiState.value.copy(
@@ -12264,13 +12477,15 @@ class AppViewModel(
             val others = seats.filter { it.playerId != localPeerId }
             if (seats.size !in 2..4 || others.size != seats.size - 1 || connected.size != others.size) return null
             if (others.any { it.kind != PlayerKind.HUMAN || it.playerId.startsWith("local-human-") }) return null
-            val phones = connected.entries.sortedBy { it.key }.iterator()
+            // Someone who already has a seat from the last game keeps it.
+            val seated = others.map { it.playerId }.toSet()
+            val phones = connected.entries.filter { it.key !in seated }.sortedBy { it.key }.iterator()
             return seats.map { seat ->
                 if (seat.playerId == localPeerId) {
                     seat
                 } else {
-                    val (peerId, name) = phones.next()
-                    seat.copy(playerId = peerId, displayName = name.ifBlank { seat.displayName })
+                    val peerId = seat.playerId.takeIf { it in connected } ?: phones.next().key
+                    seat.copy(playerId = peerId, displayName = connected.getValue(peerId).ifBlank { seat.displayName })
                 }
             }
         }

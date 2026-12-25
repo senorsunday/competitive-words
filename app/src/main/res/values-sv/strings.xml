@@ -195,6 +195,11 @@
     <string name="lobby_remote_min_humans_warning">Distansspel kräver minst 2 mänskliga spelare. Lägg till en distansspelare eller lokal spelare ovan.</string>
     <string name="lobby_live_connect_everyone">För att börja måste varje annan spelare vara ansluten med sin egen telefon. Ta bort datorspelare och alla som delar den här telefonen.</string>
     <string name="lobby_live_update_needed">Utmaningar och ikapp-blanka brickan kräver den senaste versionen av appen på alla telefoner. Be de andra spelarna uppdatera och försök igen.</string>
+    <string name="live_lobby_back_btn">Tillbaka till lobbyn</string>
+    <string name="live_lobby_connected_title">Anslutna spelare</string>
+    <string name="live_lobby_hint">Alla förblir anslutna efter ett spel. Vem som helst kan starta nästa.</string>
+    <string name="live_lobby_reconnect_needed">En annan spelare har en äldre version av appen. Be spelaren uppdatera den eller ansluta igen före nästa spel.</string>
+    <string name="live_lobby_starting">Startar nästa spel…</string>
     <string name="sync_live_cannot_move">En livematch kan inte flyttas till molnet. Spela klart den på den här anslutningen.</string>
     <string name="lobby_start_game">Starta spel</string>
     <string name="ai_dialog_title">Datorspelare (Plats %1$d)</string>

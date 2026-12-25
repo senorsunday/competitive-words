@@ -8,6 +8,7 @@ import com.competitivewords.app.data.LexiconPackRepository
 import com.competitivewords.app.network.WebHostBridge
 import com.competitivewords.app.ui.AppViewModel
 import com.competitivewords.app.ui.ConnectionMode
+import com.competitivewords.app.ui.seatsForNextLiveGame
 import com.competitivewords.core.crypto.Ed25519
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.ChallengePolicy
@@ -62,6 +63,13 @@ class LobbyMultiplayerRobolectricTest {
             other.connected = true
             onConnection(other.localPeerId, true)
             other.onConnection(localPeerId, true)
+        }
+
+        fun disconnect() {
+            connected = false
+            other.connected = false
+            onConnection(other.localPeerId, false)
+            other.onConnection(localPeerId, false)
         }
     }
 
@@ -141,6 +149,135 @@ class LobbyMultiplayerRobolectricTest {
         waitFor("the finished match to be recorded") {
             LocalStorageRepository(application).loadHistory().any { it.matchId == match.matchId && it.isFairForElo }
         }
+    }
+
+    @Test
+    fun playersStayTogetherAfterALiveMatch() {
+        val viewModel = AppViewModel(application)
+        val myId = viewModel.uiState.value.profile.publicKeyHex
+        val guestProfile = Ed25519.createProfile("Ben")
+        val host = Phone(myId)
+        val guest = Phone(guestProfile.publicKeyHex)
+        host.other = guest
+        guest.other = host
+        viewModel.setConnectionMode(ConnectionMode.LAN_WIFI)
+        viewModel.updateLobbySeats(viewModel.seats(PlayerSeat(1, "nearby-human-1", "Player 2", PlayerKind.HUMAN)))
+        viewModel.attach(host)
+        val lexicons = LexiconPackRepository(application)
+        val guestSession = P2pMatchSession(
+            profile = guestProfile,
+            transport = ReliablePeerTransport(
+                guest,
+                com.competitivewords.app.network.WireCodec::encode,
+                com.competitivewords.app.network.WireCodec::decode
+            ),
+            lexicon = lexicons.buildCompositeLexicon(emptyList(), false, WordOverrideList("none", "None")),
+            localLexiconChecksums = lexicons.installedChecksums()
+        )
+        val state = { viewModel.uiState.value }
+        fun waitOnMain(what: String, condition: () -> Boolean) = waitFor(what) {
+            shadowOf(Looper.getMainLooper()).idle()
+            condition()
+        }
+        fun waitForNewMatch(after: String?): String {
+            waitOnMain("both phones to be dealt in") {
+                val dealt = guestSession.state
+                dealt != null && dealt.matchId != after && dealt.racks[1]?.size == 7 &&
+                    state().activeMatch?.let { it.matchId == dealt.matchId && it.racks[0]?.size == 7 } == true
+            }
+            return state().activeMatch!!.matchId
+        }
+        fun finishMatch() {
+            guestSession.submitLocalResign(1)
+            waitOnMain("the match to end on both phones") {
+                state().activeMatch?.status == MatchStatus.FINISHED && guestSession.isMatchOver
+            }
+        }
+
+        host.connect()
+        waitOnMain("Ben's name") { state().liveLobbyPeers == mapOf(guestProfile.publicKeyHex to "Ben") }
+        viewModel.startLobbyMatch()
+        val first = waitForNewMatch(after = null)
+        assertFalse("Not while it's being played", viewModel.canRematch(state().activeMatch!!))
+        assertFalse(viewModel.canReturnToLobby(state().activeMatch!!))
+
+        // A rematch over the same connection.
+        finishMatch()
+        assertTrue(viewModel.canRematch(state().activeMatch!!))
+        assertTrue(viewModel.canReturnToLobby(state().activeMatch!!))
+        viewModel.rematchCurrentMatch()
+        val second = waitForNewMatch(after = first)
+        assertEquals("The lobby opens the match from this id", second, state().liveP2pMatchId)
+
+        // Back to the lobby, and a different game from there.
+        finishMatch()
+        viewModel.returnToLobby()
+        assertEquals(listOf(myId, guestProfile.publicKeyHex), state().lobbySeats.map { it.playerId })
+        viewModel.setLobbyGameVariant(com.competitivewords.app.ui.LobbyGameVariant.SHIFTY)
+        viewModel.startLobbyMatch()
+        waitForNewMatch(after = second)
+        assertTrue(state().activeMatch!!.ruleset.shiftyIntervalTurns > 0)
+
+        // Ben leaves: nobody is left to play, and his seat goes. When he returns, he is seated again.
+        finishMatch()
+        host.disconnect()
+        waitOnMain("Ben to be gone") { state().liveLobbyPeers.isEmpty() }
+        assertFalse(viewModel.canRematch(state().activeMatch!!))
+        assertEquals(listOf(myId), state().lobbySeats.map { it.playerId })
+        host.connect()
+        waitOnMain("Ben to be back") { state().lobbySeats.size == 2 }
+        assertTrue(viewModel.canRematch(state().activeMatch!!))
+
+        // Starting a game of my own takes me out of the group.
+        val soloMatchId = viewModel.startSoloGame()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(state().liveLobbyPeers.isEmpty())
+        assertEquals(soloMatchId, state().activeMatch?.matchId)
+        assertFalse(viewModel.canReturnToLobby(ConnectionMode.LAN_WIFI))
+    }
+
+    @Test
+    fun seatsForTheNextLiveGameFollowWhoIsStillHere() {
+        val me = PlayerSeat(1, "me", "Ana", PlayerKind.HUMAN)
+        val ben = PlayerSeat(0, "ben", "Ben", PlayerKind.HUMAN)
+        val gone = PlayerSeat(2, "cy", "Cy", PlayerKind.HUMAN)
+        val bot = PlayerSeat(3, "ai-3", "Bot", PlayerKind.AI, aiTier = 4, aiRunnerPeerId = "cy")
+
+        assertEquals(
+            listOf(
+                ben, me,
+                PlayerSeat(2, "dee", "Dee", PlayerKind.HUMAN),
+                bot.copy(aiRunnerPeerId = "me")
+            ),
+            seatsForNextLiveGame(listOf(ben, me, gone, bot), "me", "Ana", mapOf("dee" to "Dee", "ben" to ""))
+        )
+        assertEquals(
+            "Everyone left",
+            listOf(me.copy(seatIndex = 0)),
+            seatsForNextLiveGame(listOf(ben, me, gone), "me", "Ana", emptyMap())
+        )
+        assertEquals(
+            "People come before computers",
+            listOf("me", "a", "b", "c"),
+            seatsForNextLiveGame(listOf(me, bot), "me", "Ana", mapOf("c" to "C", "b" to "B", "a" to "A")).map { it.playerId }
+        )
+    }
+
+    @Test
+    fun theWebHostTakesItsBrowserPlayersBackToTheLobby() {
+        val viewModel = AppViewModel(application)
+        val bridge = AppViewModel::class.java.getDeclaredMethod("createWebHostBridge")
+            .apply { isAccessible = true }
+            .invoke(viewModel) as WebHostBridge
+        viewModel.setConnectionMode(ConnectionMode.LOCAL_WEB_HOST)
+        viewModel.updateLobbySeats(viewModel.seats(PlayerSeat(1, "web-1", "Ben", PlayerKind.HUMAN)))
+        viewModel.startLocalMatch()
+        viewModel.resignActiveSeat()
+        assertEquals(MatchStatus.FINISHED, bridge.currentMatchState()?.status)
+
+        viewModel.returnToLobby()
+        assertNull("Browsers show the lobby again", bridge.currentMatchState())
+        assertEquals(listOf("Ana", "Ben"), bridge.currentLobbySnapshot().seats.map { it.displayName })
     }
 
     /** Drafts a word on the center row that the dictionary doesn't know. */
@@ -244,6 +381,12 @@ class LobbyMultiplayerRobolectricTest {
         }
 
         assertEquals(listOf(me, PlayerSeat(1, "ben", "Ben", PlayerKind.HUMAN)), seat(listOf(me, placeholder), mapOf("ben" to "Ben")))
+        val cy = PlayerSeat(1, "cy", "Cy", PlayerKind.HUMAN)
+        assertEquals(
+            "Someone who already has a seat keeps it",
+            listOf(me, cy, PlayerSeat(2, "ben", "Ben", PlayerKind.HUMAN)),
+            seat(listOf(me, cy, placeholder.copy(seatIndex = 2)), mapOf("ben" to "Ben", "cy" to "Cy"))
+        )
         assertNull("Nobody connected", seat(listOf(me, placeholder), emptyMap()))
         assertNull("One phone too many", seat(listOf(me, placeholder), mapOf("ben" to "Ben", "cy" to "Cy")))
         assertNull(

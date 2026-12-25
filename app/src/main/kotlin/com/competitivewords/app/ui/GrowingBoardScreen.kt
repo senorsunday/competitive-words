@@ -85,6 +85,7 @@ fun GrowingBoardScreen(
     onBack: () -> Unit,
     onOpenReplay: (String) -> Unit = {},
     onOpenMultiplayerLobby: (GrowingBoardMode) -> Unit = {},
+    onBackToLobby: (ConnectionMode) -> Unit = {},
     onRequestSignIn: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -1031,6 +1032,8 @@ fun GrowingBoardScreen(
                 }
 
                 if (session.isFinished) {
+                    val lobbyMode = uiState.growingBoardConnectionMode
+                        .takeIf { !session.hardModeDecay && viewModel.canReturnToLobby(it) }
                     GrowingBoardFinishedCard(
                         session = session,
                         onShowScoreBreakdown = { scoreBreakdownSeat = displayBoundarySeat },
@@ -1038,21 +1041,32 @@ fun GrowingBoardScreen(
                         onExportReplay = {
                             exportEntry = viewModel.buildGrowingBoardReplayEntry(GrowingBoardEngine.SHARED_SLOT_KEY)
                         },
-                        onPlayAgain = {
-                            val humans = session.seats.count { it.kind == PlayerKind.HUMAN }.coerceAtLeast(1)
-                            val tier = session.seats.firstOrNull { it.kind == PlayerKind.AI }?.aiTier
-                                ?: uiState.quickPlaySettings.aiTier
-                            viewModel.startGrowingBoardSession(
-                                mode = session.mode,
-                                playerCount = session.seats.size,
-                                humanCount = humans,
-                                aiTier = tier,
-                                showAllRacks = session.showAllRacks,
-                                hardModeDecay = session.hardModeDecay,
-                                decayStyle = session.effectiveDecayStyle
-                            )
+                        onPlayAgain = when {
+                            lobbyMode != null -> ({ viewModel.rematchLobbyGrowingBoard() })
+                            // The host starts the next Hard Mode game for the room; a guest waits for it.
+                            hardSameRoom.isActive ->
+                                if (hardSameRoom.isHost) ({ viewModel.startGrowingHardSameRoomMatch() }) else null
+                            else -> ({
+                                val humans = session.seats.count { it.kind == PlayerKind.HUMAN }.coerceAtLeast(1)
+                                val tier = session.seats.firstOrNull { it.kind == PlayerKind.AI }?.aiTier
+                                    ?: uiState.quickPlaySettings.aiTier
+                                viewModel.startGrowingBoardSession(
+                                    mode = session.mode,
+                                    playerCount = session.seats.size,
+                                    humanCount = humans,
+                                    aiTier = tier,
+                                    showAllRacks = session.showAllRacks,
+                                    hardModeDecay = session.hardModeDecay,
+                                    decayStyle = session.effectiveDecayStyle
+                                )
+                            })
                         },
-                        onChangeMode = { viewModel.clearGrowingBoardSession() }
+                        onChangeMode = { viewModel.clearGrowingBoardSession() },
+                        onBackToLobby = when {
+                            lobbyMode != null -> ({ onBackToLobby(lobbyMode) })
+                            hardSameRoom.isActive -> ({ viewModel.returnToGrowingHardSameRoomLobby() })
+                            else -> null
+                        }
                     )
                 } else if (activeSeat?.kind == PlayerKind.AI) {
                     Surface(
@@ -2451,8 +2465,9 @@ internal fun GrowingBoardFinishedCard(
     onShowScoreBreakdown: () -> Unit = {},
     onWatchReplay: () -> Unit,
     onExportReplay: () -> Unit,
-    onPlayAgain: () -> Unit,
-    onChangeMode: () -> Unit
+    onPlayAgain: (() -> Unit)?,
+    onChangeMode: () -> Unit,
+    onBackToLobby: (() -> Unit)? = null
 ) {
     val maxBoard = session.maxBoardSizeReached()
     val summaryScore = when (session.mode) {
@@ -2547,13 +2562,16 @@ internal fun GrowingBoardFinishedCard(
                 ) {
                     Text(tr(R.string.gb_new_setup_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Button(
-                    onClick = onPlayAgain,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp).testTag("gb_play_again_btn")
-                ) {
-                    Text(tr(R.string.gb_play_again_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (onPlayAgain != null) {
+                    Button(
+                        onClick = onPlayAgain,
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp).testTag("gb_play_again_btn")
+                    ) {
+                        Text(tr(R.string.gb_play_again_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
+            if (onBackToLobby != null) BackToLobbyButton(onBackToLobby, Modifier.fillMaxWidth())
         }
     }
 }

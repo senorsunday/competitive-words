@@ -714,7 +714,8 @@ fun FreeForAllScreen(
                                 }
                             }
                         },
-                        onChangeSetup = { viewModel.clearFreeForAllSession() }
+                        onChangeSetup = { viewModel.clearFreeForAllSession() },
+                        onBackToLobby = if (isSameRoom) ({ viewModel.returnToFfaSameRoomLobby() }) else null
                     )
                 } else {
                     val previewText = when (preview) {
@@ -1537,7 +1538,8 @@ internal fun FreeForAllFinishedCard(
     onWatchReplay: () -> Unit,
     onExportReplay: () -> Unit,
     onPlayAgain: () -> Unit,
-    onChangeSetup: () -> Unit
+    onChangeSetup: () -> Unit,
+    onBackToLobby: (() -> Unit)? = null
 ) {
     val sorted = session.seats.sortedByDescending { session.scores[it.seatIndex] ?: 0 }
     val winner = sorted.firstOrNull()
@@ -1632,6 +1634,7 @@ internal fun FreeForAllFinishedCard(
                     }
                 }
             }
+            if (onBackToLobby != null) BackToLobbyButton(onBackToLobby, Modifier.fillMaxWidth())
         }
     }
 }

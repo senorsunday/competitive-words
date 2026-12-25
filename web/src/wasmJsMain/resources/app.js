@@ -14,6 +14,8 @@
   // True while matchState came from a multiplayer host. This browser's own engine holds no copy of that
   // match (it may hold an older solo game), so it can't be played or saved here without the host.
   let matchIsHosted = false;
+  // True while matchState is a match of the multiplayer room this browser is in, as host or guest.
+  let matchIsFromRoom = false;
   let draftPlacements = []; // [{ x, y, tileId, blank }]
   let peelSelectedCoords = []; // [{ x, y }] for DAILY_BOARD_CLEAR
   let selectedRackTileId = null;
@@ -632,7 +634,7 @@
   function syncPresetSelectors() {
     const all = allAvailableRulesets();
     if (!all.length) return;
-    const presetTargets = [el('cfg-preset'), el('mp-host-preset')];
+    const presetTargets = [el('cfg-preset'), el('mp-host-preset'), el('mp-lobby-preset')];
     for (const sel of presetTargets) {
       if (!sel) continue;
       const prev = sel.value || lastMatchConfig.preset || 'STANDARD';
@@ -1334,6 +1336,11 @@
 
   function isLiveMultiplayerGuest() {
     return Boolean(mp && mp.isGuest() && mp.status === 'IN_MATCH');
+  }
+
+  // The match on screen belongs to the room, which is still open. A new solo game would leave it.
+  function isRoomMatch() {
+    return matchIsFromRoom && Boolean(mp && mp.isActive());
   }
 
   function hasLostHostedMatch() {
@@ -2630,6 +2637,7 @@
       lastRecordedFinishKey = null;
       matchState = res.state;
       matchIsHosted = false;
+      matchIsFromRoom = false;
       clearTransientTurnUi();
 
       if (!isMultiplayerHostStart && isPersistableMode(normalizedConfig.gameMode) && !customDictFile && matchState.status === 'IN_PROGRESS') {
@@ -3501,19 +3509,33 @@
         btnBox.appendChild(revBtn);
       }
 
-      if (!isLiveMultiplayerGuest()) {
+      const hostsRoom = isRoomMatch() && mp.isHost();
+      if (hostsRoom || !isRoomMatch()) {
         const rematchBtn = document.createElement('button');
         rematchBtn.type = 'button';
         rematchBtn.className = 'btn btn-primary btn-sm';
-        rematchBtn.textContent = isLiveMultiplayerHost() ? 'Rematch Room' : 'Play Again';
+        rematchBtn.textContent = hostsRoom ? 'Rematch Room' : 'Play Again';
         rematchBtn.addEventListener('click', () => {
-          if (isLiveMultiplayerHost()) {
+          if (hostsRoom) {
             mp.startMatch().catch((err) => setCommentary('Multiplayer', err.message));
           } else {
             startModeSession({ ...(activeMatchConfig || lastMatchConfig), customDictFile: activeCustomDictFile });
           }
         });
         btnBox.appendChild(rematchBtn);
+      }
+
+      if (isRoomMatch()) {
+        const lobbyBtn = document.createElement('button');
+        lobbyBtn.type = 'button';
+        lobbyBtn.className = 'btn btn-tonal btn-sm';
+        lobbyBtn.dataset.roomLobby = 'open';
+        lobbyBtn.textContent = isLiveMultiplayerHost() ? 'Back to Lobby' : 'Room Lobby';
+        lobbyBtn.addEventListener('click', () => {
+          if (isLiveMultiplayerHost()) mp.returnToLobby();
+          else openRoomLobby();
+        });
+        btnBox.appendChild(lobbyBtn);
       }
 
       if (isReplayExportableMode(matchState.modeFamily) && !isMultiplayerGuest()) {
@@ -5736,12 +5758,43 @@
     renderAll();
   }
 
+  function openRoomLobby() {
+    renderMultiplayerModal();
+    openModal('modal-multiplayer');
+  }
+
+  /** The rules a room plays: a mode, plus the board preset or the Shifty options that go with it. */
+  function roomMatchRules(gameMode, presetId) {
+    const isShifty = gameMode === 'SHIFTY';
+    const rule = gameMode === 'STANDARD' ? findRulesetById(presetId) : null;
+    const lines = el('mp-shifty-lines') ? Boolean(el('mp-shifty-lines').checked) : true;
+    const rings = el('mp-shifty-rings') ? Boolean(el('mp-shifty-rings').checked) : false;
+    return {
+      gameMode,
+      preset: isShifty ? 'SHIFTY_BOARD' : (presetId || 'STANDARD'),
+      customRuleset: rule?.isCustom ? JSON.stringify(rule) : undefined,
+      shiftyOverrideActive: isShifty,
+      ...(isShifty ? {
+        boardSize: Number(el('mp-shifty-size')?.value) || 11,
+        shiftyIntervalTurns: Number(el('mp-shifty-interval')?.value) || 3,
+        shiftyLineShiftsEnabled: lines || !rings,
+        shiftyRingRotationEnabled: rings,
+        shiftyRingCenterOnly: false
+      } : { boardSize: 11 })
+    };
+  }
+
   function initMultiplayer() {
     if (typeof window.CwMultiplayerManager !== 'function') return;
     mp = new window.CwMultiplayerManager({
       seatTokenStore,
       onStatusChange: (st) => {
-        if (st.status === 'DISCONNECTED' && matchIsHosted) handleLostHostedMatch(st.roomCode);
+        if (st.status === 'DISCONNECTED') {
+          const boardWasRooms = matchIsFromRoom;
+          matchIsFromRoom = false;
+          if (matchIsHosted) handleLostHostedMatch(st.roomCode);
+          else if (boardWasRooms && matchState?.status === 'FINISHED') renderAll();
+        }
         const pill = el('mp-status-pill');
         const sidePanel = el('mp-room-panel');
         if (st.status === 'DISCONNECTED') {
@@ -5785,6 +5838,7 @@
       onMatchStarted: ({ state }) => {
         // A room's match belongs to its host; stop journaling whatever was being played here.
         activeMatchJournal = null;
+        matchIsFromRoom = true;
         closeModal('modal-multiplayer');
         setActiveScreen('match');
         el('board-loading').classList.add('hidden');
@@ -5796,6 +5850,11 @@
           maybeRunAiTurn();
           ensureTickerRunning();
         }
+      },
+      onBackToLobby: () => {
+        // The finished board stays behind the lobby, with a button that reopens it.
+        if (matchState?.status === 'FINISHED') renderAll();
+        openRoomLobby();
       },
       onStateSync: (state, message) => {
         el('board-loading').classList.add('hidden');
@@ -5938,6 +5997,9 @@
         refreshMultiplayerModeSelects(el('mp-host-mode')?.value, lobbyModeId);
       }
       el('mp-lobby-mode').value = lobbyModeId;
+      const lobbyUsesPresets = Boolean(catalogMode(lobbyModeId)?.usesPresets);
+      el('mp-lobby-preset-field')?.classList.toggle('hidden', !lobbyUsesPresets);
+      if (lobbyUsesPresets && el('mp-lobby-preset')) el('mp-lobby-preset').value = view.matchConfig.preset;
       el('mp-lobby-bots').value = String(view.aiFillCount || 0);
       el('btn-mp-start').disabled = !view.canStart;
       el('btn-mp-start').textContent = view.status === 'IN_MATCH' ? 'Restart Match' : 'Start Match';
@@ -7868,6 +7930,7 @@
         lastRecordedFinishKey = null;
         matchState = restoredState;
         matchIsHosted = false;
+        matchIsFromRoom = false;
         updateActiveMatchJournalSummary(matchState);
         clearTransientTurnUi();
         el('board-loading')?.classList.add('hidden');
@@ -7881,6 +7944,7 @@
         activeMatchJournal = null;
         matchState = null;
         matchIsHosted = false;
+        matchIsFromRoom = false;
         savedMatchError = 'Could not open this game. It is still saved, so check your connection and try again.';
         announceToScreenReader(savedMatchError);
         setActiveScreen('home');
@@ -8136,10 +8200,7 @@
       });
     });
 
-    el('btn-mp-open-lobby').addEventListener('click', () => {
-      renderMultiplayerModal();
-      openModal('modal-multiplayer');
-    });
+    el('btn-mp-open-lobby').addEventListener('click', openRoomLobby);
     el('btn-bag').addEventListener('click', openBagModal);
     el('btn-display')?.addEventListener('click', () => {
       closeMatchOverflowMenu();
@@ -8513,7 +8574,7 @@
       if (!showMpInDevModes && mp?.isHost()) {
         const currentLobbyMode = normalizeModeId(mp.matchConfig?.gameMode);
         if (catalogMode(currentLobbyMode)?.isInDevelopment) {
-          mp.updateMatchConfig({ gameMode: fallback });
+          mp.updateMatchConfig(roomMatchRules(fallback, 'STANDARD'));
         }
       }
     };
@@ -8522,23 +8583,8 @@
     el('btn-mp-host').addEventListener('click', async () => {
       el('mp-error-box').classList.add('hidden');
       const displayName = el('mp-display-name').value.trim() || 'Host';
-      const hostMode = normalizeModeId(el('mp-host-mode').value);
-      const hostPreset = el('mp-host-preset').value;
-      const selectedHostRule = hostMode === 'STANDARD' ? findRulesetById(hostPreset) : null;
-      const mpShiftyLines = el('mp-shifty-lines') ? Boolean(el('mp-shifty-lines').checked) : true;
-      const mpShiftyRings = el('mp-shifty-rings') ? Boolean(el('mp-shifty-rings').checked) : false;
       const matchConfig = {
-        gameMode: hostMode,
-        preset: hostMode === 'SHIFTY' ? 'SHIFTY_BOARD' : hostPreset,
-        ...(selectedHostRule?.isCustom ? { customRuleset: JSON.stringify(selectedHostRule) } : {}),
-        ...(hostMode === 'SHIFTY' ? {
-          boardSize: Number(el('mp-shifty-size')?.value) || 11,
-          shiftyOverrideActive: true,
-          shiftyIntervalTurns: Number(el('mp-shifty-interval')?.value) || 3,
-          shiftyLineShiftsEnabled: mpShiftyLines || !mpShiftyRings,
-          shiftyRingRotationEnabled: mpShiftyRings,
-          shiftyRingCenterOnly: false
-        } : {}),
+        ...roomMatchRules(normalizeModeId(el('mp-host-mode').value), el('mp-host-preset').value),
         language: el('mp-host-language').value,
         aiLevel: lastMatchConfig.aiLevel || 5,
         aiStyle: lastMatchConfig.aiStyle || 'BALANCED'
@@ -8621,7 +8667,11 @@
       const code = el('mp-webrtc-guest-reply')?.value || '';
       if (code) copyText(code, 'WebRTC reply code');
     });
-    el('mp-lobby-mode').addEventListener('change', (ev) => mp.updateMatchConfig({ gameMode: normalizeModeId(ev.target.value) }));
+    const updateRoomRules = () => mp.updateMatchConfig(
+      roomMatchRules(normalizeModeId(el('mp-lobby-mode').value), el('mp-lobby-preset')?.value || 'STANDARD')
+    );
+    el('mp-lobby-mode').addEventListener('change', updateRoomRules);
+    el('mp-lobby-preset')?.addEventListener('change', updateRoomRules);
     el('mp-lobby-bots').addEventListener('change', (ev) => mp.setAiFillCount(Number(ev.target.value)));
     el('btn-mp-ready').addEventListener('click', () => mp.toggleReady());
     el('btn-mp-start').addEventListener('click', async () => {
