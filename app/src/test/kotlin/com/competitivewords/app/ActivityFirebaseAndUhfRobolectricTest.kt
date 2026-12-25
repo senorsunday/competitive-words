@@ -182,6 +182,12 @@ class ActivityFirebaseAndUhfRobolectricTest {
         activity.extractIncomingDeepLinks(nfcIntent)
         assertEquals("competitivewords://join?data=NFC_JOIN_99", activity.currentPendingJoinDeepLink)
 
+        // A "your turn" notification names its Cloud room; anything that isn't a room id is ignored
+        activity.extractIncomingDeepLinks(Intent().putExtra(MainActivity.EXTRA_CLOUD_ROOM_ID, "../users/someone"))
+        assertNull(activity.currentPendingCloudRoomId)
+        activity.extractIncomingDeepLinks(Intent().putExtra(MainActivity.EXTRA_CLOUD_ROOM_ID, "room_42"))
+        assertEquals("room_42", activity.currentPendingCloudRoomId)
+
         // Unverified USB accessory intent does not set pendingUsbHostConfirm
         activity.extractIncomingDeepLinks(Intent(UsbManager.ACTION_USB_ACCESSORY_ATTACHED))
         assertFalse(activity.currentPendingUsbHostConfirm)

@@ -862,6 +862,10 @@
     <string name="guest_upgrade_sync_body">你喺訪客模式儲低咗本地對局、統計或自訂規則。依家備份去你嘅 Google 帳號，方便跨裝置保存嗎？</string>
     <string name="guest_upgrade_sync_confirm">即刻同步</string>
     <string name="guest_upgrade_sync_later">淨係留喺本地</string>
+    <string name="link_open_failed">開唔到呢條連結或者代碼。請對方俾個新嘅你。</string>
+    <string name="cloud_invite_sign_in_title">登入加入遊戲？</string>
+    <string name="cloud_invite_sign_in_body">%1$s 邀請你加入雲端遊戲。登入就可以加入。</string>
+    <string name="cloud_invite_not_now">遲啲先</string>
     <string name="match_coach_top_missed_heading">錯過嘅最佳出牌</string>
     <string name="match_coach_top_missed_short">錯過 (%1$d)</string>
     <string name="lobby_cat_this_device">呢部裝置</string>

@@ -862,6 +862,10 @@
     <string name="guest_upgrade_sync_body">Du har lokala spel, statistik eller egna regler från Gästläge. Säkerhetskopiera till ditt Google-konto nu så att de sparas på alla enheter?</string>
     <string name="guest_upgrade_sync_confirm">Synka nu</string>
     <string name="guest_upgrade_sync_later">Behåll bara lokalt</string>
+    <string name="link_open_failed">Länken eller koden kunde inte öppnas. Be om en ny.</string>
+    <string name="cloud_invite_sign_in_title">Logga in för att gå med?</string>
+    <string name="cloud_invite_sign_in_body">%1$s har bjudit in dig till ett molnspel. Logga in för att gå med.</string>
+    <string name="cloud_invite_not_now">Inte nu</string>
     <string name="match_coach_top_missed_heading">Bästa missade dragen</string>
     <string name="match_coach_top_missed_short">Missade (%1$d)</string>
     <string name="lobby_cat_this_device">Denna enhet</string>

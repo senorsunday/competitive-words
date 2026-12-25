@@ -862,6 +862,10 @@
     <string name="guest_upgrade_sync_body">У вас есть локальные партии, статистика или правила из гостевого режима. Сохранить их в аккаунте Google, чтобы не потерять на других устройствах?</string>
     <string name="guest_upgrade_sync_confirm">Синхронизировать</string>
     <string name="guest_upgrade_sync_later">Оставить локально</string>
+    <string name="link_open_failed">Не удалось открыть эту ссылку или код. Попросите новую.</string>
+    <string name="cloud_invite_sign_in_title">Войти, чтобы присоединиться?</string>
+    <string name="cloud_invite_sign_in_body">%1$s приглашает вас в облачную игру. Войдите, чтобы присоединиться.</string>
+    <string name="cloud_invite_not_now">Не сейчас</string>
     <string name="match_coach_top_missed_heading">Лучшие упущенные ходы</string>
     <string name="match_coach_top_missed_short">Упущено (%1$d)</string>
     <string name="lobby_cat_this_device">Это устройство</string>

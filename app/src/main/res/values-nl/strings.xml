@@ -862,6 +862,10 @@
     <string name="guest_upgrade_sync_body">Je hebt lokale spellen, statistieken of regels uit de Gastmodus. Nu opslaan in je Google-account zodat ze op al je apparaten veilig blijven?</string>
     <string name="guest_upgrade_sync_confirm">Nu synchroniseren</string>
     <string name="guest_upgrade_sync_later">Alleen lokaal houden</string>
+    <string name="link_open_failed">Deze link of code kon niet worden geopend. Vraag om een nieuwe.</string>
+    <string name="cloud_invite_sign_in_title">Inloggen om mee te doen?</string>
+    <string name="cloud_invite_sign_in_body">%1$s heeft je uitgenodigd voor een cloudspel. Log in om mee te doen.</string>
+    <string name="cloud_invite_not_now">Niet nu</string>
     <string name="match_coach_top_missed_heading">Beste gemiste zetten</string>
     <string name="match_coach_top_missed_short">Gemist (%1$d)</string>
     <string name="lobby_cat_this_device">Dit apparaat</string>
