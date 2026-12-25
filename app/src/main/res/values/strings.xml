@@ -195,6 +195,11 @@
     <string name="lobby_remote_min_humans_warning">Remote play requires at least 2 human players. Add a remote or local player above.</string>
     <string name="lobby_live_connect_everyone">To start, each other player must be connected on their own phone. Remove computer players and anyone sharing this phone.</string>
     <string name="lobby_live_update_needed">Challenges and the catch-up blank need the latest version of the app on every phone. Ask the other players to update, then try again.</string>
+    <string name="live_lobby_back_btn">Back to Lobby</string>
+    <string name="live_lobby_connected_title">Connected players</string>
+    <string name="live_lobby_hint">Everyone stays connected after a game. Any player can start the next one.</string>
+    <string name="live_lobby_reconnect_needed">Another player has an older version of the app. Ask them to update it, or to reconnect before the next game.</string>
+    <string name="live_lobby_starting">Starting the next game…</string>
     <string name="sync_live_cannot_move">A live match can\'t be moved to the Cloud. Finish it on this connection.</string>
     <string name="lobby_start_game">Start Game</string>
     <string name="ai_dialog_title">Computer Player (Seat %1$d)</string>

@@ -10,6 +10,7 @@ Competitive Words is a native Android (Kotlin + Jetpack Compose) crossword board
 - Supports **2–4 Players** in any mix of local humans, connected peers, and AI Players.
 - **Pass-and-Play Privacy Handoff**: Automatically conceals the active Rack behind a full-screen handoff prompt between local human turns on a shared device.
 - **One-Tap Rematch**: Start a fresh Match under the same Ruleset and seats immediately from the post-match summary dialog.
+- **Staying Together After a Game**: Players on a live connection (home Wi-Fi, Nearby, USB or a room code) stay connected when a game ends. Any of them can start a rematch, or go **Back to Lobby** and pick another mode or other rules. The lobby shows who is still connected. Browser players on a phone's Local Web Host and in browser rooms go back to the lobby with the host. Same-room Free-for-All and Hard Mode rooms stay open for another game of the same kind.
 
 ### Solo Solitaire
 - Single-player high-score mode against the full Tile Bag with no opponent clock pressure — ideal for practicing high-scoring openings, board geometry, and full-rack plays.

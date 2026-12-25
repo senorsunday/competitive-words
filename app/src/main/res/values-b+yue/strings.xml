@@ -195,6 +195,11 @@
     <string name="lobby_remote_min_humans_warning">遙距對戰最少需要 2 位真人玩家。請喺上面加入遙距或者本地玩家。</string>
     <string name="lobby_live_connect_everyone">開始之前，其他每位玩家都要用自己部電話連線。請移除電腦玩家同埋共用呢部電話嘅玩家。</string>
     <string name="lobby_live_update_needed">要用質疑同補發百搭牌，每部電話都要用最新版本。請叫其他玩家更新之後再試。</string>
+    <string name="live_lobby_back_btn">返回大廳</string>
+    <string name="live_lobby_connected_title">已連線嘅玩家</string>
+    <string name="live_lobby_hint">完咗一局之後大家都仲保持連線，任何玩家都可以開始下一局。</string>
+    <string name="live_lobby_reconnect_needed">另一位玩家嘅應用程式版本比較舊。請叫佢更新，或者喺下一局之前重新連線。</string>
+    <string name="live_lobby_starting">正在開始下一局…</string>
     <string name="sync_live_cannot_move">實時對局唔可以移去雲端。請用呢個連線完成佢。</string>
     <string name="lobby_start_game">開始遊戲</string>
     <string name="ai_dialog_title">電腦玩家（座位 %1$d）</string>

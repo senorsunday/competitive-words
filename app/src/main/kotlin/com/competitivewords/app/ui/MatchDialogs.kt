@@ -1145,6 +1145,7 @@ internal fun MatchSummaryDialog(
     onRematch: () -> Unit,
     onInspectBoard: () -> Unit,
     onShowScoreBreakdown: ((Int) -> Unit)? = null,
+    onBackToLobby: (() -> Unit)? = null,
     onExitToHome: () -> Unit
 ) {
     val res = LocalAppResources.current
@@ -1609,6 +1610,9 @@ internal fun MatchSummaryDialog(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                    }
+                    if (onBackToLobby != null) {
+                        BackToLobbyButton(onBackToLobby, Modifier.fillMaxWidth())
                     }
                     TextButton(
                         onClick = onExitToHome,

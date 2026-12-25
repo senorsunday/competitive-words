@@ -195,6 +195,11 @@
     <string name="lobby_remote_min_humans_warning">Für das Fernspiel sind mindestens 2 menschliche Spieler erforderlich. Füge oben einen Fern- oder lokalen Spieler hinzu.</string>
     <string name="lobby_live_connect_everyone">Zum Starten muss jeder andere Spieler mit einem eigenen Handy verbunden sein. Entferne Computerspieler und alle, die dieses Handy mitbenutzen.</string>
     <string name="lobby_live_update_needed">Für Anfechtungen und den Aufhol-Joker braucht jedes Handy die neueste Version der App. Bitte die anderen Spieler, sie zu aktualisieren, und versuche es dann erneut.</string>
+    <string name="live_lobby_back_btn">Zurück zur Lobby</string>
+    <string name="live_lobby_connected_title">Verbundene Spieler</string>
+    <string name="live_lobby_hint">Nach einem Spiel bleiben alle verbunden. Jeder Spieler kann das nächste starten.</string>
+    <string name="live_lobby_reconnect_needed">Ein anderer Spieler hat eine ältere Version der App. Bitte ihn, sie zu aktualisieren oder sich vor dem nächsten Spiel neu zu verbinden.</string>
+    <string name="live_lobby_starting">Das nächste Spiel wird gestartet…</string>
     <string name="sync_live_cannot_move">Eine Live-Partie kann nicht in die Cloud verschoben werden. Beende sie über diese Verbindung.</string>
     <string name="lobby_start_game">Spiel starten</string>
     <string name="ai_dialog_title">Computer-Spieler (Platz %1$d)</string>

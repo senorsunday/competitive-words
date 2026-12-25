@@ -693,7 +693,8 @@ internal fun ItemModeFinishedCard(
     onWatchReplay: () -> Unit,
     onExportReplay: () -> Unit,
     onPlayAgain: () -> Unit,
-    onChangeSetup: () -> Unit
+    onChangeSetup: () -> Unit,
+    onBackToLobby: (() -> Unit)? = null
 ) {
     val sortedSeats = session.seats.sortedByDescending { session.scores[it.seatIndex] ?: 0 }
     val winner = sortedSeats.firstOrNull()
@@ -786,6 +787,7 @@ internal fun ItemModeFinishedCard(
                     Text(tr(R.string.gb_play_again_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            if (onBackToLobby != null) BackToLobbyButton(onBackToLobby, Modifier.fillMaxWidth())
         }
     }
 }

@@ -195,6 +195,11 @@
     <string name="lobby_remote_min_humans_warning">Spelen op afstand vereist minstens 2 menselijke spelers. Voeg hierboven een speler op afstand of lokaal toe.</string>
     <string name="lobby_live_connect_everyone">Om te beginnen moet elke andere speler met een eigen telefoon verbonden zijn. Verwijder computerspelers en iedereen die deze telefoon deelt.</string>
     <string name="lobby_live_update_needed">Uitdagingen en de inhaal-blanco werken alleen als elke telefoon de nieuwste versie van de app heeft. Vraag de andere spelers om bij te werken en probeer het opnieuw.</string>
+    <string name="live_lobby_back_btn">Terug naar de lobby</string>
+    <string name="live_lobby_connected_title">Verbonden spelers</string>
+    <string name="live_lobby_hint">Iedereen blijft na een spel verbonden. Elke speler kan het volgende starten.</string>
+    <string name="live_lobby_reconnect_needed">Een andere speler heeft een oudere versie van de app. Vraag om bij te werken of opnieuw te verbinden vóór het volgende spel.</string>
+    <string name="live_lobby_starting">Het volgende spel wordt gestart…</string>
     <string name="sync_live_cannot_move">Een live partij kan niet naar de Cloud worden verplaatst. Maak hem af via deze verbinding.</string>
     <string name="lobby_start_game">Spel starten</string>
     <string name="ai_dialog_title">Computerspeler (Plek %1$d)</string>

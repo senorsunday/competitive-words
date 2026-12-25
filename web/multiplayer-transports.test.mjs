@@ -687,12 +687,13 @@ async function startLocalRoom(guestNames) {
   });
   const { roomCode } = await host.hostLocalTabRoom({ displayName: 'Hanna' });
   const join = async (displayName, seatTokenStore) => {
-    const seen = { started: [], states: [], errors: [] };
+    const seen = { started: [], states: [], errors: [], lobbies: 0 };
     const guest = new CwMultiplayerManager({
       broadcastChannelFactory: bus.factory(),
       seatTokenStore,
       onMatchStarted: (m) => seen.started.push(m),
       onStateSync: (state) => seen.states.push(state),
+      onBackToLobby: () => { seen.lobbies++; },
       onError: (e) => seen.errors.push(e)
     });
     await guest.joinLocalTabRoom({ roomCode, displayName });
@@ -790,6 +791,57 @@ test('Encrypted rooms refuse plaintext and re-keying, and apply host updates in 
   }
   host.leaveRoom();
   guest.leaveRoom();
+});
+
+test('After a match everyone goes back to the lobby together and plays another mode without rejoining', async () => {
+  const { host, join, guests } = await startLocalRoom(['Gus', 'Ida']);
+  const [gus, ida] = guests;
+  await gus.guest.toggleReady();
+  await host.startMatch();
+  assert.equal(await waitFor(() => gus.seen.started.length === 1 && ida.seen.started.length === 1), true);
+  const peerIds = [gus.guest.peerId, ida.guest.peerId];
+
+  await host.returnToLobby();
+  assert.equal(host.status, 'LOBBY');
+  assert.equal(await waitFor(() => gus.seen.lobbies === 1 && ida.seen.lobbies === 1), true);
+  for (const { guest } of guests) assert.equal(guest.status, 'LOBBY');
+  assert.equal(gus.guest.guestReady, false);
+  assert.equal(await waitFor(() => gus.guest.getLobbyView().seats.length === 3), true, 'Guests see who is still there');
+  assert.equal(host.getLobbyView().seats.find((s) => s.displayName === 'Gus').ready, false);
+
+  // One player goes, a new one comes, and the host picks another mode.
+  ida.guest.leaveRoom();
+  assert.equal(await waitFor(() => host.humanPeers.length === 2), true);
+  const zoe = await join('Zoe', new Map());
+  await host.updateMatchConfig({ gameMode: 'FREE_FOR_ALL' });
+  assert.equal(await waitFor(() => gus.guest.getLobbyView().matchConfig.gameMode === 'FREE_FOR_ALL'), true);
+  await host.startMatch();
+  assert.equal(await waitFor(() => gus.seen.started.length === 2 && zoe.seen.started.length === 1), true);
+  assert.deepEqual(host.matchSeats.map((s) => s.displayName), ['Hanna', 'Gus', 'Zoe']);
+  assert.equal(gus.seen.started[1].matchConfig.gameMode, 'FREE_FOR_ALL');
+  assert.equal(gus.guest.peerId, peerIds[0], 'Gus never reconnected');
+  assert.deepEqual([...gus.seen.errors, ...zoe.seen.errors], []);
+
+  host.leaveRoom();
+  gus.guest.leaveRoom();
+  zoe.guest.leaveRoom();
+});
+
+test('Only the host can take a room back to the lobby, and it closes when the host leaves', async () => {
+  const { host, guests } = await startLocalRoom(['Gus', 'Ida']);
+  const [gus, ida] = guests;
+  await host.startMatch();
+  assert.equal(await waitFor(() => gus.seen.started.length === 1 && ida.seen.started.length === 1), true);
+  await gus.guest.returnToLobby();
+  assert.equal(gus.guest.status, 'IN_MATCH');
+  await ida.guest.handleGuestMessage(gus.guest.peerId, { kind: 'back_to_lobby' });
+  assert.equal(ida.guest.status, 'IN_MATCH', 'Another guest cannot send it');
+
+  await host.returnToLobby();
+  assert.equal(await waitFor(() => gus.guest.status === 'LOBBY' && ida.guest.status === 'LOBBY'), true);
+  host.leaveRoom();
+  assert.equal(await waitFor(() => gus.guest.status === 'DISCONNECTED' && ida.guest.status === 'DISCONNECTED'), true);
+  assert.match(gus.seen.errors.at(-1), /host left/i);
 });
 
 test('A quiet player keeps sending the relay a sign of life until they leave', async () => {

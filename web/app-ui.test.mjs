@@ -2759,6 +2759,61 @@ test('A guest who loses the host cannot play on into their own earlier game', as
   assert.equal(localStorage.getItem('cw-active-match'), save);
 });
 
+test('A finished room match leads back to the lobby, never out of the room', async () => {
+  let room;
+  const ctx = buildDomFromIndexHtml('');
+  const BaseManager = ctx.sandbox.CwMultiplayerManager;
+  ctx.sandbox.window.CwMultiplayerManager = class extends BaseManager {
+    constructor(options) {
+      super(options);
+      room = this;
+    }
+  };
+  vm.runInNewContext(appJsSource, ctx.sandbox, { filename: 'app.js' });
+  const { byId } = ctx;
+  assert.equal(await waitForCondition(() => Boolean(room) && ctx.fetchedUrls.includes('lexicons/bundled/en-open.lex')), true);
+  byId.get('btn-quick-play').click();
+  assert.equal(await waitForCondition(() => ctx.localStorage.getItem('cw-active-match') !== null), true);
+  const finished = { ...JSON.parse(globalThis.cwWasm.getState()).state, status: 'FINISHED' };
+  const labels = () => byId.get('gameover-banner').querySelectorAll('button').map((b) => b.textContent);
+  const press = (text) => byId.get('gameover-banner').querySelectorAll('button').find((b) => b.textContent === text).click();
+  const lobbyOpen = () => !byId.get('modal-multiplayer').classList.contains('hidden');
+
+  // As a guest: no Play Again, which would leave the room, before or after the host goes back to the lobby.
+  Object.assign(room, { role: 'GUEST', roomCode: 'K7M9PQ', hostPeerId: 'web-host', mySeatIndex: 0, status: 'LOBBY' });
+  await room.handleGuestMessage('web-host', { kind: 'match_started', seatIndex: 0, state: finished });
+  assert.equal(lobbyOpen(), false);
+  assert.equal(labels().includes('Room Lobby'), true);
+  assert.equal(labels().includes('Play Again'), false);
+  await room.handleGuestMessage('web-host', { kind: 'back_to_lobby' });
+  assert.equal(lobbyOpen(), true);
+  assert.equal(labels().includes('Play Again'), false);
+  room.leaveRoom();
+  assert.equal(labels().includes('Room Lobby'), false);
+  assert.equal(labels().includes('Play Again'), true);
+
+  // As the host: Shifty's settings don't follow the room into a Standard game with another board.
+  byId.get('modal-multiplayer').classList.add('hidden');
+  Object.assign(room, {
+    role: 'HOST', roomCode: 'K7M9PQ', status: 'IN_MATCH', hostPeerId: room.peerId,
+    humanPeers: [{ peerId: room.peerId, displayName: 'Hanna', ready: true, isHost: true, connected: true }]
+  });
+  await room.updateMatchConfig({ gameMode: 'SHIFTY', preset: 'SHIFTY_BOARD', shiftyOverrideActive: true, boardSize: 9 });
+  room.callbacks.onMatchStarted({ role: 'HOST', seatIndex: 0, state: finished });
+  assert.equal(labels().includes('Rematch Room'), true);
+  press('Back to Lobby');
+  assert.equal(await waitForCondition(() => room.status === 'LOBBY' && lobbyOpen()), true);
+  assert.equal(labels().includes('Rematch Room'), true);
+  assert.equal(byId.get('mp-lobby-preset-field').classList.contains('hidden'), true);
+  byId.get('mp-lobby-mode').value = 'STANDARD';
+  byId.get('mp-lobby-mode').dispatchEvent({ type: 'change', target: byId.get('mp-lobby-mode') });
+  assert.equal(await waitForCondition(() => room.matchConfig.gameMode === 'STANDARD'), true);
+  assert.notEqual(room.matchConfig.preset, 'SHIFTY_BOARD');
+  assert.equal(room.matchConfig.shiftyOverrideActive, false);
+  assert.equal(byId.get('mp-lobby-preset-field').classList.contains('hidden'), false);
+  room.leaveRoom();
+});
+
 test('A match joined in the browser never changes Elo, even after a solo game against the computer', async () => {
   let guestMp;
   const ctx = buildDomFromIndexHtml('');

@@ -193,16 +193,19 @@ class RemoteRelayTransport(
         )
     }
 
+    /** The secret that lets this phone back into [roomCode] as its creator, or null when it isn't. */
+    internal fun hostTokenFor(roomCode: String): String? =
+        hostReconnectToken?.takeIf { activeRoomCode == roomCode.trim().uppercase() }
+
     fun joinRoomViaSignaling(
         roomCode: String,
+        hostToken: String? = null,
         onJoined: (roomCode: String, existingPeers: List<String>) -> Unit,
         onError: (String) -> Unit
     ) {
         val normalizedRoom = roomCode.trim().uppercase()
-        val tokenForRoom = if (activeRoomCode == normalizedRoom) hostReconnectToken else null
-        if (tokenForRoom == null) {
-            hostReconnectToken = null
-        }
+        val tokenForRoom = hostToken ?: hostTokenFor(normalizedRoom)
+        hostReconnectToken = tokenForRoom
         connectRelay(
             onOpen = { ws ->
                 ws.send(JSONObject().apply {

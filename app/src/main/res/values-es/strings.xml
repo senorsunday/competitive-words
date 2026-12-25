@@ -195,6 +195,11 @@
     <string name="lobby_remote_min_humans_warning">Jugar en modo remoto requiere al menos 2 jugadores humanos. Añade un jugador remoto o local arriba.</string>
     <string name="lobby_live_connect_everyone">Para empezar, cada uno de los demás jugadores debe estar conectado con su propio teléfono. Quita a los jugadores controlados por el ordenador y a quienes compartan este teléfono.</string>
     <string name="lobby_live_update_needed">Las impugnaciones y el comodín de hándicap necesitan la última versión de la aplicación en todos los teléfonos. Pide a los demás jugadores que la actualicen e inténtalo de nuevo.</string>
+    <string name="live_lobby_back_btn">Volver a la sala</string>
+    <string name="live_lobby_connected_title">Jugadores conectados</string>
+    <string name="live_lobby_hint">Todos siguen conectados después de la partida. Cualquier jugador puede empezar la siguiente.</string>
+    <string name="live_lobby_reconnect_needed">Otro jugador tiene una versión anterior de la aplicación. Pídele que la actualice o que vuelva a conectarse antes de la próxima partida.</string>
+    <string name="live_lobby_starting">Empezando la próxima partida…</string>
     <string name="sync_live_cannot_move">Una partida en directo no se puede mover a la nube. Termínala en esta conexión.</string>
     <string name="lobby_start_game">Iniciar partida</string>
     <string name="ai_dialog_title">Jugador computadora (Puesto %1$d)</string>

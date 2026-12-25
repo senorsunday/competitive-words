@@ -195,6 +195,11 @@
     <string name="lobby_remote_min_humans_warning">Для віддаленої гри потрібно щонайменше 2 гравці-людини. Додайте віддаленого або локального гравця вище.</string>
     <string name="lobby_live_connect_everyone">Щоб почати, кожен інший гравець має бути підключений зі свого телефону. Приберіть комп’ютерних гравців і тих, хто грає на цьому телефоні.</string>
     <string name="lobby_live_update_needed">Для оскарження слів і фори порожньою плиткою на кожному телефоні потрібна остання версія застосунку. Попросіть інших гравців оновити його та спробуйте ще раз.</string>
+    <string name="live_lobby_back_btn">Назад до лобі</string>
+    <string name="live_lobby_connected_title">Підключені гравці</string>
+    <string name="live_lobby_hint">Після гри всі залишаються на зв’язку. Наступну гру може почати будь-хто.</string>
+    <string name="live_lobby_reconnect_needed">В іншого гравця старіша версія застосунку. Попросіть оновити її або підключитися знову перед наступною грою.</string>
+    <string name="live_lobby_starting">Починаємо наступну гру…</string>
     <string name="sync_live_cannot_move">Гру наживо не можна перенести в хмару. Завершіть її через це з’єднання.</string>
     <string name="lobby_start_game">Почати гру</string>
     <string name="ai_dialog_title">Комп’ютерний гравець (Місце %1$d)</string>

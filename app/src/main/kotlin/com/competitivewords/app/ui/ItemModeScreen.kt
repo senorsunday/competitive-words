@@ -62,7 +62,8 @@ fun ItemModeScreen(
     uiState: AppUiState,
     onBack: () -> Unit,
     onOpenReplay: (String) -> Unit = {},
-    onOpenMultiplayerLobby: (boardSize: Int) -> Unit = {}
+    onOpenMultiplayerLobby: (boardSize: Int) -> Unit = {},
+    onBackToLobby: (ConnectionMode) -> Unit = {}
 ) {
     val context = LocalContext.current
     val res = LocalAppResources.current
@@ -708,7 +709,7 @@ fun ItemModeScreen(
                         onExportReplay = { exportEntry = viewModel.buildItemModeReplayEntry() },
                         onPlayAgain = {
                             if (session.isMultiHuman()) {
-                                viewModel.startLobbyItemModeMatch()
+                                viewModel.rematchLobbyItemMode()
                             } else {
                                 viewModel.startItemModeSession(
                                     botCount = session.seats.count { it.kind == PlayerKind.AI }.coerceAtLeast(1),
@@ -718,7 +719,9 @@ fun ItemModeScreen(
                                 )
                             }
                         },
-                        onChangeSetup = { viewModel.exitItemModeSession() }
+                        onChangeSetup = { viewModel.exitItemModeSession() },
+                        onBackToLobby = uiState.itemModeConnectionMode.takeIf { viewModel.canReturnToLobby(it) }
+                            ?.let { mode -> { onBackToLobby(mode) } }
                     )
                     return@Column
                 }

@@ -195,6 +195,11 @@
     <string name="lobby_remote_min_humans_warning">Gra zdalna wymaga co najmniej 2 graczy ludzkich. Dodaj gracza zdalnego lub lokalnego powyżej.</string>
     <string name="lobby_live_connect_everyone">Aby zacząć, każdy inny gracz musi być połączony na własnym telefonie. Usuń graczy komputerowych i osoby korzystające z tego telefonu.</string>
     <string name="lobby_live_update_needed">Kwestionowanie słów i handicap pustej płytki wymagają najnowszej wersji aplikacji na każdym telefonie. Poproś innych graczy o aktualizację i spróbuj ponownie.</string>
+    <string name="live_lobby_back_btn">Wróć do lobby</string>
+    <string name="live_lobby_connected_title">Połączeni gracze</string>
+    <string name="live_lobby_hint">Po grze wszyscy pozostają połączeni. Następną może rozpocząć każdy gracz.</string>
+    <string name="live_lobby_reconnect_needed">Inny gracz ma starszą wersję aplikacji. Poproś o jej aktualizację lub ponowne połączenie przed następną grą.</string>
+    <string name="live_lobby_starting">Rozpoczynanie następnej gry…</string>
     <string name="sync_live_cannot_move">Gry na żywo nie można przenieść do Chmury. Dokończ ją na tym połączeniu.</string>
     <string name="lobby_start_game">Rozpocznij grę</string>
     <string name="ai_dialog_title">Gracz komputerowy (Miejsce %1$d)</string>
