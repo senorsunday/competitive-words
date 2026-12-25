@@ -511,4 +511,43 @@ class MatchEngineTest {
         assertEquals(frames.last().board.placedTiles.keys, afterShift.placedTiles.keys)
         assertTrue(com.competitivewords.core.engine.MatchReplay.boardBeforeTurn(finalBoard, listOf(play), 2, listOf(shift)).placedTiles.isEmpty())
     }
+
+    @Test
+    fun blankStandsForOneTileSymbolOnly() {
+        val seats = listOf(
+            PlayerSeat(0, "p0", "Alice", PlayerKind.HUMAN),
+            PlayerSeat(1, "p1", "Bob", PlayerKind.HUMAN)
+        )
+        val rack0 = listOf(Tile(0, "R", 1), Tile(1, "", 0, isBlank = true), Tile(2, "E", 1))
+        val rack1 = listOf(Tile(3, "A", 1))
+        fun stateFor(ruleset: Ruleset) = MatchEngine.createInitialState(
+            "blank-symbol",
+            ruleset,
+            seats,
+            mapOf(0 to rack0, 1 to rack1),
+            mapOf(0 to rack0.size, 1 to rack1.size),
+            remainingBagCount = 20
+        )
+        fun play(blank: String, vararg rest: TilePlacementInput) = TurnAction.PlayWords(
+            listOf(TilePlacementInput(Coord(7, 7), 0), TilePlacementInput(Coord(8, 7), 1, assignedBlankSymbol = blank)) + rest
+        )
+
+        // "ING" on one blank would turn two tiles into RING: refused, though RING is a word.
+        val english = stateFor(Ruleset.classic())
+        val lex = CoreTestFixtures.lexicon(listOf("RING", "RE"), splitDigraphs = false)
+        val multi = MatchEngine.previewPlay(english, 0, play("ING"), lex) as MatchEngine.MovePreviewResult.Invalid
+        assertEquals(MatchEngine.InvalidMoveCode.BLANK_NEEDS_SYMBOL, multi.code)
+        assertFalse(MatchEngine.previewPlay(english, 0, play("ing"), lex) is MatchEngine.MovePreviewResult.Valid)
+
+        // One letter, in either case, is still fine.
+        assertTrue(MatchEngine.previewPlay(english, 0, play("e"), lex) is MatchEngine.MovePreviewResult.Valid)
+
+        // A digraph tile that the ruleset deals (Spanish CH) is one tile, so a blank may stand for it.
+        val spanish = stateFor(Ruleset.classic().copy(languageCodes = listOf("es")))
+        val esLex = CoreTestFixtures.lexicon(listOf("RCH", "RCHE"), splitDigraphs = false)
+        assertTrue(MatchEngine.previewPlay(spanish, 0, play("CH"), esLex) is MatchEngine.MovePreviewResult.Valid)
+        // English deals no CH tile.
+        val noDigraph = MatchEngine.previewPlay(english, 0, play("CH"), esLex) as MatchEngine.MovePreviewResult.Invalid
+        assertEquals(MatchEngine.InvalidMoveCode.BLANK_NEEDS_SYMBOL, noDigraph.code)
+    }
 }
