@@ -40,6 +40,7 @@ object WireCodec {
                 root.put("matchId", msg.matchId)
                 root.put("ruleset", encodeRuleset(msg.ruleset))
                 root.put("seats", JSONArray().apply { msg.seats.forEach { put(encodeSeat(it)) } })
+                if (msg.liveRules) root.put("liveRules", true)
             }
             is PeerMessage.ShuffleDeckStep -> {
                 root.put("t", "mp_shuffle")
@@ -97,6 +98,15 @@ object WireCodec {
                 root.put("revealKeys", JSONObject().apply { msg.playedSlotRevealKeysHex.forEach { (k, v) -> put(k.toString(), v) } })
                 root.put("tileSlots", JSONObject().apply { msg.playedTileSlots.forEach { (k, v) -> put(k.toString(), v) } })
                 root.put("drawn", msg.drawnCount)
+                if (msg.challengesResolved > 0) root.put("chal", msg.challengesResolved)
+            }
+            is PeerMessage.ChallengeBroadcast -> {
+                root.put("t", "challenge")
+                root.put("matchId", msg.matchId)
+                root.put("seat", msg.challengerSeatIndex)
+                root.put("turn", msg.turnNumber)
+                root.put("ts", msg.timestampEpochMs)
+                root.put("sig", msg.signatureHex)
             }
             is PeerMessage.ResignKeyRelease -> {
                 root.put("t", "resign")
@@ -243,7 +253,8 @@ object WireCodec {
             "ruleset" -> PeerMessage.RulesetSync(
                 matchId = root.getString("matchId"),
                 ruleset = decodeRuleset(root.getJSONObject("ruleset")),
-                seats = decodeSeatList(root.getJSONArray("seats"))
+                seats = decodeSeatList(root.getJSONArray("seats")),
+                liveRules = root.optBoolean("liveRules", false)
             )
             "mp_shuffle" -> PeerMessage.ShuffleDeckStep(
                 matchId = root.getString("matchId"),
@@ -293,7 +304,15 @@ object WireCodec {
                 record = decodeTurnRecord(root.getJSONObject("record")),
                 playedSlotRevealKeysHex = decodeIntStringMap(root.getJSONObject("revealKeys")),
                 playedTileSlots = decodeIntIntMap(root.getJSONObject("tileSlots")),
-                drawnCount = root.getInt("drawn")
+                drawnCount = root.getInt("drawn"),
+                challengesResolved = root.optInt("chal", 0)
+            )
+            "challenge" -> PeerMessage.ChallengeBroadcast(
+                matchId = root.getString("matchId"),
+                challengerSeatIndex = root.getInt("seat"),
+                turnNumber = root.getInt("turn"),
+                timestampEpochMs = root.getLong("ts"),
+                signatureHex = root.getString("sig").take(256)
             )
             "resign" -> PeerMessage.ResignKeyRelease(
                 matchId = root.getString("matchId"),

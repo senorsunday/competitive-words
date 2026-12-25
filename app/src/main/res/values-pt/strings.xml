@@ -194,6 +194,7 @@
     <string name="lobby_same_room_min_humans_warning">Jogar na mesma sala requer pelo menos 2 jogadores humanos. Adicione um jogador próximo ou local acima.</string>
     <string name="lobby_remote_min_humans_warning">Jogar remotamente requer pelo menos 2 jogadores humanos. Adicione um jogador remoto ou local acima.</string>
     <string name="lobby_live_connect_everyone">Para começar, cada um dos outros jogadores tem de estar ligado no seu próprio telemóvel. Remova os jogadores controlados pelo computador e quem partilha este telemóvel.</string>
+    <string name="lobby_live_update_needed">As contestações e o curinga de handicap precisam da versão mais recente do aplicativo em todos os telefones. Peça aos outros jogadores que atualizem e tente de novo.</string>
     <string name="sync_live_cannot_move">Uma partida ao vivo não pode ser movida para a nuvem. Termine-a nesta ligação.</string>
     <string name="lobby_start_game">Iniciar partida</string>
     <string name="ai_dialog_title">Computador (Lugar %1$d)</string>
@@ -535,6 +536,8 @@
     <string name="match_challenge_btn">Contestar</string>
     <string name="status_challenge_upheld">Contestação aceita! %1$s não está no dicionário — jogada anulada.</string>
     <string name="status_challenge_failed_turn">Contestação falhou — palavras válidas! Você perde a vez.</string>
+    <string name="status_challenge_failed_other">A contestação de %1$s falhou — palavras válidas! Perde a vez.</string>
+    <string name="match_live_draw_waits">Você comprará novas peças quando o próximo jogador aceitar a sua jogada.</string>
     <string name="status_challenge_failed_pts">Contestação falhou — palavras válidas! %1$s ganha +5 pts.</string>
     <string name="home_daily_title">Desafio Diário</string>
     <string name="home_daily_meta">%1$s • Concluídos: %2$d • Recorde: %3$d pts</string>
@@ -2441,7 +2444,7 @@
     <string name="growing_board_switch_save_failed">Não foi possível salvar o jogo atual neste dispositivo, então ele continua aberto. Tente novamente em instantes.</string>
     <string name="growing_hard_finish_publish_failed">Não foi possível salvar o resultado final na nuvem, então os outros jogadores podem não ver que o jogo terminou.</string>
     <string name="cloud_room_connection_lost">A conexão com este jogo online foi perdida. Abra-o novamente para reconectar.</string>
-    <string name="status_p2p_swap_reclaimed_blank">Uma peça curinga que você recuperou do tabuleiro não pode ser trocada nesta partida.</string>
+    <string name="status_p2p_swap_reclaimed_blank">Este curinga não pode ser trocado nesta partida.</string>
     <string name="web_host_cert_note">Os navegadores dos convidados vão avisar que o certificado desta página não é confiável, porque este telefone o criou. Para confirmar que chegaram a este telefone, a impressão digital do certificado no navegador deve ser igual a:</string>
     <string name="status_web_https_unavailable">Não foi possível configurar uma conexão segura, então a página do jogo por Wi-Fi não está criptografada. Hospede apenas em uma rede confiável.</string>
     <string name="status_p2p_tile_bag_tampered">O dispositivo de outro jogador enviou um saco de peças que não passou na verificação de jogo limpo, por isso esta partida não pode continuar. Começa uma partida nova.</string>

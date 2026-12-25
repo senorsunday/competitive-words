@@ -194,6 +194,7 @@
     <string name="lobby_same_room_min_humans_warning">Для игры в одной комнате требуется минимум 2 игрока-человека. Добавьте игрока рядом или локально выше.</string>
     <string name="lobby_remote_min_humans_warning">Для удалённой игры требуется минимум 2 игрока-человека. Добавьте удалённого или локального игрока выше.</string>
     <string name="lobby_live_connect_everyone">Чтобы начать, каждый другой игрок должен быть подключён со своего телефона. Уберите компьютерных игроков и тех, кто играет на этом телефоне.</string>
+    <string name="lobby_live_update_needed">Для оспаривания слов и форы пустой плиткой на каждом телефоне нужна последняя версия приложения. Попросите других игроков обновить его и попробуйте снова.</string>
     <string name="sync_live_cannot_move">Игру в реальном времени нельзя перенести в облако. Завершите её через это соединение.</string>
     <string name="lobby_start_game">Начать игру</string>
     <string name="ai_dialog_title">Компьютерный игрок (Место %1$d)</string>
@@ -535,6 +536,8 @@
     <string name="match_challenge_btn">Оспорить</string>
     <string name="status_challenge_upheld">Оспаривание принято! %1$s нет в словаре — ход отменён.</string>
     <string name="status_challenge_failed_turn">Все слова верны! Вы теряете этот ход.</string>
+    <string name="status_challenge_failed_other">%1$s: слова оспорены зря — все они верны! Ход потерян.</string>
+    <string name="match_live_draw_waits">Вы возьмёте новые плитки, когда следующий игрок примет ваш ход.</string>
     <string name="status_challenge_failed_pts">Все слова верны! %1$s получает +5 очк.</string>
     <string name="home_daily_title">Ежедневное испытание</string>
     <string name="home_daily_meta">%1$s • Завершено: %2$d • Лучший: %3$d очк.</string>
@@ -2443,7 +2446,7 @@
     <string name="growing_board_switch_save_failed">Не удалось сохранить текущую игру на этом устройстве, поэтому она остаётся открытой. Попробуйте ещё раз чуть позже.</string>
     <string name="growing_hard_finish_publish_failed">Не удалось сохранить итоговый результат в облаке, поэтому другие игроки могут не увидеть, что игра закончилась.</string>
     <string name="cloud_room_connection_lost">Соединение с этой онлайн-игрой потеряно. Откройте её снова, чтобы переподключиться.</string>
-    <string name="status_p2p_swap_reclaimed_blank">Фишку-джокер, которую ты забрал с доски, нельзя обменять в этой игре.</string>
+    <string name="status_p2p_swap_reclaimed_blank">Эту пустую плитку нельзя обменять в этой игре.</string>
     <string name="web_host_cert_note">Браузеры гостей предупредят, что сертификат этой страницы не является доверенным, потому что его создал этот телефон. Чтобы убедиться, что они подключились к этому телефону, отпечаток сертификата в их браузере должен совпадать с:</string>
     <string name="status_web_https_unavailable">Не удалось настроить защищённое соединение, поэтому страница игры по Wi-Fi не зашифрована. Проводи игру только в сети, которой доверяешь.</string>
     <string name="status_p2p_tile_bag_tampered">Устройство другого игрока прислало мешочек с фишками, который не прошёл проверку честности, поэтому эта игра не может продолжаться. Начните новую игру.</string>

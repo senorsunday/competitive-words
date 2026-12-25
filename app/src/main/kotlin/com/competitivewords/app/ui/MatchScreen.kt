@@ -1862,6 +1862,24 @@ fun MatchScreen(
                         }
                     }
 
+                    // In a live match the replacement tiles wait until the play can't be challenged any more.
+                    if (pendingChallenge != null &&
+                        uiState.liveP2pMatchId == match.matchId &&
+                        match.status == MatchStatus.IN_PROGRESS &&
+                        match.remainingBagCount > 0 &&
+                        match.seats.getOrNull(pendingChallenge.moverSeatIndex)?.playerId == uiState.profile.publicKeyHex
+                    ) {
+                        Text(
+                            text = tr(R.string.match_live_draw_waits),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite }
+                        )
+                    }
+
                     // Pause / Disconnected Banner
                     if (match.status == MatchStatus.PAUSED_DISCONNECTED) {
                         Surface(

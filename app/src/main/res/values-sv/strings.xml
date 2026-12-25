@@ -194,6 +194,7 @@
     <string name="lobby_same_room_min_humans_warning">Spel i samma rum kräver minst 2 mänskliga spelare. Lägg till en lokal spelare eller spelare i närheten ovan.</string>
     <string name="lobby_remote_min_humans_warning">Distansspel kräver minst 2 mänskliga spelare. Lägg till en distansspelare eller lokal spelare ovan.</string>
     <string name="lobby_live_connect_everyone">För att börja måste varje annan spelare vara ansluten med sin egen telefon. Ta bort datorspelare och alla som delar den här telefonen.</string>
+    <string name="lobby_live_update_needed">Utmaningar och ikapp-blanka brickan kräver den senaste versionen av appen på alla telefoner. Be de andra spelarna uppdatera och försök igen.</string>
     <string name="sync_live_cannot_move">En livematch kan inte flyttas till molnet. Spela klart den på den här anslutningen.</string>
     <string name="lobby_start_game">Starta spel</string>
     <string name="ai_dialog_title">Datorspelare (Plats %1$d)</string>
@@ -535,6 +536,8 @@
     <string name="match_challenge_btn">Utmana</string>
     <string name="status_challenge_upheld">Utmaning godkänd! %1$s saknas i ordlistan — draget ångras.</string>
     <string name="status_challenge_failed_turn">Utmaning misslyckades — alla ord är giltiga! Du förlorar din tur.</string>
+    <string name="status_challenge_failed_other">Utmaningen från %1$s misslyckades — alla ord är giltiga! Den turen är förlorad.</string>
+    <string name="match_live_draw_waits">Du drar nya brickor när nästa spelare har godkänt ditt drag.</string>
     <string name="status_challenge_failed_pts">Utmaning misslyckades — giltiga ord! %1$s får +5 p.</string>
     <string name="home_daily_title">Dagens Utmaning</string>
     <string name="home_daily_meta">%1$s • Klara: %2$d • Bästa: %3$d p</string>
@@ -2439,7 +2442,7 @@
     <string name="growing_board_switch_save_failed">Det pågående spelet kunde inte sparas på den här enheten, så det är fortfarande öppet. Försök igen om en stund.</string>
     <string name="growing_hard_finish_publish_failed">Slutresultatet kunde inte sparas i molnet, så andra spelare kanske inte ser att spelet är slut.</string>
     <string name="cloud_room_connection_lost">Anslutningen till det här onlinespelet bröts. Öppna det igen för att återansluta.</string>
-    <string name="status_p2p_swap_reclaimed_blank">En blank bricka som du tog tillbaka från brädet kan inte bytas i den här matchen.</string>
+    <string name="status_p2p_swap_reclaimed_blank">Den här blanka brickan kan inte bytas i den här matchen.</string>
     <string name="web_host_cert_note">Gästernas webbläsare varnar för att sidans certifikat inte är betrott, eftersom den här telefonen skapade det. För att kontrollera att de nått den här telefonen ska certifikatets fingeravtryck i webbläsaren stämma med:</string>
     <string name="status_web_https_unavailable">Det gick inte att ordna en säker anslutning, så spelsidan via wifi är inte krypterad. Var bara värd på ett nätverk du litar på.</string>
     <string name="status_p2p_tile_bag_tampered">En annan spelares enhet skickade en brickpåse som inte klarade rättvisekontrollen, så det här spelet kan inte fortsätta. Starta ett nytt spel.</string>

@@ -194,6 +194,7 @@
     <string name="lobby_same_room_min_humans_warning">Для гри в одній кімнаті потрібно щонайменше 2 гравці-людини. Додайте гравця поруч або локально вище.</string>
     <string name="lobby_remote_min_humans_warning">Для віддаленої гри потрібно щонайменше 2 гравці-людини. Додайте віддаленого або локального гравця вище.</string>
     <string name="lobby_live_connect_everyone">Щоб почати, кожен інший гравець має бути підключений зі свого телефону. Приберіть комп’ютерних гравців і тих, хто грає на цьому телефоні.</string>
+    <string name="lobby_live_update_needed">Для оскарження слів і фори порожньою плиткою на кожному телефоні потрібна остання версія застосунку. Попросіть інших гравців оновити його та спробуйте ще раз.</string>
     <string name="sync_live_cannot_move">Гру наживо не можна перенести в хмару. Завершіть її через це з’єднання.</string>
     <string name="lobby_start_game">Почати гру</string>
     <string name="ai_dialog_title">Комп’ютерний гравець (Місце %1$d)</string>
@@ -535,6 +536,8 @@
     <string name="match_challenge_btn">Оскаржити</string>
     <string name="status_challenge_upheld">Оскарження прийнято! %1$s немає у словнику — хід скасовано.</string>
     <string name="status_challenge_failed_turn">Усі слова правильні! Ви втрачаєте цей хід.</string>
+    <string name="status_challenge_failed_other">%1$s: слова оскаржено даремно — усі вони правильні! Хід втрачено.</string>
+    <string name="match_live_draw_waits">Ви візьмете нові плитки, коли наступний гравець прийме ваш хід.</string>
     <string name="status_challenge_failed_pts">Усі слова правильні! %1$s отримує +5 б.</string>
     <string name="home_daily_title">Щоденний виклик</string>
     <string name="home_daily_meta">%1$s • Завершено: %2$d • Кращий: %3$d оч.</string>
@@ -2443,7 +2446,7 @@
     <string name="growing_board_switch_save_failed">Не вдалося зберегти поточну гру на цьому пристрої, тому вона залишається відкритою. Спробуйте ще раз трохи згодом.</string>
     <string name="growing_hard_finish_publish_failed">Не вдалося зберегти підсумковий результат у хмарі, тому інші гравці можуть не побачити, що гру завершено.</string>
     <string name="cloud_room_connection_lost">Зʼєднання з цією онлайн-грою втрачено. Відкрийте її знову, щоб перепідключитися.</string>
-    <string name="status_p2p_swap_reclaimed_blank">Порожню фішку-джокер, яку ти забрав із дошки, не можна обміняти в цій грі.</string>
+    <string name="status_p2p_swap_reclaimed_blank">Цю порожню плитку не можна обміняти в цій грі.</string>
     <string name="web_host_cert_note">Браузери гостей попередять, що сертифікат цієї сторінки не є довіреним, бо його створив цей телефон. Щоб перевірити, що вони під’єдналися до цього телефона, відбиток сертифіката в їхньому браузері має збігатися з:</string>
     <string name="status_web_https_unavailable">Не вдалося налаштувати захищене з’єднання, тому сторінка гри через Wi-Fi не зашифрована. Проводь гру лише в мережі, якій довіряєш.</string>
     <string name="status_p2p_tile_bag_tampered">Пристрій іншого гравця надіслав мішечок із фішками, який не пройшов перевірку чесності, тому ця гра не може тривати. Почніть нову гру.</string>

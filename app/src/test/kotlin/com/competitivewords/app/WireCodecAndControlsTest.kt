@@ -21,6 +21,8 @@ import com.competitivewords.core.model.Tile
 import com.competitivewords.core.model.TileDistribution
 import com.competitivewords.core.model.TilePlacementInput
 import com.competitivewords.core.model.TileSpec
+import com.competitivewords.core.model.TurnAction
+import com.competitivewords.core.model.TurnRecord
 import com.competitivewords.core.protocol.PeerMessage
 import com.competitivewords.core.util.JoinInviteCodec
 import com.competitivewords.core.util.UhfAcousticModem
@@ -53,6 +55,15 @@ class WireCodecAndControlsTest {
             payloadBase64 = "YWJj"
         )
         assertEquals(envelope, WireCodec.decode(WireCodec.encode(envelope)))
+
+        val challenge = PeerMessage.ChallengeBroadcast("match-loopback-1", challengerSeatIndex = 1, turnNumber = 8, timestampEpochMs = 9L, signatureHex = "ab")
+        assertEquals(challenge, WireCodec.decode(WireCodec.encode(challenge)))
+        val turn = PeerMessage.SignedTurnBroadcast(
+            matchId = "match-loopback-1",
+            record = TurnRecord(8, 1, "ben", TurnAction.Pass, emptyList(), 0, 9L),
+            challengesResolved = 2
+        )
+        assertEquals(turn, WireCodec.decode(WireCodec.encode(turn)))
 
         val ack = PeerMessage.AckFrame(seqId = 42L, ok = false)
         assertEquals(ack, WireCodec.decode(WireCodec.encode(ack)))

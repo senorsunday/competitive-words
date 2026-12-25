@@ -194,6 +194,7 @@
     <string name="lobby_same_room_min_humans_warning">Same Room play requires at least 2 human players. Add a nearby or local player above.</string>
     <string name="lobby_remote_min_humans_warning">Remote play requires at least 2 human players. Add a remote or local player above.</string>
     <string name="lobby_live_connect_everyone">To start, each other player must be connected on their own phone. Remove computer players and anyone sharing this phone.</string>
+    <string name="lobby_live_update_needed">Challenges and the catch-up blank need the latest version of the app on every phone. Ask the other players to update, then try again.</string>
     <string name="sync_live_cannot_move">A live match can\'t be moved to the Cloud. Finish it on this connection.</string>
     <string name="lobby_start_game">Start Game</string>
     <string name="ai_dialog_title">Computer Player (Seat %1$d)</string>
@@ -535,6 +536,8 @@
     <string name="match_challenge_btn">Challenge</string>
     <string name="status_challenge_upheld">Challenge upheld! %1$s not in dictionary — play retracted.</string>
     <string name="status_challenge_failed_turn">Challenge failed — all words valid! You lose this turn.</string>
+    <string name="status_challenge_failed_other">%1$s\'s challenge failed — all words valid! They lose this turn.</string>
+    <string name="match_live_draw_waits">You\'ll draw new tiles once the next player accepts your play.</string>
     <string name="status_challenge_failed_pts">Challenge failed — all words valid! %1$s gains +5 pts.</string>
     <string name="home_daily_title">Daily Challenge</string>
     <string name="home_daily_meta">%1$s • Completed: %2$d • Best: %3$d pts</string>
@@ -2449,7 +2452,7 @@
     <string name="growing_board_switch_save_failed">Couldn’t save the current game on this device, so it’s still open. Try again in a moment.</string>
     <string name="growing_hard_finish_publish_failed">Couldn’t save the final result to the cloud, so other players may not see that the game ended.</string>
     <string name="cloud_room_connection_lost">Lost the connection to this online game. Open it again to reconnect.</string>
-    <string name="status_p2p_swap_reclaimed_blank">A blank you took back from the board can\'t be swapped in this match.</string>
+    <string name="status_p2p_swap_reclaimed_blank">This blank can\'t be swapped in this match.</string>
     <string name="web_host_cert_note">Guests’ browsers will warn that this page’s certificate isn’t trusted, because this phone made it. To check they reached this phone, the certificate fingerprint in their browser should match:</string>
     <string name="status_web_https_unavailable">Couldn’t set up a secure connection, so the Wi-Fi game page isn’t encrypted. Host only on a network you trust.</string>
     <string name="status_p2p_tile_bag_tampered">Another player’s device sent a tile bag that didn’t pass the fairness check, so this game can’t continue. Start a new game.</string>

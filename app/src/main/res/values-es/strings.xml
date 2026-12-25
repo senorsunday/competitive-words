@@ -194,6 +194,7 @@
     <string name="lobby_same_room_min_humans_warning">Jugar en la misma sala requiere al menos 2 jugadores humanos. Añade un jugador cercano o local arriba.</string>
     <string name="lobby_remote_min_humans_warning">Jugar en modo remoto requiere al menos 2 jugadores humanos. Añade un jugador remoto o local arriba.</string>
     <string name="lobby_live_connect_everyone">Para empezar, cada uno de los demás jugadores debe estar conectado con su propio teléfono. Quita a los jugadores controlados por el ordenador y a quienes compartan este teléfono.</string>
+    <string name="lobby_live_update_needed">Las impugnaciones y el comodín de hándicap necesitan la última versión de la aplicación en todos los teléfonos. Pide a los demás jugadores que la actualicen e inténtalo de nuevo.</string>
     <string name="sync_live_cannot_move">Una partida en directo no se puede mover a la nube. Termínala en esta conexión.</string>
     <string name="lobby_start_game">Iniciar partida</string>
     <string name="ai_dialog_title">Jugador computadora (Puesto %1$d)</string>
@@ -535,6 +536,8 @@
     <string name="match_challenge_btn">Impugnar</string>
     <string name="status_challenge_upheld">¡Impugnación aceptada! %1$s no está en el diccionario — jugada anulada.</string>
     <string name="status_challenge_failed_turn">Impugnación fallida — ¡todas las palabras son válidas! Pierdes tu turno.</string>
+    <string name="status_challenge_failed_other">La impugnación de %1$s falló — ¡todas las palabras son válidas! Pierde su turno.</string>
+    <string name="match_live_draw_waits">Robarás fichas nuevas cuando el siguiente jugador acepte tu jugada.</string>
     <string name="status_challenge_failed_pts">Impugnación fallida — ¡palabras válidas! %1$s gana +5 pts.</string>
     <string name="home_daily_title">Desafío Diario</string>
     <string name="home_daily_meta">%1$s • Completados: %2$d • Mejor: %3$d pts</string>
@@ -2441,7 +2444,7 @@
     <string name="growing_board_switch_save_failed">No se pudo guardar la partida actual en este dispositivo, así que sigue abierta. Inténtalo de nuevo en un momento.</string>
     <string name="growing_hard_finish_publish_failed">No se pudo guardar el resultado final en la nube, así que es posible que los demás jugadores no vean que la partida terminó.</string>
     <string name="cloud_room_connection_lost">Se perdió la conexión con esta partida en línea. Vuelve a abrirla para reconectarte.</string>
-    <string name="status_p2p_swap_reclaimed_blank">Un comodín que recuperaste del tablero no se puede cambiar en esta partida.</string>
+    <string name="status_p2p_swap_reclaimed_blank">Este comodín no se puede cambiar en esta partida.</string>
     <string name="web_host_cert_note">Los navegadores de los invitados avisarán de que el certificado de esta página no es de confianza, porque lo creó este teléfono. Para comprobar que llegaron a este teléfono, la huella del certificado en su navegador debe coincidir con:</string>
     <string name="status_web_https_unavailable">No se pudo configurar una conexión segura, así que la página de juego por Wi-Fi no está cifrada. Organiza partidas solo en una red de confianza.</string>
     <string name="status_p2p_tile_bag_tampered">El dispositivo de otro jugador envió una bolsa de fichas que no superó la comprobación de juego limpio, así que esta partida no puede continuar. Empieza una partida nueva.</string>

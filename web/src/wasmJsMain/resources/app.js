@@ -5385,7 +5385,9 @@
         const latestTurn = res.state.history?.[0];
         const appliedAction = latestTurn?.action || res.decisionKind;
         let msg;
-        if (appliedAction === 'PLAY' && res.words?.length) {
+        if (res.decisionKind === 'CHALLENGE') {
+          msg = `${res.speaker}: ${res.rationale}`;
+        } else if (appliedAction === 'PLAY' && res.words?.length) {
           msg = `${res.speaker}: Played ${res.words.join(', ')} for +${res.score} pts.`;
         } else if (appliedAction === 'SWAP') {
           msg = `${res.speaker}: Swapped tiles.${res.rationale ? ` (${res.rationale})` : ''}`;

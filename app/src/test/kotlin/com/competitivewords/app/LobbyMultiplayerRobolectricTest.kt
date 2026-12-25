@@ -1,6 +1,7 @@
 package com.competitivewords.app
 
 import android.app.Application
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.competitivewords.app.data.LocalStorageRepository
 import com.competitivewords.app.data.LexiconPackRepository
@@ -8,9 +9,15 @@ import com.competitivewords.app.network.WebHostBridge
 import com.competitivewords.app.ui.AppViewModel
 import com.competitivewords.app.ui.ConnectionMode
 import com.competitivewords.core.crypto.Ed25519
+import com.competitivewords.core.lexicon.CompositeLexicon
+import com.competitivewords.core.model.ChallengePolicy
+import com.competitivewords.core.model.Coord
 import com.competitivewords.core.model.MatchStatus
 import com.competitivewords.core.model.PlayerKind
 import com.competitivewords.core.model.PlayerSeat
+import com.competitivewords.core.model.Ruleset
+import com.competitivewords.core.model.TilePlacementInput
+import com.competitivewords.core.model.TurnAction
 import com.competitivewords.core.model.WordOverrideList
 import com.competitivewords.core.protocol.P2pMatchSession
 import com.competitivewords.core.protocol.PeerMessage
@@ -25,7 +32,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Duration
 
 /** Matches between devices: starting one from the lobby, and finishing one on the other device. */
 @RunWith(RobolectricTestRunner::class)
@@ -132,6 +141,98 @@ class LobbyMultiplayerRobolectricTest {
         waitFor("the finished match to be recorded") {
             LocalStorageRepository(application).loadHistory().any { it.matchId == match.matchId && it.isFairForElo }
         }
+    }
+
+    /** Drafts a word on the center row that the dictionary doesn't know. */
+    private fun AppViewModel.draftFakeWord(lexicon: CompositeLexicon) {
+        val match = uiState.value.activeMatch!!
+        val rack = match.racks.getValue(match.activeSeatIndex).filterNot { it.isBlank }
+        val word = generateSequence { rack.shuffled().take(4) }.first { !lexicon.isValidWord(it.joinToString("") { t -> t.symbol }) }
+        val center = match.board.startZone.squares().first()
+        word.forEachIndexed { i, tile -> placeRackTileAtCoord(tile, Coord(center.x + i, center.y), advanceCursor = false) }
+        assertEquals(4, uiState.value.draftPlacements.size)
+    }
+
+    @Test
+    fun challengesInALiveMatchReachBothPhones() {
+        val viewModel = AppViewModel(application)
+        val guestProfile = Ed25519.createProfile("Ben")
+        val host = Phone(viewModel.uiState.value.profile.publicKeyHex)
+        val guest = Phone(guestProfile.publicKeyHex)
+        host.other = guest
+        guest.other = host
+        viewModel.selectRuleset(
+            Ruleset.classic().copy(id = "live", challengePolicy = ChallengePolicy.DOUBLE_CHALLENGE, handicapBlankDeficit = 40)
+        )
+        viewModel.setConnectionMode(ConnectionMode.LAN_WIFI)
+        viewModel.updateLobbySeats(viewModel.seats(PlayerSeat(1, "nearby-human-1", "Player 2", PlayerKind.HUMAN)))
+        viewModel.attach(host)
+        val lexicons = LexiconPackRepository(application)
+        val lexicon = lexicons.buildCompositeLexicon(emptyList(), false, WordOverrideList("none", "None"))
+        val guestSession = P2pMatchSession(
+            profile = guestProfile,
+            transport = ReliablePeerTransport(
+                guest,
+                com.competitivewords.app.network.WireCodec::encode,
+                com.competitivewords.app.network.WireCodec::decode
+            ),
+            lexicon = lexicon,
+            localLexiconChecksums = lexicons.installedChecksums()
+        )
+        host.connect()
+        assertFalse(viewModel.startLobbyMatch())
+        waitFor("both phones to be dealt in") {
+            guestSession.state?.racks?.get(1)?.size == 7 && viewModel.uiState.value.activeMatch?.racks?.get(0)?.size == 7
+        }
+        assertEquals("The catch-up blank stays on", 40, guestSession.ruleset?.handicapBlankDeficit)
+
+        // Ben takes my fake word off both boards.
+        viewModel.draftFakeWord(lexicon)
+        viewModel.submitDraftPlay()
+        waitFor("Ben to see the word") { guestSession.state?.board?.placedTiles?.size == 4 }
+        guestSession.submitLocalChallenge(1)
+        waitFor("the word to come off my board") { viewModel.uiState.value.activeMatch!!.board.placedTiles.isEmpty() }
+        assertEquals(7, viewModel.uiState.value.activeMatch!!.racks.getValue(0).size)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(viewModel.uiState.value.statusMessage.orEmpty().startsWith("Challenge upheld"))
+
+        // And I take his off with the match screen's Challenge button.
+        val his = guestSession.state!!
+        val center = his.board.startZone.squares().first()
+        val word = generateSequence { his.racks.getValue(1).filterNot { it.isBlank }.shuffled().take(4) }
+            .first { !lexicon.isValidWord(it.joinToString("") { t -> t.symbol }) }
+        guestSession.submitLocalPlayWords(
+            1, TurnAction.PlayWords(word.mapIndexed { i, t -> TilePlacementInput(Coord(center.x + i, center.y), t.id) })
+        )
+        waitFor("his word to reach me") { viewModel.uiState.value.activeMatch!!.board.placedTiles.size == 4 }
+        viewModel.challengeLastPlay()
+        waitFor("his word to come off his board") { guestSession.state!!.board.placedTiles.isEmpty() }
+        assertEquals(0, guestSession.state!!.scores[1])
+    }
+
+    @Test
+    fun theComputerChallengesAFakeWordAndThenTakesItsTurn() {
+        val viewModel = AppViewModel(application)
+        viewModel.setConnectionMode(ConnectionMode.PASS_AND_PLAY)
+        viewModel.updateLobbySeats(viewModel.seats(PlayerSeat(1, "ai-1", "Bot", PlayerKind.AI, aiTier = 1)))
+        viewModel.startLocalMatch(
+            rulesetOverride = Ruleset.classic().copy(id = "tournament", challengePolicy = ChallengePolicy.DOUBLE_CHALLENGE)
+        )
+        val lexicon = LexiconPackRepository(application).buildCompositeLexicon(emptyList(), false, WordOverrideList("none", "None"))
+        val before = viewModel.uiState.value.activeMatch!!
+        viewModel.draftFakeWord(lexicon)
+        val drafted = viewModel.uiState.value.draftPlacements.map { it.tile.id }
+        viewModel.submitDraftPlay()
+        assertTrue(viewModel.uiState.value.activeMatch!!.scores.getValue(0) > 0)
+
+        waitFor("the computer to challenge and play") {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+            viewModel.uiState.value.activeMatch!!.let { it.turnHistory.lastOrNull()?.seatIndex == 1 }
+        }
+        val after = viewModel.uiState.value.activeMatch!!
+        assertEquals("My fake word scores nothing", 0, after.scores[0])
+        assertTrue(after.board.placedTiles.values.none { it.tile.id in drafted })
+        assertEquals(before.racks.getValue(0).toSet(), after.racks.getValue(0).toSet())
     }
 
     @Test

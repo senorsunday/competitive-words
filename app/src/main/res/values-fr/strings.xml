@@ -194,6 +194,7 @@
     <string name="lobby_same_room_min_humans_warning">Le jeu dans la même pièce nécessite au moins 2 joueurs humains. Ajoutez un joueur proche ou local ci-dessus.</string>
     <string name="lobby_remote_min_humans_warning">Le jeu à distance nécessite au moins 2 joueurs humains. Ajoutez un joueur distant ou local ci-dessus.</string>
     <string name="lobby_live_connect_everyone">Pour commencer, chaque autre joueur doit être connecté avec son propre téléphone. Retirez les joueurs ordinateur et ceux qui partagent ce téléphone.</string>
+    <string name="lobby_live_update_needed">Les contestations et le joker de handicap nécessitent la dernière version de l\'application sur chaque téléphone. Demandez aux autres joueurs de la mettre à jour, puis réessayez.</string>
     <string name="sync_live_cannot_move">Une partie en direct ne peut pas être déplacée vers le Cloud. Terminez-la sur cette connexion.</string>
     <string name="lobby_start_game">Lancer la partie</string>
     <string name="ai_dialog_title">Ordinateur (Place %1$d)</string>
@@ -535,6 +536,8 @@
     <string name="match_challenge_btn">Contester</string>
     <string name="status_challenge_upheld">Contestation validée ! %1$s absent du dictionnaire — coup annulé.</string>
     <string name="status_challenge_failed_turn">Contestation rejetée — tous les mots sont valides ! Vous passez votre tour.</string>
+    <string name="status_challenge_failed_other">Contestation de %1$s rejetée — tous les mots sont valides ! Son tour est perdu.</string>
+    <string name="match_live_draw_waits">Vous piocherez de nouvelles lettres dès que le joueur suivant aura accepté votre coup.</string>
     <string name="status_challenge_failed_pts">Contestation rejetée — mots valides ! %1$s gagne +5 pts.</string>
     <string name="home_daily_title">Défi Quotidien</string>
     <string name="home_daily_meta">%1$s • Terminés : %2$d • Record : %3$d pts</string>
@@ -2441,7 +2444,7 @@
     <string name="growing_board_switch_save_failed">Impossible d’enregistrer la partie en cours sur cet appareil : elle reste donc ouverte. Réessayez dans un instant.</string>
     <string name="growing_hard_finish_publish_failed">Impossible d’enregistrer le résultat final dans le cloud : les autres joueurs risquent de ne pas voir que la partie est terminée.</string>
     <string name="cloud_room_connection_lost">La connexion à cette partie en ligne a été perdue. Rouvrez-la pour vous reconnecter.</string>
-    <string name="status_p2p_swap_reclaimed_blank">Un joker repris sur le plateau ne peut pas être échangé dans cette partie.</string>
+    <string name="status_p2p_swap_reclaimed_blank">Ce joker ne peut pas être échangé dans cette partie.</string>
     <string name="web_host_cert_note">Les navigateurs des invités signaleront que le certificat de cette page n’est pas approuvé, car ce téléphone l’a créé. Pour vérifier qu’ils ont bien rejoint ce téléphone, l’empreinte du certificat dans leur navigateur doit correspondre à :</string>
     <string name="status_web_https_unavailable">Impossible d’établir une connexion sécurisée : la page de jeu Wi-Fi n’est pas chiffrée. N’héberge que sur un réseau de confiance.</string>
     <string name="status_p2p_tile_bag_tampered">L’appareil d’un autre joueur a envoyé un sac de jetons qui n’a pas passé le contrôle d’équité, la partie ne peut donc pas continuer. Lance une nouvelle partie.</string>

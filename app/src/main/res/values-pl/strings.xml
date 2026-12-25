@@ -194,6 +194,7 @@
     <string name="lobby_same_room_min_humans_warning">Gra w tym samym pokoju wymaga co najmniej 2 graczy ludzkich. Dodaj gracza w pobliżu lub lokalnego powyżej.</string>
     <string name="lobby_remote_min_humans_warning">Gra zdalna wymaga co najmniej 2 graczy ludzkich. Dodaj gracza zdalnego lub lokalnego powyżej.</string>
     <string name="lobby_live_connect_everyone">Aby zacząć, każdy inny gracz musi być połączony na własnym telefonie. Usuń graczy komputerowych i osoby korzystające z tego telefonu.</string>
+    <string name="lobby_live_update_needed">Kwestionowanie słów i handicap pustej płytki wymagają najnowszej wersji aplikacji na każdym telefonie. Poproś innych graczy o aktualizację i spróbuj ponownie.</string>
     <string name="sync_live_cannot_move">Gry na żywo nie można przenieść do Chmury. Dokończ ją na tym połączeniu.</string>
     <string name="lobby_start_game">Rozpocznij grę</string>
     <string name="ai_dialog_title">Gracz komputerowy (Miejsce %1$d)</string>
@@ -535,6 +536,8 @@
     <string name="match_challenge_btn">Zakwestionuj</string>
     <string name="status_challenge_upheld">Słowo odrzucone! %1$s nie ma w słowniku — ruch cofnięty.</string>
     <string name="status_challenge_failed_turn">Wszystkie słowa są poprawne! Tracisz swoją turę.</string>
+    <string name="status_challenge_failed_other">%1$s bezpodstawnie kwestionuje słowa — wszystkie są poprawne! Traci turę.</string>
+    <string name="match_live_draw_waits">Dobierzesz nowe płytki, gdy następny gracz zaakceptuje twój ruch.</string>
     <string name="status_challenge_failed_pts">Wszystkie słowa są poprawne! %1$s otrzymuje +5 pkt.</string>
     <string name="home_daily_title">Codzienne Wyzwanie</string>
     <string name="home_daily_meta">%1$s • Ukończono: %2$d • Rekord: %3$d pkt</string>
@@ -2443,7 +2446,7 @@
     <string name="growing_board_switch_save_failed">Nie udało się zapisać bieżącej gry na tym urządzeniu, więc pozostaje otwarta. Spróbuj ponownie za chwilę.</string>
     <string name="growing_hard_finish_publish_failed">Nie udało się zapisać wyniku końcowego w chmurze, więc inni gracze mogą nie zobaczyć, że gra się zakończyła.</string>
     <string name="cloud_room_connection_lost">Utracono połączenie z tą grą online. Otwórz ją ponownie, aby połączyć się znowu.</string>
-    <string name="status_p2p_swap_reclaimed_blank">Płytki blank odzyskanej z planszy nie można wymienić w tej grze.</string>
+    <string name="status_p2p_swap_reclaimed_blank">Tej pustej płytki nie można wymienić w tej grze.</string>
     <string name="web_host_cert_note">Przeglądarki gości ostrzegą, że certyfikat tej strony nie jest zaufany, bo utworzył go ten telefon. Aby sprawdzić, że połączyli się z tym telefonem, odcisk certyfikatu w ich przeglądarce powinien być taki sam:</string>
     <string name="status_web_https_unavailable">Nie udało się skonfigurować bezpiecznego połączenia, więc strona gry przez Wi-Fi nie jest szyfrowana. Hostuj tylko w zaufanej sieci.</string>
     <string name="status_p2p_tile_bag_tampered">Urządzenie innego gracza wysłało worek z płytkami, który nie przeszedł kontroli uczciwości, więc ta gra nie może być kontynuowana. Rozpocznij nową grę.</string>
