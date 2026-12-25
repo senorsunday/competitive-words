@@ -71,7 +71,15 @@ fun LobbyScreen(
     onGrowingBoardMatchStarted: () -> Unit = onMatchStarted,
     onFreeForAllMatchStarted: () -> Unit = onMatchStarted,
     onSpecialModeMatchStarted: () -> Unit = onMatchStarted,
-    onRequestSignIn: () -> Unit = {}
+    onRequestSignIn: () -> Unit = {},
+    /** Opens whatever a scan, tap or pasted code imported, by its route. */
+    onOpenRoute: (String) -> Unit = { route ->
+        when (route) {
+            "match" -> onMatchStarted()
+            "item_mode" -> onItemModeMatchStarted()
+            "growing_board" -> onGrowingBoardMatchStarted()
+        }
+    }
 ) {
     val res = LocalAppResources.current
     var joinCodeInput by remember { mutableStateOf("") }
@@ -79,7 +87,15 @@ fun LobbyScreen(
     var showManualInviteFallback by remember { mutableStateOf(false) }
     var editingAiSeat by remember { mutableStateOf<PlayerSeat?>(null) }
     var showCapacityWarning by remember { mutableStateOf(false) }
-    var navigatedToOnlineMatchId by remember { mutableStateOf<String?>(null) }
+    // A match that was already running when this screen opened must not pull the player back into it.
+    var navigatedToOnlineMatchId by remember {
+        mutableStateOf(
+            uiState.activeMatch?.matchId?.takeIf { id ->
+                id == uiState.liveP2pMatchId ||
+                    uiState.activeFirebaseRoom?.let { it.status == RoomStatus.IN_PROGRESS && it.matchId == id } == true
+            }
+        )
+    }
     var navigatedToItemSessionId by remember { mutableStateOf(uiState.itemModeSession?.sessionId) }
     var navigatedToGrowingSessionId by remember { mutableStateOf(uiState.growingBoardSession?.sessionId) }
     var navigatedToFfaSessionId by remember { mutableStateOf(uiState.freeForAllSession?.sessionId) }
@@ -1828,12 +1844,9 @@ fun LobbyScreen(
                             if (showImportTurnDialog) {
                                 MessageTurnImportDialog(
                                     onImport = { raw ->
-                                        val isItem = com.competitivewords.app.firebase.ItemModeSessionCodec.isItemTurnCode(raw)
-                                        val ok = viewModel.importMessageTurn(raw)
-                                        if (ok) {
-                                            if (isItem) onItemModeMatchStarted() else onMatchStarted()
-                                        }
-                                        ok
+                                        val route = viewModel.importMessageTurnRoute(raw)
+                                        route?.let(onOpenRoute)
+                                        route != null
                                     },
                                     onDismiss = { showImportTurnDialog = false }
                                 )
@@ -1925,7 +1938,7 @@ fun LobbyScreen(
                             uiState.webHostUrls,
                             uiState.activeRuleset,
                             uiState.uhfBand
-                        ) { viewModel.buildJoinInviteForCurrentLobby() }
+                        ) { viewModel.buildJoinInviteForCurrentLobby(newRoom = true) }
                         val code = remember(invite) { com.competitivewords.core.util.JoinInviteCodec.encode(invite) }
                         val uri = remember(code) { com.competitivewords.core.util.JoinInviteCodec.buildDeepLink(code) }
                         NfcJoinAndHandoffDialog(
@@ -1934,11 +1947,7 @@ fun LobbyScreen(
                             outboundDeepLinkUri = uri,
                             onPayloadReceived = { payload ->
                                 val route = viewModel.applyJoinInvitePayload(payload)
-                                when (route) {
-                                    "match" -> onMatchStarted()
-                                    "item_mode" -> onItemModeMatchStarted()
-                                    "growing_board" -> onGrowingBoardMatchStarted()
-                                }
+                                route?.let(onOpenRoute)
                                 route != null
                             },
                             onDismiss = { showNfcJoinDialog = false }
@@ -1953,18 +1962,14 @@ fun LobbyScreen(
                             uiState.webHostUrls,
                             uiState.activeRuleset,
                             uiState.uhfBand
-                        ) { viewModel.buildJoinInviteForCurrentLobby() }
+                        ) { viewModel.buildJoinInviteForCurrentLobby(newRoom = true) }
                         UhfJoinDialog(
                             selectedBand = uiState.uhfBand,
                             onSelectBand = { viewModel.setUhfBand(it) },
                             outboundInvite = invite,
                             onInviteReceived = { decoded ->
                                 val route = viewModel.applyJoinInvite(decoded)
-                                when (route) {
-                                    "match" -> onMatchStarted()
-                                    "item_mode" -> onItemModeMatchStarted()
-                                    "growing_board" -> onGrowingBoardMatchStarted()
-                                }
+                                route?.let(onOpenRoute)
                             },
                             onTurnBytesReceived = { bytes ->
                                 val isItemBytes = com.competitivewords.app.firebase.ItemModeSessionCodec.decodeCompactBytes(bytes) != null
@@ -1992,7 +1997,7 @@ fun LobbyScreen(
                             uiState.usbDirectIp,
                             uiState.activeRuleset,
                             uiState.uhfBand
-                        ) { viewModel.buildJoinInviteForCurrentLobby() }
+                        ) { viewModel.buildJoinInviteForCurrentLobby(newRoom = true) }
                         val qrPayload = remember(invite) {
                             com.competitivewords.core.util.JoinInviteCodec.encode(invite)
                         }
@@ -2014,12 +2019,9 @@ fun LobbyScreen(
                             subtitle = tr(R.string.qr_scan_dialog_subtitle),
                             onScanned = { scanned ->
                                 showQrJoinScanDialog = false
-                                val route = viewModel.applyJoinInvitePayload(scanned)
-                                when (route) {
-                                    "match" -> onMatchStarted()
-                                    "item_mode" -> onItemModeMatchStarted()
-                                    "growing_board" -> onGrowingBoardMatchStarted()
-                                }
+                                viewModel.importOrExplain(onFailed = { showLongToast(context, it) }) {
+                                    viewModel.applyJoinInvitePayload(scanned)
+                                }?.let(onOpenRoute)
                             },
                             onDismiss = { showQrJoinScanDialog = false }
                         )
@@ -2038,17 +2040,9 @@ fun LobbyScreen(
                     if (showResumeMsgImportDialog) {
                         MessageTurnImportDialog(
                             onImport = { raw ->
-                                val isItem = com.competitivewords.app.firebase.ItemModeSessionCodec.isItemTurnCode(raw)
-                                val isGb = com.competitivewords.app.firebase.GrowingBoardSessionCodec.isGrowingBoardTurnCode(raw)
-                                val ok = viewModel.importMessageTurn(raw)
-                                if (ok) {
-                                    when {
-                                        isItem -> onItemModeMatchStarted()
-                                        isGb -> onGrowingBoardMatchStarted()
-                                        else -> onMatchStarted()
-                                    }
-                                }
-                                ok
+                                val route = viewModel.importMessageTurnRoute(raw)
+                                route?.let(onOpenRoute)
+                                route != null
                             },
                             onDismiss = { showResumeMsgImportDialog = false }
                         )

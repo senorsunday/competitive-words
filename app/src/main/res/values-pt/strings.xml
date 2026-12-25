@@ -862,6 +862,10 @@
     <string name="guest_upgrade_sync_body">Você tem partidas, estatísticas ou regras salvas no Modo Convidado. Fazer backup na sua conta Google agora para mantê-las seguras entre dispositivos?</string>
     <string name="guest_upgrade_sync_confirm">Sincronizar agora</string>
     <string name="guest_upgrade_sync_later">Manter só aqui</string>
+    <string name="link_open_failed">Não foi possível abrir este link ou código. Peça um novo.</string>
+    <string name="cloud_invite_sign_in_title">Entrar para participar?</string>
+    <string name="cloud_invite_sign_in_body">%1$s convidou você para uma partida na nuvem. Faça login para participar.</string>
+    <string name="cloud_invite_not_now">Agora não</string>
     <string name="match_coach_top_missed_heading">Melhores jogadas perdidas</string>
     <string name="match_coach_top_missed_short">Perdidas (%1$d)</string>
     <string name="lobby_cat_this_device">Este dispositivo</string>
