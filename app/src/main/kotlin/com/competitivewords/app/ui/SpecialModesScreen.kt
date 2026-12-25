@@ -52,7 +52,8 @@ import kotlinx.coroutines.delay
 fun SpecialModesScreen(
     uiState: AppUiState,
     viewModel: AppViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onExitToHome: () -> Unit = onBack
 ) {
     val isDark = resolveDarkTheme(uiState.accessibilitySettings)
     val session = uiState.specialModeSession
@@ -69,7 +70,16 @@ fun SpecialModesScreen(
     var showSwapDialog by remember { mutableStateOf(false) }
     var showThemeWordsDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
-    var handoffHiddenForSeat by remember(session?.sessionId) { mutableStateOf<Int?>(null) }
+    // A pass-and-play game opened again from Home starts covered, because anyone could have opened it.
+    var handoffHiddenForSeat by remember(session?.sessionId) {
+        mutableStateOf(
+            session?.takeIf { game ->
+                !game.isFinished && game.matchState.turnHistory.isNotEmpty() &&
+                    game.activeSeat.kind == PlayerKind.HUMAN &&
+                    game.matchState.seats.count { it.kind == PlayerKind.HUMAN } >= 2
+            }?.activeSeatIndex
+        )
+    }
 
     // Detect pass-and-play handoff when active human seat changes between 2+ human seats
     val humanSeatCount = session?.matchState?.seats?.count { it.kind == PlayerKind.HUMAN } ?: 0
@@ -322,11 +332,50 @@ fun SpecialModesScreen(
         null -> R.string.in_development_modes_title
     }
 
-    val returnToSubmenuOnBack = session != null && uiState.selectedSpecialModeSetupKind != null
-    BackHandler(enabled = returnToSubmenuOnBack) {
-        drafts = emptyList()
-        selectedTileId = null
-        viewModel.exitSpecialModeToSetup()
+    // Back in the middle of a game keeps it for Home; a finished game goes back to the mode's setup.
+    val gameInProgress = session != null && !session.isFinished
+    val returnToSubmenuOnBack = session?.isFinished == true && uiState.selectedSpecialModeSetupKind != null
+    var showAbandonConfirm by remember(session?.sessionId) { mutableStateOf(false) }
+    fun handleBack() {
+        when {
+            gameInProgress -> {
+                viewModel.leaveSpecialModeGame()
+                onExitToHome()
+            }
+            returnToSubmenuOnBack -> {
+                drafts = emptyList()
+                selectedTileId = null
+                viewModel.exitSpecialModeToSetup()
+            }
+            else -> onBack()
+        }
+    }
+    BackHandler(enabled = gameInProgress || returnToSubmenuOnBack) { handleBack() }
+
+    if (showAbandonConfirm && session != null) {
+        AlertDialog(
+            onDismissRequest = { showAbandonConfirm = false },
+            title = { Text(tr(R.string.saved_games_abandon_title)) },
+            text = { Text(tr(R.string.saved_games_abandon_body, tr(titleRes), session.matchState.turnNumber)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showAbandonConfirm = false
+                        drafts = emptyList()
+                        selectedTileId = null
+                        viewModel.exitSpecialModeToSetup()
+                        if (uiState.selectedSpecialModeSetupKind == null) onExitToHome()
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("special_mode_abandon_btn")
+                ) { Text(tr(R.string.saved_games_remove_btn)) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showAbandonConfirm = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text(tr(R.string.action_cancel)) }
+            }
+        )
     }
 
     Scaffold(
@@ -334,16 +383,16 @@ fun SpecialModesScreen(
         topBar = {
             AppScreenTopBar(
                 title = tr(titleRes),
-                onBack = {
-                    if (returnToSubmenuOnBack) {
-                        drafts = emptyList()
-                        selectedTileId = null
-                        viewModel.exitSpecialModeToSetup()
-                    } else {
-                        onBack()
-                    }
-                },
+                onBack = { handleBack() },
                 actions = {
+                    if (gameInProgress) {
+                        TextButton(
+                            onClick = { showAbandonConfirm = true },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("special_mode_end_btn")
+                        ) {
+                            Text(tr(R.string.ffa_end_match_btn), maxLines = 1)
+                        }
+                    }
                     if (session != null) {
                         if (session.matchState.board.placedTiles.isNotEmpty()) {
                             IconButton(

@@ -719,6 +719,10 @@
     <string name="dup_leave_dialog_body">Du har en pågående duplikatmatch. Du kan återvända senare från startskärmen eller starta en ny.</string>
     <string name="dup_leave_confirm_btn">Lämna</string>
     <string name="dup_leave_stay_btn">Stanna</string>
+    <string name="live_leave_dialog_title">Lämna det här spelet?</string>
+    <string name="live_leave_dialog_body">Det här är ett livespel med andra spelare, så det kan inte sparas till senare.</string>
+    <string name="ruleset_discard_title">Lämna utan att spara?</string>
+    <string name="ruleset_discard_body">Dina ändringar av de här reglerna går förlorade.</string>
     <string name="dup_sandbox_branch_note">Övningsgren från matchgenomgång (orankad)</string>
     <string name="dup_mystery_preview_note">Dolda ?-mysteriebonusar avslöjas när du låser draget.</string>
     <string name="preset_gallery_title">Utvalda spellägen</string>

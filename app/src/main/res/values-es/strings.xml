@@ -719,6 +719,10 @@
     <string name="dup_leave_dialog_body">Tienes una partida en Modo Duplicado en curso. Puedes volver más tarde desde la pantalla de inicio o empezar una nueva.</string>
     <string name="dup_leave_confirm_btn">Salir</string>
     <string name="dup_leave_stay_btn">Quedarse</string>
+    <string name="live_leave_dialog_title">¿Salir de esta partida?</string>
+    <string name="live_leave_dialog_body">Es una partida en vivo con otros jugadores, así que no se puede guardar para más tarde.</string>
+    <string name="ruleset_discard_title">¿Salir sin guardar?</string>
+    <string name="ruleset_discard_body">Se perderán los cambios que hiciste en estas reglas.</string>
     <string name="dup_sandbox_branch_note">Práctica desde la revisión de partida (sin puntuación)</string>
     <string name="dup_mystery_preview_note">Las casillas ? misteriosas se revelan al confirmar la jugada.</string>
     <string name="preset_gallery_title">Modos destacados</string>

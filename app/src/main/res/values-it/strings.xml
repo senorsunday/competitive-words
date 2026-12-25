@@ -719,6 +719,10 @@
     <string name="dup_leave_dialog_body">Hai una partita in Modalità Duplicato in corso. Puoi tornare più tardi dalla schermata Home o iniziarne una nuova.</string>
     <string name="dup_leave_confirm_btn">Esci</string>
     <string name="dup_leave_stay_btn">Resta</string>
+    <string name="live_leave_dialog_title">Uscire da questa partita?</string>
+    <string name="live_leave_dialog_body">È una partita dal vivo con altri giocatori, quindi non può essere conservata per dopo.</string>
+    <string name="ruleset_discard_title">Uscire senza salvare?</string>
+    <string name="ruleset_discard_body">Le modifiche a queste regole andranno perse.</string>
     <string name="dup_sandbox_branch_note">Variante di pratica dalla revisione (non classificata)</string>
     <string name="dup_mystery_preview_note">I bonus misteriosi ? nascosti si rivelano alla conferma.</string>
     <string name="preset_gallery_title">Modalità consigliate</string>

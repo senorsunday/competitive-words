@@ -719,6 +719,10 @@
     <string name="dup_leave_dialog_body">Du hast eine laufende Duplikatpartie. Du kannst später über den Startbildschirm zurückkehren oder eine neue starten.</string>
     <string name="dup_leave_confirm_btn">Verlassen</string>
     <string name="dup_leave_stay_btn">Bleiben</string>
+    <string name="live_leave_dialog_title">Dieses Spiel verlassen?</string>
+    <string name="live_leave_dialog_body">Dies ist ein Live-Spiel mit anderen Spielern und kann deshalb nicht für später aufbewahrt werden.</string>
+    <string name="ruleset_discard_title">Ohne Speichern verlassen?</string>
+    <string name="ruleset_discard_body">Deine Änderungen an diesen Regeln gehen verloren.</string>
     <string name="dup_sandbox_branch_note">Übungszweig aus der Spielanalyse (ungewertet)</string>
     <string name="dup_mystery_preview_note">Verdeckte ?-Geheimboni werden beim Bestätigen aufgedeckt.</string>
     <string name="preset_gallery_title">Empfohlene Spielmodi</string>
