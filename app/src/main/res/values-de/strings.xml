@@ -193,6 +193,8 @@
     <string name="lobby_add_remote_person">Fernspieler hinzufügen</string>
     <string name="lobby_same_room_min_humans_warning">Im selben Raum sind mindestens 2 menschliche Spieler erforderlich. Füge oben einen Spieler in der Nähe oder lokal hinzu.</string>
     <string name="lobby_remote_min_humans_warning">Für das Fernspiel sind mindestens 2 menschliche Spieler erforderlich. Füge oben einen Fern- oder lokalen Spieler hinzu.</string>
+    <string name="lobby_live_connect_everyone">Zum Starten muss jeder andere Spieler mit einem eigenen Handy verbunden sein. Entferne Computerspieler und alle, die dieses Handy mitbenutzen.</string>
+    <string name="sync_live_cannot_move">Eine Live-Partie kann nicht in die Cloud verschoben werden. Beende sie über diese Verbindung.</string>
     <string name="lobby_start_game">Spiel starten</string>
     <string name="ai_dialog_title">Computer-Spieler (Platz %1$d)</string>
     <string name="ai_dialog_name_label">Name des Computers</string>
@@ -751,7 +753,7 @@
     <string name="home_elo_estimate">Spielstärke %1$d (Lokal)</string>
     <string name="stats_elo_disclaimer_title">Über deine Spielstärke</string>
     <string name="stats_elo_disclaimer_short">Lokale, inoffizielle Schätzung nur zur persönlichen Übersicht — nicht zentral geprüft.</string>
-    <string name="stats_elo_disclaimer_body">Diese Spielstärke wird lokal auf deinem Gerät zur persönlichen Nachverfolgung berechnet. Sie ist inoffiziell, mit keinem Verband verbunden und wird nicht serverseitig geprüft. Wiederholte Partien ändern deine Wertung nicht.</string>
+    <string name="stats_elo_disclaimer_body">Diese Spielstärke wird lokal auf deinem Gerät zur persönlichen Nachverfolgung berechnet. Sie ist inoffiziell, mit keinem Verband verbunden und wird nicht serverseitig geprüft. Wiederholte Partien ändern deine Wertung nicht. Partien gegen andere Menschen zählen nur, wenn sie live und betrugssicher sind: Heim-WLAN, Nearby, USB oder Online-Raumcode.</string>
     <string name="quick_play_settings_section">Schnellspiel-Vorgaben</string>
     <string name="quick_play_customize_title">Schnellspiel anpassen</string>
     <string name="quick_play_customize_btn">Anpassen</string>
@@ -1374,7 +1376,7 @@
     <string name="mp_imp_web_power">Hoher Verbrauch auf dem Host: betreibt einen eingebetteten HTTP/1.1-Server im Vordergrunddienst, der das Host-Gerät wach hält.</string>
     <string name="mp_imp_web_audio">Lautlos (nur lokales WLAN).</string>
     <string name="mp_imp_web_security">Nutzt unverschlüsseltes HTTP (kein HTTPS/TLS für lokale IPs) und erbt WLAN-Schwachstellen (KRACK, FragAttacks). Andere im selben WLAN könnten Browserdaten mitlesen oder per URL beitreten—nur im privaten Heimnetz oder persönlichen Hotspot nutzen.</string>
-    <string name="mp_imp_web_privacy">Keine App-Installation und kein Konto für Gäste (Android, iOS, Laptop). Host ist maßgeblich für Browser-Plätze (Elo-fähig).</string>
+    <string name="mp_imp_web_privacy">Keine App-Installation und kein Konto für Gäste (Android, iOS, Laptop). Host ist maßgeblich für Browser-Plätze (kein Elo).</string>
     <string name="mp_imp_nearby_power">Hoher Verbrauch: kombiniert Bluetooth-Werbung/Scan mit Wi-Fi Direct / P2P-Hotspot und entlädt den Akku bei längeren Partien spürbar schneller.</string>
     <string name="mp_imp_nearby_audio">Lautlos (Bluetooth- und Wi-Fi-Direct-Funk).</string>
     <string name="mp_imp_nearby_security">Bluetooth- und WLAN-Stacks hatten zahlreiche kritische Schwachstellen (z. B. BlueBorne, KNOB, BIAS, BLESA, BrakTooth, KRACK, FragAttacks). Android aktuell halten und Bluetooth nach dem Spiel ausschalten. Nutzt verschlüsselte Play-Services-P2P-Links + Ed25519.</string>
@@ -1396,7 +1398,7 @@
     <string name="mp_imp_cloud_power">Niedriger bis mittlerer Verbrauch: normale WLAN-/Mobilfunkverbindung (höher bei schwachem Empfang) mit Echtzeit-Cloud-Listener.</string>
     <string name="mp_imp_cloud_audio">Lautlos (WLAN oder Mobilfunk-Internet).</string>
     <string name="mp_imp_cloud_security">Per HTTPS/TLS verschlüsselt und durch Firestore-Regeln geschützt, aber NICHT Ende-zu-Ende-verschlüsselt gegenüber dem Cloud-Anbieter—Spielstand, Züge und Spieler-UIDs liegen auf Google Cloud Firestore.</string>
-    <string name="mp_imp_cloud_privacy">Erfordert Google-Anmeldung und Internet; unterstützt asynchrone Züge und optionale Zugbenachrichtigungen (Elo-fähig).</string>
+    <string name="mp_imp_cloud_privacy">Erfordert Google-Anmeldung und Internet; unterstützt asynchrone Züge und optionale Zugbenachrichtigungen (kein Elo).</string>
     <string name="mp_imp_relay_power">Mittlerer Verbrauch: hält einen dauerhaften TLS-WebSocket offen (20-s-Pings) oder nutzt STUN/UDP-Hole-Punching im Zero-Server-Modus.</string>
     <string name="mp_imp_relay_audio">Lautlos (WLAN oder Mobilfunk-Internet).</string>
     <string name="mp_imp_relay_security">Ende-zu-Ende-verschlüsselt mit ephemerem ECDH P-256 + AES-256-GCM, sodass der Relay-Server keine Züge lesen kann. Der Relay sieht jedoch IP-Adressen, Raumcode und Timing-Metadaten; Zero-Server Direct (CW2:) teilt deine IP direkt mit dem Gegner.</string>

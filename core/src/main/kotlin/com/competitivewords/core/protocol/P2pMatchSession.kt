@@ -26,10 +26,14 @@ import java.security.SecureRandom
 class P2pMatchSession(
     val profile: PlayerProfile,
     transport: PeerTransport,
-    val lexicon: CompositeLexicon,
+    lexicon: CompositeLexicon,
     val localLexiconChecksums: Map<String, String>,
-    private val rng: SecureRandom = SecureRandom()
+    private val rng: SecureRandom = SecureRandom(),
+    /** Loads the dictionary for the match's rules, which may differ from the ones chosen when connecting. */
+    private val lexiconFor: ((Ruleset) -> CompositeLexicon)? = null
 ) {
+    var lexicon: CompositeLexicon = lexicon
+        private set
     var transport: PeerTransport = transport
         private set
     var matchId: String? = null
@@ -46,6 +50,7 @@ class P2pMatchSession(
     // Peer order for deterministic multi-peer Mental Poker ring steps (unique physical peer IDs)
     private var physicalPeerIds: List<String> = emptyList()
     private val peerChecksums: MutableMap<String, Map<String, String>> = HashMap()
+    private val peerNames: MutableMap<String, String> = HashMap()
     private val disconnectedPeers: MutableSet<String> = HashSet()
 
     // Tile catalog shared deterministically from Ruleset
@@ -158,13 +163,18 @@ class P2pMatchSession(
      * Announces local Player Profile and installed Lexicon Pack SHA-256 checksums to connected peers.
      */
     fun sendLobbyHello() {
-        transport.broadcast(
-            PeerMessage.LobbyHello(
-                peerId = profile.publicKeyHex,
-                displayName = profile.displayName,
-                lexiconChecksums = localLexiconChecksums
-            )
-        )
+        transport.broadcast(lobbyHello())
+    }
+
+    private fun lobbyHello() = PeerMessage.LobbyHello(
+        peerId = profile.publicKeyHex,
+        displayName = profile.displayName,
+        lexiconChecksums = localLexiconChecksums
+    )
+
+    /** Display names of the peers connected now, by peer id; blank for one that hasn't introduced itself. */
+    fun connectedPeers(): Map<String, String> = synchronized(connectionLock) {
+        transport.connectedPeerIds().filter { it != profile.publicKeyHex }.associateWith { peerNames[it].orEmpty() }
     }
 
     /**
@@ -571,7 +581,11 @@ class P2pMatchSession(
                 when (message) {
                     is PeerMessage.LobbyHello -> {
                         if (message.peerId == fromPeerId) {
-                            peerChecksums[fromPeerId] = message.lexiconChecksums
+                            // Some links greet with no checksums of their own when they connect.
+                            if (message.lexiconChecksums.isNotEmpty()) {
+                                peerChecksums[fromPeerId] = message.lexiconChecksums
+                            }
+                            peerNames[fromPeerId] = message.displayName
                         }
                     }
                     is PeerMessage.RulesetSync -> handleRulesetSync(fromPeerId, message)
@@ -701,7 +715,12 @@ class P2pMatchSession(
     }
 
     private fun applyConnectionChange(peerId: String, connected: Boolean) {
-        val current = state ?: return
+        val current = state
+        if (current == null) {
+            // In the lobby: the match can't start until each side knows the other's dictionaries.
+            if (connected) transport.sendToPeer(peerId, lobbyHello())
+            return
+        }
         if (peerId !in activePhysicalPeers()) return
         if (!connected) {
             disconnectedPeers.add(peerId)
@@ -731,6 +750,7 @@ class P2pMatchSession(
         ruleset = msg.ruleset
         seats = msg.seats
         physicalPeerIds = candidatePeers
+        lexiconFor?.let { lexicon = it(msg.ruleset) }
         lexicon.applyOverrides(msg.ruleset.wordOverrides)
 
         val distribution = LanguageRegistry.resolveTileDistribution(msg.ruleset)

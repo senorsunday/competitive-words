@@ -15,6 +15,7 @@ import com.competitivewords.core.engine.RulesetPresets
 import com.competitivewords.core.engine.WordBankEngine
 import com.competitivewords.core.model.*
 import com.competitivewords.core.tiles.LanguageRegistry
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -377,12 +378,83 @@ class LocalStorageBackupTest {
         assertTrue(repo.computeAiLadderProgress(me).beatenLevels.isEmpty())
 
         val restored = LocalStorageRepository(java.nio.file.Files.createTempDirectory("cw-forfeit-restore").toFile())
-        restored.mergeCloudBackupJson(repo.exportCompactCloudBackupJson(), me)
+        restored.mergeCloudBackupJson(repo.exportCompactCloudBackupJson(me), me)
         assertEquals(setOf(1), restored.loadHistory().single().winningSeats)
 
         finish("bot-forfeits", loser = 1)
         assertEquals(1 to 1, repo.computeStats(me).let { it.wins to it.losses })
         assertEquals(1 to 1, repo.computeAnalytics(me).let { it.wins to it.losses })
         assertEquals(setOf(9), repo.computeAiLadderProgress(me).beatenLevels)
+    }
+
+    @Test
+    fun matchesAgainstPeopleOnlyChangeEloWhenCheatProof() {
+        val repo = tempRepo()
+        val me = repo.loadOrCreateProfile("Me").publicKeyHex
+        fun win(id: String, opponents: List<String>, cheatProof: Boolean = false): Int {
+            val seats = (listOf(me) + opponents).mapIndexed { i, pid -> PlayerSeat(i, pid, "P$i", PlayerKind.HUMAN) }
+            val state = MatchEngine.createInitialState(
+                id, Ruleset.classic(), seats,
+                seats.associate { it.seatIndex to listOf(Tile(it.seatIndex, "A", 1)) },
+                seats.associate { it.seatIndex to 1 }, 10
+            ).copy(status = MatchStatus.FINISHED, scores = seats.associate { it.seatIndex to 200 - 50 * it.seatIndex })
+            repo.recordCompletedMatch(state, cheatProof = cheatProof)
+            return repo.computeAnalytics(me).currentElo
+        }
+
+        val friend = "ab".repeat(32)
+        for (opponent in listOf(friend, "web-1", "local-human-1", "remote-human-1")) {
+            assertEquals(opponent, 1200, win("against-$opponent", listOf(opponent)))
+        }
+        assertEquals("A computer player doesn't make it fair", 1200, win("mixed", listOf("ai-tier-9", friend)))
+        val afterLive = win("live", listOf(friend), cheatProof = true)
+        assertTrue(afterLive > 1200)
+        val restored = tempRepo()
+        restored.mergeCloudBackupJson(repo.exportCompactCloudBackupJson(me), me).getOrThrow()
+        assertEquals(afterLive, restored.computeAnalytics(me).currentElo)
+
+        var elo = afterLive
+        for (computer in listOf("ai-tier-9", "daily-ai-2026-12-24", "gb-ai-1", "ffa-bot-1", "item-bot-1")) {
+            val next = win("against-$computer", listOf(computer))
+            assertTrue(computer, next > elo)
+            elo = next
+        }
+        assertEquals("Unrated wins are still wins", 11, repo.computeStats(me).wins)
+    }
+
+    @Test
+    fun restoringOnANewPhoneKeepsStatsDuplicateRecordsAndUnratedMatches() {
+        val oldPhone = tempRepo()
+        val oldId = oldPhone.loadOrCreateProfile("Me").publicKeyHex
+        fun finish(id: String, frozen: Boolean) {
+            val seats = listOf(
+                PlayerSeat(0, oldId, "Me", PlayerKind.HUMAN),
+                PlayerSeat(1, "ai-tier-4", "Bot", PlayerKind.AI, aiTier = 4)
+            )
+            val state = MatchEngine.createInitialState(
+                id, Ruleset.classic(), seats,
+                mapOf(0 to listOf(Tile(1, "A", 1)), 1 to listOf(Tile(2, "B", 3))), mapOf(0 to 1, 1 to 1), 10
+            ).copy(scores = mapOf(0 to 200, 1 to 100), eloFrozen = frozen)
+            oldPhone.recordCompletedMatch(MatchEngine.applyResign(state, 1))
+        }
+        finish("rated", frozen = false)
+        finish("unrated", frozen = true)
+        val before = oldPhone.computeAnalytics(oldId)
+        val duplicateStats = JSONObject("""{"matchesCompleted":3,"bestEfficiencyPercent":88,"bestHumanScore":210,"totalRoundsPlayed":30}""")
+        val backup = JSONObject(oldPhone.exportCompactCloudBackupJson(oldId)).put("duplicateStats", duplicateStats)
+
+        // Backups made before the owner was stored must restore too.
+        for (json in listOf(backup.toString(), JSONObject(backup.toString()).apply { remove("playerId") }.toString())) {
+            val newPhone = tempRepo()
+            val newId = newPhone.loadOrCreateProfile("Me").publicKeyHex
+            assertTrue(newId != oldId)
+            newPhone.mergeCloudBackupJson(json, newId).getOrThrow()
+            assertEquals(2, newPhone.computeStats(newId).wins)
+            assertEquals(before.currentElo, newPhone.computeAnalytics(newId).currentElo)
+            assertEquals(setOf(4), newPhone.computeAiLadderProgress(newId).beatenLevels)
+            assertTrue(newPhone.loadHistory().single { it.matchId == "unrated" }.eloFrozen)
+            assertEquals(88, newPhone.loadDuplicateStats().bestEfficiencyPercent)
+            assertEquals(3, newPhone.loadDuplicateStats().matchesCompleted)
+        }
     }
 }

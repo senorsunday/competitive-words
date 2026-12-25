@@ -1042,8 +1042,7 @@ test('PR #3 UI regressions: Cancel button, staged custom dict, keyboard aiming, 
   // Recall draft, then commit a Hint move so Human leads on score before resigning (#15)
   byId.get('btn-recall').click();
   byId.get('btn-hint').click();
-  await new Promise((r) => setTimeout(r, 40));
-  assert.equal(byId.get('btn-play').disabled, false);
+  assert.equal(await waitForCondition(() => !byId.get('btn-play').disabled, 80), true, 'The hint must fill in a play');
   byId.get('btn-play').click();
   await waitForCondition(() => byId.get('history-list').children.length >= 1, 60);
   await waitForCondition(() => !byId.get('btn-resign').disabled, 80);
@@ -2758,6 +2757,37 @@ test('A guest who loses the host cannot play on into their own earlier game', as
   byId.get('btn-back-home').click();
   assert.equal(byId.get('home-resume-badge').textContent, 'Saved Game');
   assert.equal(localStorage.getItem('cw-active-match'), save);
+});
+
+test('A match joined in the browser never changes Elo, even after a solo game against the computer', async () => {
+  let guestMp;
+  const ctx = buildDomFromIndexHtml('');
+  const BaseManager = ctx.sandbox.CwMultiplayerManager;
+  ctx.sandbox.window.CwMultiplayerManager = class extends BaseManager {
+    constructor(options) {
+      super(options);
+      guestMp = this;
+    }
+  };
+  vm.runInNewContext(appJsSource, ctx.sandbox, { filename: 'app.js' });
+  const { byId, localStorage, document } = ctx;
+  assert.equal(await waitForCondition(() => Boolean(guestMp) && ctx.fetchedUrls.includes('lexicons/bundled/en-open.lex')), true);
+  byId.get('btn-quick-play').click();
+  assert.equal(await waitForCondition(() => localStorage.getItem('cw-active-match') !== null), true);
+
+  const hosted = JSON.parse(globalThis.cwWasm.getState()).state;
+  hosted.seats[1].kind = 'HUMAN';
+  Object.assign(guestMp, { role: 'GUEST', roomCode: 'K7M9PQ', hostPeerId: 'web-host', mySeatIndex: 0, status: 'LOBBY' });
+  await guestMp.handleGuestMessage('web-host', { kind: 'match_started', seatIndex: 0, seatToken: 'seat-1', state: hosted });
+  const finished = structuredClone(hosted);
+  finished.status = 'FINISHED';
+  finished.seats[0].score = 200;
+  finished.seats[1].score = 100;
+  await guestMp.handleGuestMessage('web-host', { kind: 'state_sync', seatIndex: 0, state: finished });
+  byId.get('btn-back-home').click();
+  document.querySelector('[data-home-tab="you"]').click();
+  assert.match(byId.get('stat-games').textContent, /1/, 'The match itself is recorded');
+  assert.match(byId.get('stat-elo').textContent, /1200/);
 });
 
 test('A Daily started before midnight resumes on the date it was started', async () => {

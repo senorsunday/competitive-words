@@ -193,6 +193,8 @@
     <string name="lobby_add_remote_person">Aggiungi giocatore remoto</string>
     <string name="lobby_same_room_min_humans_warning">Il gioco nella stessa stanza richiede almeno 2 giocatori umani. Aggiungi un giocatore vicino o locale sopra.</string>
     <string name="lobby_remote_min_humans_warning">Il gioco remoto richiede almeno 2 giocatori umani. Aggiungi un giocatore remoto o locale sopra.</string>
+    <string name="lobby_live_connect_everyone">Per iniziare, ogni altro giocatore deve essere connesso dal proprio telefono. Rimuovi i giocatori computer e chi condivide questo telefono.</string>
+    <string name="sync_live_cannot_move">Una partita dal vivo non può essere spostata nel Cloud. Terminala su questa connessione.</string>
     <string name="lobby_start_game">Avvia partita</string>
     <string name="ai_dialog_title">Computer (Posto %1$d)</string>
     <string name="ai_dialog_name_label">Nome del computer</string>
@@ -751,7 +753,7 @@
     <string name="home_elo_estimate">Livello %1$d (Stima locale)</string>
     <string name="stats_elo_disclaimer_title">Informazioni sul livello</string>
     <string name="stats_elo_disclaimer_short">Stima locale non ufficiale solo per uso personale — non verificata né vincolante.</string>
-    <string name="stats_elo_disclaimer_body">Questa valutazione è calcolata localmente sul dispositivo solo per monitoraggio personale. È una stima non ufficiale, non affiliata ad alcuna federazione e non verificata da server. Le partite rigiocate non modificano il livello.</string>
+    <string name="stats_elo_disclaimer_body">Questa valutazione è calcolata localmente sul dispositivo solo per monitoraggio personale. È una stima non ufficiale, non affiliata ad alcuna federazione e non verificata da server. Le partite rigiocate non modificano il livello. Le partite contro altre persone contano solo se sono dal vivo e a prova di imbrogli: Wi-Fi di casa, Nearby, USB o codice stanza online.</string>
     <string name="quick_play_settings_section">Predefiniti Partita rapida</string>
     <string name="quick_play_customize_title">Personalizza Partita rapida</string>
     <string name="quick_play_customize_btn">Personalizza</string>
@@ -1374,7 +1376,7 @@
     <string name="mp_imp_web_power">Consumo elevato sull\'host: esegue un server HTTP/1.1 integrato in primo piano che mantiene sveglio il dispositivo.</string>
     <string name="mp_imp_web_audio">Silenzioso (solo radio Wi-Fi locale).</string>
     <string name="mp_imp_web_security">Serve HTTP in chiaro (niente HTTPS/TLS su IP locali) ed eredita le vulnerabilità Wi-Fi (KRACK, FragAttacks). Chiunque sulla stessa Wi-Fi può intercettare il traffico o unirsi con l\'URL—usa solo su Wi-Fi privato o hotspot personale.</string>
-    <string name="mp_imp_web_privacy">Nessuna app o account richiesti agli ospiti (Android, iOS, PC). L\'host gestisce i posti browser (valido Elo).</string>
+    <string name="mp_imp_web_privacy">Nessuna app o account richiesti agli ospiti (Android, iOS, PC). L\'host gestisce i posti browser (senza Elo).</string>
     <string name="mp_imp_nearby_power">Consumo alto: combina scansione/annuncio Bluetooth con Wi-Fi Direct / hotspot P2P, scaricando la batteria sensibilmente più in fretta.</string>
     <string name="mp_imp_nearby_audio">Silenzioso (radio Bluetooth e Wi-Fi Direct).</string>
     <string name="mp_imp_nearby_security">Gli stack Bluetooth e Wi-Fi hanno una lunga storia di vulnerabilità critiche (BlueBorne, KNOB, BIAS, BLESA, BrakTooth, KRACK, FragAttacks). Tieni Android aggiornato e spegni il Bluetooth a fine partita. Usa link P2P cifrati Play Services + Ed25519.</string>
@@ -1396,7 +1398,7 @@
     <string name="mp_imp_cloud_power">Consumo basso-moderato: rete Wi-Fi o mobile standard (consumo maggiore con segnale debole) con listener cloud in tempo reale.</string>
     <string name="mp_imp_cloud_audio">Silenzioso (Wi-Fi o rete mobile).</string>
     <string name="mp_imp_cloud_security">Cifrato in transito via HTTPS/TLS con regole Firestore, ma NON cifrato end-to-end rispetto al provider cloud—stato, mosse e UID risiedono su Google Cloud Firestore.</string>
-    <string name="mp_imp_cloud_privacy">Richiede accesso Google e internet; supporta turni asincroni e notifiche opzionali (valido Elo).</string>
+    <string name="mp_imp_cloud_privacy">Richiede accesso Google e internet; supporta turni asincroni e notifiche opzionali (senza Elo).</string>
     <string name="mp_imp_relay_power">Consumo moderato: mantiene un WebSocket TLS attivo (ping ogni 20 s) oppure STUN/UDP in modalità diretta senza server.</string>
     <string name="mp_imp_relay_audio">Silenzioso (Wi-Fi o rete mobile).</string>
     <string name="mp_imp_relay_security">Cifrato end-to-end con ECDH P-256 effimero + AES-256-GCM: il relay non può leggere le mosse. Tuttavia il relay vede IP, codice stanza e metadati; Diretto senza server (CW2:) condivide il tuo IP con l\'avversario.</string>

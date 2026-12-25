@@ -17,12 +17,12 @@ This guide is also available **offline inside the app** from:
 | **Pass-and-Play** | This Device | Minimal | Silent (no radios) | N/A (local memory) | Zero RF/network exposure; physical shoulder-surfing risk only | No |
 | **Direct USB Cable** | Same Room (Offline) | Low (cable charging draw possible) | Silent (wired) | None on wire (CRC-32 framed) | Zero wireless RF emissions; trust physical cable & peer USB device | Yes |
 | **Home Wi-Fi (LAN)** | Same Room (Wi-Fi) | Moderate | Silent (Wi-Fi radio) | None on LAN TCP | Relies on Wi-Fi security (historical KRACK/FragAttacks); avoid public Wi-Fi | Yes |
-| **Local Wi-Fi Web Host** | Same Room (Wi-Fi) | **High** (foreground HTTP server) | Silent (Wi-Fi radio) | **Plaintext HTTP** (no TLS on local IP) | Anyone on same Wi-Fi with URL can view/join; trusted private Wi-Fi only | Yes |
+| **Local Wi-Fi Web Host** | Same Room (Wi-Fi) | **High** (foreground HTTP server) | Silent (Wi-Fi radio) | **Plaintext HTTP** (no TLS on local IP) | Anyone on same Wi-Fi with URL can view/join; trusted private Wi-Fi only | No (host or room data shows the tiles) |
 | **Nearby Connections** | Same Room (Offline) | **High** (BT + Wi-Fi Direct/Hotspot) | Silent (BT + Wi-Fi) | Play Services P2P encryption + Ed25519 | Bluetooth & Wi-Fi stacks have severe CVE history (BlueBorne, KNOB, BLESA, KRACK) | Yes |
 | **Audio / UHF Acoustic** | Turn Transfer (Offline) | Moderate–High (speaker + mic DSP) | **Audible / Near-Ultrasonic (18–19.4 kHz)** | **Unencrypted** acoustic frames | 18–19.4 kHz can still be heard by children, young adults & pets; overheard by nearby mics | No (freezes Elo) |
 | **QR Code** | Join or Turn Transfer | Low (brief camera & screen) | Silent (visual only) | Unencrypted visual payload | Zero RF exposure; anyone who sees/photographs screen can read payload | Join: Yes / Turn: No |
 | **NFC Tap** | Join or Turn Transfer | Very Low (short-range burst) | Silent (< 4 cm RF) | Unencrypted NDEF/HCE payload | Physical contact (< 4 cm) limits remote snooping; occasional OS NFC CVEs | Join: Yes / Turn: No |
-| **Online Rooms (Cloud)** | Online | Low–Moderate | Silent (Wi-Fi / Cellular) | TLS in transit (Google Cloud Firestore) | Requires Google Sign-In; room state & UIDs stored on cloud servers (not E2E) | Yes |
+| **Online Rooms (Cloud)** | Online | Low–Moderate | Silent (Wi-Fi / Cellular) | TLS in transit (Google Cloud Firestore) | Requires Google Sign-In; room state & UIDs stored on cloud servers (not E2E) | No (host or room data shows the tiles) |
 | **Encrypted Relay / Direct (`CW2:`)** | Online | Moderate (WebSocket / UDP keepalive) | Silent (Wi-Fi / Cellular) | **E2E ECDH P-256 + AES-256-GCM** | Relay cannot read moves, but sees IP/timing; zero-server Direct exposes IP to peer | Yes |
 | **SMS / MMS / RCS / Messaging** | Turn Transfer (Async) | Minimal | Silent | Depends on messenger (**SMS/MMS = unencrypted**) | Carriers/SS7 can read SMS/MMS; carrier fees may apply; prefer E2E apps | No (freezes Elo) |
 
@@ -62,7 +62,7 @@ This guide is also available **offline inside the app** from:
   - Inherits all Wi-Fi protocol/firmware vulnerability considerations (KRACK, FragAttacks, untrusted public Wi-Fi). **Use strictly on a private home Wi-Fi network or personal hotspot.**
   - Host device is authoritative for browser guests (guests do not run local Mental Poker encryption).
 - **Privacy & Permissions**: Guests need zero app install and zero accounts (works on iOS, Android, laptops). Host uses a foreground service notification while running.
-- **Elo & Sync**: Live sync (**Elo eligible** when standard rules apply).
+- **Elo & Sync**: Live sync, but the host phone holds every tile, so it is **not Elo rated**.
 
 ### 5. Nearby Connections (Offline Bluetooth + Wi-Fi Direct / Hotspot)
 - **Power / Battery**: **High.** Simultaneously uses Bluetooth discovery/advertising and negotiates Wi-Fi Direct / P2P hotspots to maintain a high-bandwidth offline cluster. Expect noticeably faster battery drain during long sessions.
@@ -111,7 +111,7 @@ This guide is also available **offline inside the app** from:
   - **Not end-to-end encrypted against the cloud provider**: Room codes, board state, move history, and authenticated player UIDs/display names are stored on Google Cloud Firestore servers.
   - Inherits underlying Wi-Fi/cellular radio stack security.
 - **Privacy & Permissions**: Requires **Google Sign-In** (Jetpack Credential Manager) and internet access. Optional `POST_NOTIFICATIONS` permission for your-turn alerts.
-- **Elo & Sync**: Live & asynchronous online sync (**Elo eligible**).
+- **Elo & Sync**: Live & asynchronous online sync. The tiles are stored in the shared room, so it is **not Elo rated**.
 
 ### 10. Encrypted Relay Room Code & Zero-Server Direct (`CW2:`)
 - **Power / Battery**: **Moderate.** Maintains a persistent TLS WebSocket connection (with 20 s keepalive pings) to the stateless relay server, or performs STUN/UDP hole-punching + direct TCP sockets in Zero-Server Direct mode.

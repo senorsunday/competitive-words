@@ -193,6 +193,8 @@
     <string name="lobby_add_remote_person">Ajouter joueur distant</string>
     <string name="lobby_same_room_min_humans_warning">Le jeu dans la même pièce nécessite au moins 2 joueurs humains. Ajoutez un joueur proche ou local ci-dessus.</string>
     <string name="lobby_remote_min_humans_warning">Le jeu à distance nécessite au moins 2 joueurs humains. Ajoutez un joueur distant ou local ci-dessus.</string>
+    <string name="lobby_live_connect_everyone">Pour commencer, chaque autre joueur doit être connecté avec son propre téléphone. Retirez les joueurs ordinateur et ceux qui partagent ce téléphone.</string>
+    <string name="sync_live_cannot_move">Une partie en direct ne peut pas être déplacée vers le Cloud. Terminez-la sur cette connexion.</string>
     <string name="lobby_start_game">Lancer la partie</string>
     <string name="ai_dialog_title">Ordinateur (Place %1$d)</string>
     <string name="ai_dialog_name_label">Nom de l\'ordinateur</string>
@@ -751,7 +753,7 @@
     <string name="home_elo_estimate">Niveau %1$d (Estimation locale)</string>
     <string name="stats_elo_disclaimer_title">À propos de votre niveau</string>
     <string name="stats_elo_disclaimer_short">Estimation locale non officielle à usage personnel uniquement — non vérifiée ni contrôlée.</string>
-    <string name="stats_elo_disclaimer_body">Cet indice de niveau est calculé localement sur votre appareil pour votre suivi personnel. Il s\'agit d\'une estimation non officielle, sans lien avec une fédération et sans vérification serveur. Les parties rejouées ne modifient pas votre niveau.</string>
+    <string name="stats_elo_disclaimer_body">Cet indice de niveau est calculé localement sur votre appareil pour votre suivi personnel. Il s\'agit d\'une estimation non officielle, sans lien avec une fédération et sans vérification serveur. Les parties rejouées ne modifient pas votre niveau. Les parties contre d\'autres personnes ne comptent que si elles sont en direct et protégées contre la triche : Wi-Fi domestique, Nearby, USB ou code de salon en ligne.</string>
     <string name="quick_play_settings_section">Paramètres de Partie rapide</string>
     <string name="quick_play_customize_title">Personnaliser Partie rapide</string>
     <string name="quick_play_customize_btn">Personnaliser</string>
@@ -1374,7 +1376,7 @@
     <string name="mp_imp_web_power">Consommation élevée sur l\'hôte : un serveur HTTP/1.1 intégré tourne en service de premier plan et maintient le téléphone éveillé.</string>
     <string name="mp_imp_web_audio">Silencieux (radio Wi-Fi locale uniquement).</string>
     <string name="mp_imp_web_security">Utilise HTTP en clair (pas de HTTPS/TLS sur IP locale) et hérite des failles Wi-Fi (KRACK, FragAttacks). Toute personne sur le même Wi-Fi pourrait espionner le trafic ou rejoindre avec l\'URL—strictement sur Wi-Fi privé ou partage de connexion personnel.</string>
-    <string name="mp_imp_web_privacy">Aucune application ni compte requis pour les invités (Android, iOS, ordinateur). L\'hôte fait autorité pour les joueurs navigateur (éligible Elo).</string>
+    <string name="mp_imp_web_privacy">Aucune application ni compte requis pour les invités (Android, iOS, ordinateur). L\'hôte fait autorité pour les joueurs navigateur (sans Elo).</string>
     <string name="mp_imp_nearby_power">Consommation élevée : combine Bluetooth (diffusion/scan) et Wi-Fi Direct / point d\'accès P2P, accélérant nettement la décharge de la batterie.</string>
     <string name="mp_imp_nearby_audio">Silencieux (radios Bluetooth et Wi-Fi Direct).</string>
     <string name="mp_imp_nearby_security">Bluetooth et Wi-Fi ont un lourd historique de failles critiques (BlueBorne, KNOB, BIAS, BLESA, BrakTooth, KRACK, FragAttacks). Gardez Android à jour et coupez Bluetooth après la partie. Utilise le chiffrement P2P Play Services + Ed25519.</string>
@@ -1396,7 +1398,7 @@
     <string name="mp_imp_cloud_power">Consommation faible à modérée : réseau Wi-Fi ou cellulaire standard (plus élevé si le signal mobile est faible) avec écoute cloud en temps réel.</string>
     <string name="mp_imp_cloud_audio">Silencieux (Wi-Fi ou données mobiles).</string>
     <string name="mp_imp_cloud_security">Chiffré en transit via HTTPS/TLS et protégé par règles Firestore, mais NON chiffré de bout en bout face au fournisseur—partie, coups et UID sont stockés sur Google Cloud Firestore.</string>
-    <string name="mp_imp_cloud_privacy">Connexion Google et internet requis ; gère les tours asynchrones et les notifications optionnelles (éligible Elo).</string>
+    <string name="mp_imp_cloud_privacy">Connexion Google et internet requis ; gère les tours asynchrones et les notifications optionnelles (sans Elo).</string>
     <string name="mp_imp_relay_power">Consommation modérée : maintient un WebSocket TLS persistant (pings 20 s) ou du STUN/UDP en mode direct sans serveur.</string>
     <string name="mp_imp_relay_audio">Silencieux (Wi-Fi ou données mobiles).</string>
     <string name="mp_imp_relay_security">Chiffrement de bout en bout ECDH P-256 éphémère + AES-256-GCM : le serveur relais ne peut lire aucun coup. Il voit cependant les adresses IP, le code de salle et les métadonnées ; le mode Direct sans serveur (CW2:) partage votre IP avec l\'adversaire.</string>

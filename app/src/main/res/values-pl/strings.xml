@@ -193,6 +193,8 @@
     <string name="lobby_add_remote_person">Dodaj gracza zdalnego</string>
     <string name="lobby_same_room_min_humans_warning">Gra w tym samym pokoju wymaga co najmniej 2 graczy ludzkich. Dodaj gracza w pobliżu lub lokalnego powyżej.</string>
     <string name="lobby_remote_min_humans_warning">Gra zdalna wymaga co najmniej 2 graczy ludzkich. Dodaj gracza zdalnego lub lokalnego powyżej.</string>
+    <string name="lobby_live_connect_everyone">Aby zacząć, każdy inny gracz musi być połączony na własnym telefonie. Usuń graczy komputerowych i osoby korzystające z tego telefonu.</string>
+    <string name="sync_live_cannot_move">Gry na żywo nie można przenieść do Chmury. Dokończ ją na tym połączeniu.</string>
     <string name="lobby_start_game">Rozpocznij grę</string>
     <string name="ai_dialog_title">Gracz komputerowy (Miejsce %1$d)</string>
     <string name="ai_dialog_name_label">Nazwa komputera</string>
@@ -751,7 +753,7 @@
     <string name="home_elo_estimate">Ranking %1$d (Lokalny)</string>
     <string name="stats_elo_disclaimer_title">O rankingu umiejętności</string>
     <string name="stats_elo_disclaimer_short">Lokalne, nieoficjalne oszacowanie wyłącznie do własnego użytku — bez weryfikacji serwera.</string>
-    <string name="stats_elo_disclaimer_body">Ten ranking jest obliczany lokalnie na urządzeniu wyłącznie do śledzenia postępów. Jest to nieoficjalne oszacowanie, niezwiązane z żadną federacją i bez weryfikacji serwera. Powtarzane gry nie zmieniają rankingu.</string>
+    <string name="stats_elo_disclaimer_body">Ten ranking jest obliczany lokalnie na urządzeniu wyłącznie do śledzenia postępów. Jest to nieoficjalne oszacowanie, niezwiązane z żadną federacją i bez weryfikacji serwera. Powtarzane gry nie zmieniają rankingu. Gry z innymi ludźmi liczą się tylko wtedy, gdy są na żywo i odporne na oszustwa: domowe Wi-Fi, Nearby, USB lub kod pokoju online.</string>
     <string name="quick_play_settings_section">Domyślne Szybkiej gry</string>
     <string name="quick_play_customize_title">Dostosuj Szybką grę</string>
     <string name="quick_play_customize_btn">Dostosuj</string>
@@ -1374,7 +1376,7 @@
     <string name="mp_imp_web_power">Wysokie zużycie na hoście: działa wbudowany serwer HTTP/1.1 w usłudze pierwszoplanowej, utrzymując telefon wybudzony.</string>
     <string name="mp_imp_web_audio">Bez dźwięku (tylko lokalne radio Wi-Fi).</string>
     <string name="mp_imp_web_security">Serwuje otwarty HTTP (bez HTTPS/TLS na lokalnych IP) i dziedziczy podatności Wi-Fi (KRACK, FragAttacks). Każdy w tej samej sieci Wi-Fi może podsłuchać ruch lub dołączyć przez URL—tylko w prywatnej sieci domowej lub własnym hotspocie.</string>
-    <string name="mp_imp_web_privacy">Goście (Android, iOS, laptop) nie potrzebują aplikacji ani konta. Host autoryzuje ruchy z przeglądarki (ranking Elo).</string>
+    <string name="mp_imp_web_privacy">Goście (Android, iOS, laptop) nie potrzebują aplikacji ani konta. Host autoryzuje ruchy z przeglądarki (bez Elo).</string>
     <string name="mp_imp_nearby_power">Wysokie zużycie: łączy skanowanie/rozgłaszanie Bluetooth z negocjacją Wi-Fi Direct / hotspotu P2P, wyraźnie szybciej drenując baterię.</string>
     <string name="mp_imp_nearby_audio">Bez dźwięku (radia Bluetooth i Wi-Fi Direct).</string>
     <string name="mp_imp_nearby_security">Stosy Bluetooth i Wi-Fi mają bogatą historię krytycznych podatności (BlueBorne, KNOB, BIAS, BLESA, BrakTooth, KRACK, FragAttacks). Aktualizuj Androida i wyłączaj Bluetooth po grze. Używa szyfrowanych łączy P2P Play Services i Ed25519.</string>
@@ -1396,7 +1398,7 @@
     <string name="mp_imp_cloud_power">Niskie do średniego zużycie: zwykłe Wi-Fi lub sieć komórkowa (większe przy słabym zasięgu) z nasłuchem w chmurze.</string>
     <string name="mp_imp_cloud_audio">Bez dźwięku (Wi-Fi lub internet mobilny).</string>
     <string name="mp_imp_cloud_security">Szyfrowane w tranzycie przez HTTPS/TLS i chronione regułami Firestore, ale NIE szyfrowane end-to-end wobec dostawcy chmury—stan gry, ruchy i UID są na serwerach Google Cloud Firestore.</string>
-    <string name="mp_imp_cloud_privacy">Wymaga logowania Google i internetu; obsługuje tury asynchroniczne i opcjonalne powiadomienia (ranking Elo).</string>
+    <string name="mp_imp_cloud_privacy">Wymaga logowania Google i internetu; obsługuje tury asynchroniczne i opcjonalne powiadomienia (bez Elo).</string>
     <string name="mp_imp_relay_power">Średnie zużycie: utrzymuje stały WebSocket TLS (pingi co 20 s) lub STUN/UDP w trybie bezserwerowym.</string>
     <string name="mp_imp_relay_audio">Bez dźwięku (Wi-Fi lub internet mobilny).</string>
     <string name="mp_imp_relay_security">Szyfrowane end-to-end efemerycznym ECDH P-256 + AES-256-GCM—serwer przekaźnikowy nie odczyta ruchów. Widzi jednak adresy IP, kod pokoju i metadane czasu; tryb bezpośredni bez serwera (CW2:) ujawnia Twoje IP przeciwnikowi.</string>

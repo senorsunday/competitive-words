@@ -140,6 +140,37 @@ class P2pMatchSessionEndToEndTest {
     }
 
     @Test
+    fun connectingInTheLobbyIsEnoughToStartWithTheHostsDictionary() {
+        val bus = InMemoryBus()
+        val aliceProf = Ed25519.createProfile("Alice")
+        val bobProf = Ed25519.createProfile("Bob")
+        val (lex, checksums) = makeTestLexicon()
+        val otherWords = CompositeLexicon(
+            listOf(LexiconLoader.loadFromText("en-other", "en", "Other", "CAT\nDOG")),
+            splitDigraphs = true
+        )
+        val alice = P2pMatchSession(aliceProf, bus.register(aliceProf.publicKeyHex), lex, checksums, SecureRandom())
+        // Bob connected with another dictionary selected, but has Alice's installed.
+        val bob = P2pMatchSession(
+            bobProf, bus.register(bobProf.publicKeyHex), otherWords, checksums, SecureRandom(), lexiconFor = { lex }
+        )
+        val ruleset = Ruleset(id = "hello", name = "Hello", lexiconRefs = listOf(lex.lexicons.first().ref), targetTileBagSize = 31)
+        val seats = listOf(
+            PlayerSeat(0, aliceProf.publicKeyHex, "Alice", PlayerKind.HUMAN),
+            PlayerSeat(1, bobProf.publicKeyHex, "Bob", PlayerKind.HUMAN)
+        )
+
+        bus.setPeerConnected(aliceProf.publicKeyHex, true)
+        bus.setPeerConnected(bobProf.publicKeyHex, true)
+        assertEquals(mapOf(bobProf.publicKeyHex to "Bob"), alice.connectedPeers())
+        assertTrue(alice.verifyLexiconChecksums(ruleset, seats.map { it.playerId }).isEmpty())
+
+        alice.startMatchAsLobbyCreator("lobby-1", ruleset, seats)
+        assertEquals(7, bob.state?.racks?.get(1)?.size)
+        assertSame(lex, bob.lexicon)
+    }
+
+    @Test
     fun fullThreePeerTrustlessLifecyclePlaySwapVotePauseResumeAndResign() {
         val bus = InMemoryBus()
         val aliceProf = Ed25519.createProfile("Alice")

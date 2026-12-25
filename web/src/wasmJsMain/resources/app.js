@@ -2124,7 +2124,9 @@
 
     browserStats.games += 1;
     const effectiveCfg = activeMatchConfig || lastMatchConfig;
-    const isStandardVsAi = state.modeFamily === 'STANDARD' && effectiveCfg.mode === 'SOLO_AI';
+    // A guest's own last setup says nothing about the match they joined, so check who is playing too.
+    const humanCount = (state.seats || []).filter((s) => s.kind === 'HUMAN').length;
+    const isStandardVsAi = state.modeFamily === 'STANDARD' && effectiveCfg.mode === 'SOLO_AI' && humanCount <= 1;
     if (isStandardVsAi) {
       const lvl = Number(effectiveCfg.aiLevel) || 5;
       const currentElo = Number(browserStats.elo) || 1200;

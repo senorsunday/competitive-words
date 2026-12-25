@@ -9,6 +9,7 @@ import com.competitivewords.app.firebase.ItemModeSessionCodec
 import com.competitivewords.app.firebase.MultiplayerRoomDoc
 import com.competitivewords.app.firebase.QuickReactionId
 import com.competitivewords.app.firebase.RoomMatchSnapshotDoc
+import com.competitivewords.app.firebase.RoomMemberEntry
 import com.competitivewords.app.firebase.RoomReactionEvent
 import com.competitivewords.app.firebase.RoomStatus
 import com.competitivewords.core.engine.ItemModeEngine
@@ -153,7 +154,7 @@ class FirebaseSessionCoordinator(
         }
         cloudBackupUploadJob = scope.launch {
             reportUpload(true, null, null)
-            val json = withContext(Dispatchers.IO) { storage.exportCompactCloudBackupJson() }
+            val json = withContext(Dispatchers.IO) { storage.exportCompactCloudBackupJson(profile.publicKeyHex) }
             val summary = "${profile.displayName.take(24)} • ${wins}W/${matchesPlayed}G • $customRulesetCount rulesets"
             val result = activeRepo.saveUserCloudBackup(
                 payloadJson = json,
@@ -491,46 +492,9 @@ class FirebaseSessionCoordinator(
             return Result.failure(IllegalStateException("Need 2–4 players in room for a rematch."))
         }
         val newMatchId = UUID.randomUUID().toString()
-        val seats = room.members.mapIndexed { idx, member ->
-            PlayerSeat(
-                seatIndex = idx,
-                playerId = member.peerId,
-                displayName = member.displayName,
-                kind = PlayerKind.HUMAN
-            )
-        }
-        val dist = LanguageRegistry.resolveTileDistribution(ruleset)
-        val initialBag = dist.expandToBagTiles().shuffled(Random.Default)
-        val bagQueue = ArrayDeque(initialBag)
-        val racks = mutableMapOf<Int, List<Tile>>()
-        val counts = mutableMapOf<Int, Int>()
-        for (seat in seats) {
-            val drawn = buildList {
-                repeat(minOf(ruleset.rackSize, bagQueue.size)) { add(bagQueue.removeFirst()) }
-            }
-            racks[seat.seatIndex] = drawn
-            counts[seat.seatIndex] = drawn.size
-        }
-        val remainingBag = bagQueue.toList()
-        val initialState = MatchEngine.createInitialState(
-            matchId = newMatchId,
-            ruleset = ruleset,
-            seats = seats,
-            initialRacks = racks,
-            initialRackCounts = counts,
-            remainingBagCount = remainingBag.size
-        )
+        val snapshot = dealCloudMatch(room, newMatchId, ruleset)
         val firstMember = room.members.first()
-        val scoresSummary = formatScoresSummary(initialState)
-        val snapshot = ActiveMatchSnapshot(
-            state = initialState,
-            remainingBagTiles = remainingBag,
-            savedEpochMs = System.currentTimeMillis(),
-            initialBagTiles = initialBag,
-            isReplay = false,
-            connectionModeName = ConnectionMode.FIREBASE_CLOUD.name,
-            dailyIsoDate = null
-        )
+        val scoresSummary = formatScoresSummary(snapshot.state)
         val rematchRes = activeRepo.rematchRoom(
             roomId = room.id,
             memberUids = room.memberUids,
@@ -544,7 +508,7 @@ class FirebaseSessionCoordinator(
         )
         rematchRes.onFailure { return Result.failure(it) }
 
-        return Result.success(Triple(initialState, remainingBag, initialBag))
+        return Result.success(Triple(snapshot.state, snapshot.remainingBagTiles, snapshot.initialBagTiles))
     }
 
     fun leaveRoom(room: MultiplayerRoomDoc?) {
@@ -580,6 +544,71 @@ class FirebaseSessionCoordinator(
     }
 
     companion object {
+        /** Shuffles and deals a new match for everyone in [room], seated in joining order. */
+        fun dealCloudMatch(room: MultiplayerRoomDoc, matchId: String, ruleset: Ruleset): ActiveMatchSnapshot {
+            val seats = room.members.mapIndexed { idx, member ->
+                PlayerSeat(
+                    seatIndex = idx,
+                    playerId = member.peerId,
+                    displayName = member.displayName,
+                    kind = PlayerKind.HUMAN
+                )
+            }
+            val dist = LanguageRegistry.resolveTileDistribution(ruleset)
+            val initialBag = dist.expandToBagTiles().shuffled(Random.Default)
+            val bagQueue = ArrayDeque(initialBag)
+            val racks = mutableMapOf<Int, List<Tile>>()
+            val counts = mutableMapOf<Int, Int>()
+            for (seat in seats) {
+                val drawn = buildList {
+                    repeat(minOf(ruleset.rackSize, bagQueue.size)) { add(bagQueue.removeFirst()) }
+                }
+                racks[seat.seatIndex] = drawn
+                counts[seat.seatIndex] = drawn.size
+            }
+            val remainingBag = bagQueue.toList()
+            val initialState = MatchEngine.createInitialState(
+                matchId = matchId,
+                ruleset = ruleset,
+                seats = seats,
+                initialRacks = racks,
+                initialRackCounts = counts,
+                remainingBagCount = remainingBag.size
+            )
+            return ActiveMatchSnapshot(
+                state = initialState,
+                remainingBagTiles = remainingBag,
+                savedEpochMs = System.currentTimeMillis(),
+                initialBagTiles = initialBag,
+                isReplay = false,
+                connectionModeName = ConnectionMode.FIREBASE_CLOUD.name,
+                dailyIsoDate = null
+            )
+        }
+
+        /**
+         * Gives the human seats of a match that moved into a cloud room to the people in it: [mySeatIndex] to
+         * [myPeerId], a seat that already belongs to a member to that member, and the rest in joining order.
+         */
+        fun bindSeatsToMembers(
+            seats: List<PlayerSeat>,
+            mySeatIndex: Int,
+            myPeerId: String,
+            members: List<RoomMemberEntry>
+        ): List<PlayerSeat> {
+            val waiting = members.map { it.peerId }.filter { it.isNotBlank() && it != myPeerId }.toMutableList()
+            val bySeat = HashMap<Int, String>()
+            bySeat[mySeatIndex] = myPeerId
+            val open = seats.filter { it.kind == PlayerKind.HUMAN && it.seatIndex != mySeatIndex }
+            for (seat in open) {
+                if (waiting.remove(seat.playerId)) bySeat[seat.seatIndex] = seat.playerId
+            }
+            for (seat in open) {
+                if (seat.seatIndex !in bySeat && waiting.isNotEmpty()) bySeat[seat.seatIndex] = waiting.removeAt(0)
+            }
+            return seats.map { seat -> bySeat[seat.seatIndex]?.let { seat.copy(playerId = it) } ?: seat }
+        }
+
         fun formatScoresSummary(state: MatchState): String =
             state.seats.joinToString(" • ") { seat ->
                 "${seat.displayName.take(16)}: ${state.scores[seat.seatIndex] ?: 0}"

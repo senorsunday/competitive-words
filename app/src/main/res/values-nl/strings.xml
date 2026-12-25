@@ -193,6 +193,8 @@
     <string name="lobby_add_remote_person">Speler op afstand toevoegen</string>
     <string name="lobby_same_room_min_humans_warning">Spelen in dezelfde kamer vereist minstens 2 menselijke spelers. Voeg hierboven een lokale of nabije speler toe.</string>
     <string name="lobby_remote_min_humans_warning">Spelen op afstand vereist minstens 2 menselijke spelers. Voeg hierboven een speler op afstand of lokaal toe.</string>
+    <string name="lobby_live_connect_everyone">Om te beginnen moet elke andere speler met een eigen telefoon verbonden zijn. Verwijder computerspelers en iedereen die deze telefoon deelt.</string>
+    <string name="sync_live_cannot_move">Een live partij kan niet naar de Cloud worden verplaatst. Maak hem af via deze verbinding.</string>
     <string name="lobby_start_game">Spel starten</string>
     <string name="ai_dialog_title">Computerspeler (Plek %1$d)</string>
     <string name="ai_dialog_name_label">Naam van computer</string>
@@ -751,7 +753,7 @@
     <string name="home_elo_estimate">Rating %1$d (Lokaal)</string>
     <string name="stats_elo_disclaimer_title">Over je rating</string>
     <string name="stats_elo_disclaimer_short">Lokale, onofficiële schatting alleen voor eigen gebruik — niet centraal geverifieerd.</string>
-    <string name="stats_elo_disclaimer_body">Deze rating wordt lokaal op je apparaat berekend voor persoonlijk gebruik. Het is een onofficiële schatting, niet gekoppeld aan een bond en niet door een server geverifieerd. Herhaalde spellen beïnvloeden je rating niet.</string>
+    <string name="stats_elo_disclaimer_body">Deze rating wordt lokaal op je apparaat berekend voor persoonlijk gebruik. Het is een onofficiële schatting, niet gekoppeld aan een bond en niet door een server geverifieerd. Herhaalde spellen beïnvloeden je rating niet. Partijen tegen andere mensen tellen alleen als ze live en fraudebestendig zijn: wifi thuis, Nearby, USB of een online kamercode.</string>
     <string name="quick_play_settings_section">Snel Spel-standaarden</string>
     <string name="quick_play_customize_title">Snel Spel aanpassen</string>
     <string name="quick_play_customize_btn">Aanpassen</string>
@@ -1374,7 +1376,7 @@
     <string name="mp_imp_web_power">Hoog verbruik op de host: draait een ingebouwde HTTP/1.1-server in een voorgrondservice die het apparaat wakker houdt.</string>
     <string name="mp_imp_web_audio">Stil (alleen lokale wifi-radio).</string>
     <string name="mp_imp_web_security">Serveert onversleutelde HTTP (geen HTTPS/TLS op lokale IP\'s) en erft wifi-kwetsbaarheden (KRACK, FragAttacks). Iedereen op dezelfde wifi kan browserverkeer meelezen of deelnemen met de URL—alleen op privé-wifi of persoonlijke hotspot.</string>
-    <string name="mp_imp_web_privacy">Geen app-installatie of account nodig voor gasten (Android, iOS, laptop). Host beheert browserplaatsen (Elo-geschikt).</string>
+    <string name="mp_imp_web_privacy">Geen app-installatie of account nodig voor gasten (Android, iOS, laptop). Host beheert browserplaatsen (geen Elo).</string>
     <string name="mp_imp_nearby_power">Hoog verbruik: combineert Bluetooth-scanning/adverteren met Wi-Fi Direct / P2P-hotspot, wat de batterij merkbaar sneller leegtrekt.</string>
     <string name="mp_imp_nearby_audio">Stil (Bluetooth- en Wi-Fi Direct-radio\'s).</string>
     <string name="mp_imp_nearby_security">Bluetooth- en wifi-stacks kennen een rijke geschiedenis van ernstige kwetsbaarheden (BlueBorne, KNOB, BIAS, BLESA, BrakTooth, KRACK, FragAttacks). Houd Android up-to-date en zet Bluetooth na het spelen uit. Gebruikt versleutelde Play Services P2P-links + Ed25519.</string>
@@ -1396,7 +1398,7 @@
     <string name="mp_imp_cloud_power">Laag tot gemiddeld verbruik: standaard wifi of mobiele data (hoger bij zwak signaal) met realtime cloud-listeners.</string>
     <string name="mp_imp_cloud_audio">Stil (standaard wifi of mobiel internet).</string>
     <string name="mp_imp_cloud_security">Versleuteld tijdens verzending via HTTPS/TLS en beveiligd door Firestore-regels, maar NIET end-to-end versleuteld tegenover de cloudprovider—spelstatus, zetten en UID\'s staan op Google Cloud Firestore.</string>
-    <string name="mp_imp_cloud_privacy">Vereist Google-aanmelding en internet; ondersteunt asynchrone beurten en optionele meldingen (Elo-geschikt).</string>
+    <string name="mp_imp_cloud_privacy">Vereist Google-aanmelding en internet; ondersteunt asynchrone beurten en optionele meldingen (geen Elo).</string>
     <string name="mp_imp_relay_power">Gemiddeld verbruik: houdt een persistente TLS-WebSocket open (20 s pings) of gebruikt STUN/UDP in zero-server modus.</string>
     <string name="mp_imp_relay_audio">Stil (standaard wifi of mobiel internet).</string>
     <string name="mp_imp_relay_security">End-to-end versleuteld met efemere ECDH P-256 + AES-256-GCM zodat de relayserver geen zetten kan lezen. De relay ziet wel IP-adressen, kamercode en timing; Zero-Server Direct (CW2:) deelt je IP rechtstreeks met je tegenstander.</string>

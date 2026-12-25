@@ -8,6 +8,9 @@ import com.competitivewords.app.ui.BoardCoordinateMapper
 import com.competitivewords.app.ui.FirebaseSessionCoordinator
 import com.competitivewords.core.model.Coord
 import com.competitivewords.core.model.MatchState
+import com.competitivewords.core.model.PlayerKind
+import com.competitivewords.core.model.PlayerSeat
+import com.competitivewords.core.model.Ruleset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -50,6 +53,41 @@ class CloudAndCoordinatorTest {
         assertNull(
             FirebaseSessionCoordinator.resolveLocalSeatIndex(room, state, "uid-stranger", "peer-stranger")
         )
+    }
+
+    @Test
+    fun startingACloudMatchDealsEveryMemberIn() {
+        val room = MultiplayerRoomDoc(
+            id = "room-1",
+            members = listOf(
+                RoomMemberEntry(uid = "uid-alice", peerId = "peer-a", displayName = "Alice"),
+                RoomMemberEntry(uid = "uid-bob", peerId = "peer-b", displayName = "Bob")
+            )
+        )
+        val snapshot = FirebaseSessionCoordinator.dealCloudMatch(room, "match-1", Ruleset.classic())
+
+        assertEquals(listOf("peer-a", "peer-b"), snapshot.state.seats.map { it.playerId })
+        assertEquals(listOf(7, 7), snapshot.state.seats.map { snapshot.state.racks[it.seatIndex]?.size })
+        assertEquals(snapshot.state.remainingBagCount, snapshot.remainingBagTiles.size)
+        val dealt = snapshot.state.racks.values.flatten() + snapshot.remainingBagTiles
+        assertEquals(snapshot.initialBagTiles.map { it.id }.sorted(), dealt.map { it.id }.sorted())
+    }
+
+    @Test
+    fun movingAMatchToTheCloudSeatsThePeopleWhoJoined() {
+        val seats = listOf(
+            PlayerSeat(0, "local-human-1", "Ben", PlayerKind.HUMAN),
+            PlayerSeat(1, "me", "Ana", PlayerKind.HUMAN),
+            PlayerSeat(2, "ai-1", "Bot", PlayerKind.AI, aiTier = 1),
+            PlayerSeat(3, "cy", "Cy", PlayerKind.HUMAN)
+        )
+        val members = listOf("me", "ben", "cy").map { RoomMemberEntry(uid = "uid-$it", peerId = it, displayName = it) }
+
+        val alone = FirebaseSessionCoordinator.bindSeatsToMembers(seats, 1, "me", members.take(1))
+        assertEquals("Nobody else has joined yet", seats, alone)
+        val seated = FirebaseSessionCoordinator.bindSeatsToMembers(seats, 1, "me", members)
+        assertEquals(listOf("ben", "me", "ai-1", "cy"), seated.map { it.playerId })
+        assertEquals(seats.map { it.displayName }, seated.map { it.displayName })
     }
 
     @Test

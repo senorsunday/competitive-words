@@ -294,6 +294,8 @@ data class AppUiState(
     val authenticatedUid: String = "",
     val authenticatedEmail: String? = null,
     val myFirebaseRooms: List<MultiplayerRoomDoc> = emptyList(),
+    /** The live phone-to-phone match that started from the lobby, so the lobby can open it on every phone. */
+    val liveP2pMatchId: String? = null,
     val openFirebaseRooms: List<MultiplayerRoomDoc> = emptyList(),
     val activeFirebaseRoom: MultiplayerRoomDoc? = null,
     val activeCloudReaction: RoomReactionEvent? = null,
@@ -1628,7 +1630,8 @@ class AppViewModel(
             if (isWebHostRunningGrowingBoard()) {
                 return _uiState.value.growingBoardSession?.let { projectGrowingBoardSessionToMatchState(it) }
             }
-            return _uiState.value.activeMatch
+            // The host's own unfinished game is not theirs to see, and doesn't keep them out of the lobby.
+            return _uiState.value.activeMatch?.takeIf { match -> match.seats.any { it.playerId.startsWith("web-") } }
         }
 
         override fun isSimultaneousTurnlessMode(): Boolean =
@@ -2069,7 +2072,7 @@ class AppViewModel(
 
     // ---- P2P Connection Controls ----
 
-    fun startNearbyHost() {
+    fun startNearbyHost(forActiveMatch: Boolean = false) {
         val profile = _uiState.value.profile
         val transport = NearbyConnectionsTransport(
             context = getApplication(),
@@ -2078,12 +2081,12 @@ class AppViewModel(
             localPrivateKeyHex = profile.privateKeyHex
         )
         nearbyTransport = transport
-        attachP2pSession(transport)
+        attachP2pSession(transport, forActiveMatch)
         transport.startAdvertising { err -> postStatus(err) }
         postStatus(res().getString(R.string.status_nearby_advertising))
     }
 
-    fun startNearbyDiscover() {
+    fun startNearbyDiscover(forActiveMatch: Boolean = false) {
         val profile = _uiState.value.profile
         val transport = NearbyConnectionsTransport(
             context = getApplication(),
@@ -2092,7 +2095,7 @@ class AppViewModel(
             localPrivateKeyHex = profile.privateKeyHex
         )
         nearbyTransport = transport
-        attachP2pSession(transport)
+        attachP2pSession(transport, forActiveMatch)
         transport.startDiscovery(
             onEndpointFound = { id, name ->
                 val list = (_uiState.value.discoveredLocalLobbies + (id to name)).distinctBy { it.first }
@@ -2107,7 +2110,7 @@ class AppViewModel(
         nearbyTransport?.requestConnection(endpointId) { postStatus(it) }
     }
 
-    fun startLanHost() {
+    fun startLanHost(forActiveMatch: Boolean = false) {
         val profile = _uiState.value.profile
         val transport = LanSocketTransport(
             context = getApplication(),
@@ -2116,7 +2119,7 @@ class AppViewModel(
             localPrivateKeyHex = profile.privateKeyHex
         )
         lanTransport = transport
-        attachP2pSession(transport)
+        attachP2pSession(transport, forActiveMatch)
         transport.startHosting(
             onStarted = { port ->
                 activeLanHostPort = port
@@ -2134,7 +2137,7 @@ class AppViewModel(
         )
     }
 
-    fun connectToLanHost(host: String, port: Int) {
+    fun connectToLanHost(host: String, port: Int, forActiveMatch: Boolean = false) {
         if (host.isBlank() || port !in 1..65535) return
         val profile = _uiState.value.profile
         lanTransport?.stopAll()
@@ -2145,12 +2148,15 @@ class AppViewModel(
             localPrivateKeyHex = profile.privateKeyHex
         )
         lanTransport = transport
-        attachP2pSession(transport)
+        attachP2pSession(transport, forActiveMatch)
         transport.connectToHost(host, port) { postStatus(it) }
         postStatus(res().getString(R.string.status_lan_connecting, "$host:$port"))
     }
 
-    fun startUsbDirectHost(port: Int = com.competitivewords.app.network.UsbDirectTransport.DEFAULT_USB_TCP_PORT) {
+    fun startUsbDirectHost(
+        port: Int = com.competitivewords.app.network.UsbDirectTransport.DEFAULT_USB_TCP_PORT,
+        forActiveMatch: Boolean = false
+    ) {
         val profile = _uiState.value.profile
         usbDirectTransport?.stop()
         val transport = com.competitivewords.app.network.UsbDirectTransport(
@@ -2163,7 +2169,7 @@ class AppViewModel(
             }
         )
         usbDirectTransport = transport
-        attachP2pSession(transport)
+        attachP2pSession(transport, forActiveMatch)
         val detectedIp = transport.detectUsbInterfaceIp() ?: resolveLocalIpv4Address().orEmpty()
         _uiState.value = _uiState.value.copy(usbDirectIp = detectedIp)
         runCatching { transport.startHost(port) }
@@ -2175,7 +2181,8 @@ class AppViewModel(
 
     fun joinUsbDirectHost(
         hostIp: String,
-        port: Int = com.competitivewords.app.network.UsbDirectTransport.DEFAULT_USB_TCP_PORT
+        port: Int = com.competitivewords.app.network.UsbDirectTransport.DEFAULT_USB_TCP_PORT,
+        forActiveMatch: Boolean = false
     ) {
         if (hostIp.isBlank()) return
         val profile = _uiState.value.profile
@@ -2190,11 +2197,11 @@ class AppViewModel(
             }
         )
         usbDirectTransport = transport
-        attachP2pSession(transport)
+        attachP2pSession(transport, forActiveMatch)
         transport.connectToHost(hostIp.trim(), port)
     }
 
-    fun startInternetRoomCodeHost() {
+    fun startInternetRoomCodeHost(forActiveMatch: Boolean = false) {
         val profile = _uiState.value.profile
         remoteTransport?.closeAll()
         val transport = RemoteRelayTransport(
@@ -2203,7 +2210,7 @@ class AppViewModel(
             localPrivateKeyHex = profile.privateKeyHex
         )
         remoteTransport = transport
-        attachP2pSession(transport)
+        attachP2pSession(transport, forActiveMatch)
         transport.createRoomViaSignaling(
             onRoomCreated = { code ->
                 _uiState.value = _uiState.value.copy(roomCode = code, statusMessage = res().getString(R.string.status_room_code, code))
@@ -2212,7 +2219,7 @@ class AppViewModel(
         )
     }
 
-    fun joinInternetRoomCode(code: String) {
+    fun joinInternetRoomCode(code: String, forActiveMatch: Boolean = false) {
         val profile = _uiState.value.profile
         remoteTransport?.closeAll()
         val transport = RemoteRelayTransport(
@@ -2221,7 +2228,7 @@ class AppViewModel(
             localPrivateKeyHex = profile.privateKeyHex
         )
         remoteTransport = transport
-        attachP2pSession(transport)
+        attachP2pSession(transport, forActiveMatch)
         transport.joinRoomViaSignaling(
             roomCode = code,
             onJoined = { joinedCode, peers ->
@@ -2242,7 +2249,7 @@ class AppViewModel(
             localPrivateKeyHex = profile.privateKeyHex
         ).also {
             remoteTransport = it
-            attachP2pSession(it)
+            attachP2pSession(it, forActiveMatch = false)
         }
         transport.createZeroServerOfferToken("guest-1") { token ->
             _uiState.value = _uiState.value.copy(
@@ -2260,7 +2267,7 @@ class AppViewModel(
             localPrivateKeyHex = profile.privateKeyHex
         ).also {
             remoteTransport = it
-            attachP2pSession(it)
+            attachP2pSession(it, forActiveMatch = false)
         }
         runCatching {
             transport.acceptZeroServerOfferAndCreateAnswerToken(inviteToken) { answerToken, _ ->
@@ -2397,7 +2404,9 @@ class AppViewModel(
         onReadyForMatch: () -> Unit,
         onOpenWaitingLobby: () -> Unit,
         onReadyForItemMode: () -> Unit = onReadyForMatch,
-        onReadyForGrowingBoard: () -> Unit = onReadyForMatch
+        onReadyForGrowingBoard: () -> Unit = onReadyForMatch,
+        /** Called for a match that just started: stay in the lobby until its first snapshot is there. */
+        onlyIfStarted: Boolean = false
     ) {
         if (!firebaseCoordinator.isEnabled) return
         val activeGbRoom = _uiState.value.growingBoardActiveFirebaseRoom
@@ -2405,6 +2414,7 @@ class AppViewModel(
         if (activeGbRoom != null && activeGbRoom.id == roomId && activeGbSession != null &&
             activeGbRoom.matchId.isNotBlank() && activeGbSession.sessionId == activeGbRoom.matchId
         ) {
+            _uiState.value = _uiState.value.copy(connectionMode = ConnectionMode.FIREBASE_CLOUD)
             reattachLostRoomObservers(roomId)
             onReadyForGrowingBoard()
             return
@@ -2414,6 +2424,7 @@ class AppViewModel(
         if (activeItemRoom != null && activeItemRoom.id == roomId && activeItemSession != null &&
             activeItemRoom.matchId.isNotBlank() && activeItemSession.sessionId == activeItemRoom.matchId
         ) {
+            _uiState.value = _uiState.value.copy(connectionMode = ConnectionMode.FIREBASE_CLOUD)
             reattachLostRoomObservers(roomId)
             onReadyForItemMode()
             return
@@ -2423,6 +2434,7 @@ class AppViewModel(
         if (activeRoom != null && activeRoom.id == roomId && activeMatch != null &&
             activeRoom.matchId.isNotBlank() && activeMatch.matchId == activeRoom.matchId
         ) {
+            _uiState.value = _uiState.value.copy(connectionMode = ConnectionMode.FIREBASE_CLOUD)
             reattachLostRoomObservers(roomId)
             onReadyForMatch()
             return
@@ -2432,6 +2444,10 @@ class AppViewModel(
             val loaded = firebaseCoordinator.loadRoomAndRawSnapshot(roomId)
             loaded.onSuccess { (room, snapDoc) ->
                 val rawJson = snapDoc?.snapshotJson.orEmpty()
+                if (onlyIfStarted && (rawJson.isBlank() || snapDoc?.matchId != room.matchId)) {
+                    _uiState.value = _uiState.value.copy(firebaseBusy = false)
+                    return@onSuccess
+                }
                 if (room.status == RoomStatus.WAITING || rawJson.isBlank()) {
                     attachFirebaseRoom(room)
                     _uiState.value = _uiState.value.copy(
@@ -2469,6 +2485,11 @@ class AppViewModel(
                         allowFinished = true
                     )
                 }.getOrNull()
+                if (onlyIfStarted && snapshot != null && !hasLocalRack(room, snapshot.state)) {
+                    // A host on an older version deals over the live link, which this phone is still setting up.
+                    _uiState.value = _uiState.value.copy(firebaseBusy = false)
+                    return@onSuccess
+                }
                 if (snapshot == null) {
                     attachFirebaseRoom(room)
                     _uiState.value = _uiState.value.copy(
@@ -2481,6 +2502,7 @@ class AppViewModel(
                 applyAsyncCloudRoomAndSnapshot(room, snapshot)
                 attachAsyncCloudObservers(room.id)
                 _uiState.value = _uiState.value.copy(firebaseBusy = false, firebaseError = null)
+                recordRemotelyFinishedMatch(snapshot.state, room.id)
                 onReadyForMatch()
             }.onFailure { err ->
                 _uiState.value = _uiState.value.copy(
@@ -2608,8 +2630,52 @@ class AppViewModel(
         attachAsyncCloudObservers(roomId)
     }
 
+    /** The games loaded when a cloud room's updates last reached the screen; see [hasMovedOnFromCloudRoom]. */
+    private data class GamesOnScreen(val standard: String?, val item: String?, val growing: String?)
+
+    @Volatile
+    private var gamesWhenRoomAttached = GamesOnScreen(null, null, null)
+
+    private fun gamesOnScreen(): GamesOnScreen = _uiState.value.let {
+        GamesOnScreen(it.activeMatch?.matchId, it.itemModeSession?.sessionId, it.growingBoardSession?.sessionId)
+    }
+
+    /**
+     * True when the player has opened another game since the room's last update. The room must not take the
+     * screen back; its card in My Rooms reopens it.
+     */
+    private fun hasMovedOnFromCloudRoom(): Boolean {
+        val now = gamesOnScreen()
+        val then = gamesWhenRoomAttached
+        return (now.standard != null && now.standard != then.standard) ||
+            (now.item != null && now.item != then.item) ||
+            (now.growing != null && now.growing != then.growing)
+    }
+
+    private fun hasLocalRack(room: MultiplayerRoomDoc, match: MatchState): Boolean {
+        val seat = FirebaseSessionCoordinator.resolveLocalSeatIndex(
+            room, match, authenticatedUid, _uiState.value.profile.publicKeyHex
+        ) ?: return false
+        return match.status == MatchStatus.FINISHED || !match.racks[seat].isNullOrEmpty()
+    }
+
+    /**
+     * Records a match whose last move was made on another device. Does nothing when it is unfinished or
+     * already in the history.
+     */
+    private fun recordRemotelyFinishedMatch(match: MatchState, cloudRoomId: String?) {
+        if (match.status != MatchStatus.FINISHED) return
+        removeSavedMatchSlot(match.matchId)
+        if (storage.loadHistory().any { it.matchId == match.matchId }) return
+        storage.recordCompletedMatch(match, cloudRoomId = cloudRoomId)
+        refreshHistoryAndStats()
+        recordMatchAchievements(match)
+        syncCloudBackupNow(showStatus = false)
+    }
+
     private fun attachAsyncCloudObservers(roomId: String) {
         lostRoomListenerId = null
+        gamesWhenRoomAttached = gamesOnScreen()
         firebaseCoordinator.attachAsyncRoomObservers(
             roomId = roomId,
             onRoomListenerLost = {
@@ -2626,9 +2692,23 @@ class AppViewModel(
                         growingBoardActiveFirebaseRoom = if (isGbRoom) updatedRoom else _uiState.value.growingBoardActiveFirebaseRoom,
                         roomCode = updatedRoom.roomCode
                     )
+                    startPromotedMatchIfEveryoneJoined(updatedRoom)
                 }
             },
             onSnapshotReceived = { snapDoc ->
+                if (hasMovedOnFromCloudRoom()) {
+                    // Reopening the room reads this snapshot again.
+                    lostRoomListenerId = roomId
+                    if (snapDoc.status == MatchStatus.FINISHED.name) {
+                        runCatching {
+                            LocalStorageRepository.decodeActiveMatchSnapshot(
+                                org.json.JSONObject(snapDoc.snapshotJson),
+                                allowFinished = true
+                            )
+                        }.getOrNull()?.let { recordRemotelyFinishedMatch(it.state, roomId) }
+                    }
+                    return@attachAsyncRoomObservers
+                }
                 if (GrowingBoardSessionCodec.isGrowingBoardSnapshot(snapDoc.snapshotJson)) {
                     val decodedGb = runCatching {
                         GrowingBoardSessionCodec.decode(snapDoc.snapshotJson, _uiState.value.installedLexicons)
@@ -2642,6 +2722,7 @@ class AppViewModel(
                         ?: return@attachAsyncRoomObservers
                     val prevGb = _uiState.value.growingBoardSession
                     applyAsyncCloudGrowingBoardRoomAndSnapshot(room, decodedGb)
+                    gamesWhenRoomAttached = gamesOnScreen()
                     val hydratedNow = _uiState.value.growingBoardSession
                     if (hydratedNow != null &&
                         prevGb != null &&
@@ -2671,6 +2752,7 @@ class AppViewModel(
                         ?: return@attachAsyncRoomObservers
                     val prevItem = _uiState.value.itemModeSession
                     applyAsyncCloudItemModeRoomAndSnapshot(room, decodedItem)
+                    gamesWhenRoomAttached = gamesOnScreen()
                     val hydratedNow = _uiState.value.itemModeSession
                     if (hydratedNow != null &&
                         prevItem != null &&
@@ -2701,6 +2783,7 @@ class AppViewModel(
                 val room = _uiState.value.activeFirebaseRoom ?: return@attachAsyncRoomObservers
                 val prevMatch = _uiState.value.activeMatch
                 applyAsyncCloudRoomAndSnapshot(room, decoded)
+                gamesWhenRoomAttached = gamesOnScreen()
                 if (prevMatch != null &&
                     decoded.state.matchId == prevMatch.matchId &&
                     decoded.state.turnNumber > prevMatch.turnNumber &&
@@ -2709,12 +2792,7 @@ class AppViewModel(
                 ) {
                     GameSoundEffects.playTurnReady()
                 }
-                if (decoded.state.status == MatchStatus.FINISHED && prevMatch?.status != MatchStatus.FINISHED) {
-                    storage.recordCompletedMatch(decoded.state, cloudRoomId = room.id)
-                    refreshHistoryAndStats()
-                    recordMatchAchievements(decoded.state)
-                    syncCloudBackupNow(showStatus = false)
-                }
+                recordRemotelyFinishedMatch(decoded.state, room.id)
             },
             onReactionReceived = { event ->
                 onCloudReactionReceived(event)
@@ -2931,34 +3009,29 @@ class AppViewModel(
             return
         }
 
-        val session = p2pSession ?: return
-        val peerIds = seats.map { it.playerId }.distinct()
-        val checksumErrors = session.verifyLexiconChecksums(ruleset, peerIds)
-        if (checksumErrors.isNotEmpty()) {
-            session.sendLobbyHello()
-            _uiState.value = _uiState.value.copy(
-                firebaseError = res().getString(R.string.fb_status_syncing_lexicons),
-                statusMessage = checksumErrors.first()
-            )
-            return
-        }
-
-        val newMatchId = UUID.randomUUID().toString()
+        // Like the other cloud games, the match lives in the room's snapshots, so anyone can close the app and
+        // come back to it, and a guest who isn't in the lobby right now finds it in My Rooms.
         _uiState.value = _uiState.value.copy(firebaseBusy = true, firebaseError = null)
         viewModelScope.launch {
-            val startResult = firebaseCoordinator.startRoomMatch(room, newMatchId, ruleset)
-            startResult.onSuccess {
-                withContext(Dispatchers.Default) {
-                    runCatching {
-                        session.startMatchAsLobbyCreator(newMatchId, ruleset, seats)
-                    }.onFailure { err ->
-                        _uiState.value = _uiState.value.copy(
-                            firebaseBusy = false,
-                            firebaseError = err.localizedMessage ?: "Failed to start online match."
-                        )
-                    }
-                }
-                _uiState.value = _uiState.value.copy(firebaseBusy = false)
+            val snapshot = withContext(Dispatchers.Default) {
+                FirebaseSessionCoordinator.dealCloudMatch(room, UUID.randomUUID().toString(), ruleset)
+            }
+            firebaseCoordinator.startRoomMatch(room, snapshot.state.matchId, ruleset).onSuccess {
+                val liveRoom = room.copy(
+                    status = RoomStatus.IN_PROGRESS,
+                    matchId = snapshot.state.matchId,
+                    rulesetName = ruleset.name
+                )
+                firebaseCoordinator.publishCloudMatchState(
+                    room = liveRoom,
+                    state = snapshot.state,
+                    remainingBagTiles = snapshot.remainingBagTiles,
+                    initialBagTiles = snapshot.initialBagTiles
+                )
+                applyAsyncCloudRoomAndSnapshot(liveRoom, snapshot)
+                attachAsyncCloudObservers(liveRoom.id)
+                _uiState.value = _uiState.value.copy(firebaseBusy = false, firebaseError = null)
+                ensureClockTickerRunning()
             }.onFailure { err ->
                 _uiState.value = _uiState.value.copy(
                     firebaseBusy = false,
@@ -3048,7 +3121,9 @@ class AppViewModel(
                         updatedRoom.matchId.isNotBlank() &&
                         _uiState.value.growingBoardSession?.sessionId != updatedRoom.matchId
                     ) {
-                        resumeFirebaseCloudRoom(updatedRoom.id, onReadyForMatch = {}, onOpenWaitingLobby = {})
+                        resumeFirebaseCloudRoom(
+                            updatedRoom.id, onReadyForMatch = {}, onOpenWaitingLobby = {}, onlyIfStarted = true
+                        )
                     }
                     // If host started an Item Mode Cloud room, seamlessly pull snapshot & enter Item Mode!
                     if (updatedIsItem &&
@@ -3056,20 +3131,22 @@ class AppViewModel(
                         updatedRoom.matchId.isNotBlank() &&
                         _uiState.value.itemModeSession?.sessionId != updatedRoom.matchId
                     ) {
-                        resumeFirebaseCloudRoom(updatedRoom.id, onReadyForMatch = {}, onOpenWaitingLobby = {})
+                        resumeFirebaseCloudRoom(
+                            updatedRoom.id, onReadyForMatch = {}, onOpenWaitingLobby = {}, onlyIfStarted = true
+                        )
                     }
-                    // If another member triggered a one-tap cloud rematch while we were on the finished screen,
-                    // seamlessly transition to the async rematch snapshot!
-                    val currentMatch = _uiState.value.activeMatch
+                    // The host started the match, or another member started a rematch: open its snapshot, unless
+                    // this player has started a different game since joining the room.
                     if (!updatedIsItem &&
                         !updatedIsGb &&
                         updatedRoom.status == RoomStatus.IN_PROGRESS &&
                         updatedRoom.matchId.isNotBlank() &&
-                        currentMatch != null &&
-                        currentMatch.status == MatchStatus.FINISHED &&
-                        updatedRoom.matchId != currentMatch.matchId
+                        updatedRoom.matchId != _uiState.value.activeMatch?.matchId &&
+                        gamesOnScreen() == gamesWhenRoomAttached
                     ) {
-                        resumeFirebaseCloudRoom(updatedRoom.id, onReadyForMatch = {}, onOpenWaitingLobby = {})
+                        resumeFirebaseCloudRoom(
+                            updatedRoom.id, onReadyForMatch = {}, onOpenWaitingLobby = {}, onlyIfStarted = true
+                        )
                     }
                 }
             },
@@ -3077,8 +3154,10 @@ class AppViewModel(
                 _uiState.value = _uiState.value.copy(firebaseError = err)
             }
         ) ?: return
-        // The cloud room is the match itself, not a switch of link, so it attaches right away.
-        attachP2pSession(transport, stageUntilConnected = false)
+        gamesWhenRoomAttached = gamesOnScreen()
+        // The cloud room is the match itself, not a switch of link for a game already loaded.
+        // A live match on this phone keeps its session: opening a cloud room must not end it.
+        if (!hasUnfinishedLiveSession()) attachP2pSession(transport, forActiveMatch = false)
         firebaseCoordinator.attachReactionObserver(room.id) { event ->
             onCloudReactionReceived(event)
         }
@@ -3089,32 +3168,43 @@ class AppViewModel(
     // until it connects, so a bad address or a failed host setup never drops a working connection.
     private var stagedLiveTransport: com.competitivewords.core.protocol.PeerTransport? = null
 
+    /**
+     * Connects [transport]. With [forActiveMatch], the games already in progress move to it; otherwise it
+     * serves the lobby, and an unfinished game that happens to be loaded is left alone.
+     */
     private fun attachP2pSession(
         transport: com.competitivewords.core.protocol.PeerTransport,
-        stageUntilConnected: Boolean = true
+        forActiveMatch: Boolean
     ) {
         val state = _uiState.value
-        val hasLiveMatch = p2pSession?.state != null ||
+        val hasLiveMatch = hasUnfinishedLiveSession() ||
             (state.activeMatch != null && state.activeMatch.status != MatchStatus.FINISHED) ||
             (state.itemModeSession != null && !state.itemModeSession.isFinished) ||
             (state.growingBoardSession != null && !state.growingBoardSession.isFinished)
-        if (stageUntilConnected && hasLiveMatch && transport.connectedPeerIds().isEmpty()) {
+        if (forActiveMatch && hasLiveMatch && transport.connectedPeerIds().isEmpty()) {
             stagedLiveTransport = transport
             transport.setConnectionListener { _, connected ->
                 if (!connected) return@setConnectionListener
                 viewModelScope.launch(Dispatchers.Main) {
                     if (stagedLiveTransport !== transport) return@launch
                     stagedLiveTransport = null
-                    attachP2pSessionNow(transport)
+                    attachP2pSessionNow(transport, forActiveMatch)
                 }
             }
             return
         }
         stagedLiveTransport = null
-        attachP2pSessionNow(transport)
+        attachP2pSessionNow(transport, forActiveMatch)
     }
 
-    private fun attachP2pSessionNow(transport: com.competitivewords.core.protocol.PeerTransport) {
+    /** A finished live match can't be replaced over its own session, so the next match needs a new one. */
+    private fun hasUnfinishedLiveSession(): Boolean =
+        p2pSession?.state?.let { it.status != MatchStatus.FINISHED } == true
+
+    private fun attachP2pSessionNow(
+        transport: com.competitivewords.core.protocol.PeerTransport,
+        forActiveMatch: Boolean
+    ) {
         val rawRuleset = _uiState.value.activeRuleset
         val resolvedRefs = rawRuleset.lexiconRefs.map { lexiconRepo.resolveRefWithChecksum(it) }
         val ruleset = rawRuleset.copy(lexiconRefs = resolvedRefs)
@@ -3126,7 +3216,6 @@ class AppViewModel(
             ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1,
             ruleset.wordOverrides
         )
-        activeLexicon = lex
         val reliableTransport = com.competitivewords.core.protocol.ReliablePeerTransport(
             delegate = transport,
             encodePayload = com.competitivewords.app.network.WireCodec::encode,
@@ -3135,7 +3224,7 @@ class AppViewModel(
 
         // Case 1: Active live Mental Poker P2P match -> rebind transport seamlessly in-place!
         val existingP2p = p2pSession
-        if (existingP2p?.state != null) {
+        if (forActiveMatch && existingP2p != null && hasUnfinishedLiveSession()) {
             reliableWrapper?.shutdown()
             reliableWrapper = reliableTransport
             existingP2p.rebindTransport(reliableTransport)
@@ -3149,7 +3238,8 @@ class AppViewModel(
         val hasActiveStandard = currentMatch != null && currentMatch.status != MatchStatus.FINISHED
         val hasActiveItem = currentItemSession != null && !currentItemSession.isFinished
         val hasActiveGb = currentGbSession != null && !currentGbSession.isFinished
-        if (hasActiveStandard || hasActiveItem || hasActiveGb) {
+        if (forActiveMatch && (hasActiveStandard || hasActiveItem || hasActiveGb)) {
+            activeLexicon = lex
             liveTurnRelayTransport?.shutdown()
             liveTurnRelayTransport = reliableTransport
             reliableTransport.setMessageListener { _, msg ->
@@ -3195,13 +3285,30 @@ class AppViewModel(
         }
 
         // Case 3: Lobby setup -> create a fresh P2pMatchSession (also relays Item Mode & Growing Board TurnStateSync!)
+        liveTurnRelayTransport?.shutdown()
+        liveTurnRelayTransport = null
         reliableWrapper?.shutdown()
         reliableWrapper = reliableTransport
+        if (hasUnfinishedLiveSession() && liveSessionFor(currentMatch) != null) {
+            // Without its session a live match has no tiles to draw, so it can't stay on screen. Reconnecting to
+            // it goes through the match's own connection dialog, which takes the first case above.
+            _uiState.value = _uiState.value.copy(activeMatch = null, draftPlacements = emptyList(), livePreview = null)
+        }
+        // An unfinished game stays playable in the lobby, so it keeps its own dictionary until a match starts.
+        if (_uiState.value.activeMatch?.status in setOf(null, MatchStatus.FINISHED)) activeLexicon = lex
         val session = P2pMatchSession(
             profile = _uiState.value.profile,
             transport = reliableTransport,
             lexicon = lex,
-            localLexiconChecksums = lexiconRepo.installedChecksums()
+            localLexiconChecksums = lexiconRepo.installedChecksums(),
+            // The host can change the rules after the phones connect, and a guest learns them only now.
+            lexiconFor = { rules ->
+                lexiconRepo.buildCompositeLexicon(
+                    rules.lexiconRefs.map { it.id },
+                    rules.splitDigraphsInMixedLanguage && rules.languageCodes.size > 1,
+                    rules.wordOverrides
+                )
+            }
         )
         session.setTurnStateSyncListener { _, msg ->
             if (ItemModeSessionCodec.isItemTurnCode(msg.encodedTurnCode)) {
@@ -3219,7 +3326,12 @@ class AppViewModel(
                 postStatus(res().getString(R.string.status_p2p_tile_bag_tampered))
             }
         }
+        var shownMatchId: String? = null
         session.addStateListener { updated ->
+            if (updated.matchId != shownMatchId) {
+                shownMatchId = updated.matchId
+                showNewLiveMatch(updated, session.lexicon)
+            }
             val prev = _uiState.value.activeMatch
             val nextCommentary = maybeGenerateAiCommentary(prev, updated)
                 ?: if (updated.status == MatchStatus.FINISHED) null else _uiState.value.aiCommentary
@@ -3229,23 +3341,94 @@ class AppViewModel(
                 aiCommentary = nextCommentary,
                 selectedCursor = _uiState.value.selectedCursor ?: updated.board.startZone.squares().first()
             )
-            val fbRoom = _uiState.value.activeFirebaseRoom
-            if (fbRoom != null) {
-                firebaseCoordinator.publishCloudMatchState(
-                    room = fbRoom,
-                    state = updated,
-                    remainingBagTiles = emptyList(),
-                    initialBagTiles = emptyList()
-                )
-            }
             if (updated.status == MatchStatus.FINISHED) {
-                storage.recordCompletedMatch(updated, cloudRoomId = fbRoom?.id)
+                val fbRoom = _uiState.value.activeFirebaseRoom?.takeIf { it.matchId == updated.matchId }
+                storage.recordCompletedMatch(updated, cloudRoomId = fbRoom?.id, cheatProof = true)
                 refreshHistoryAndStats()
                 recordMatchAchievements(updated)
                 syncCloudBackupNow(showStatus = false)
             }
         }
         p2pSession = session
+        session.sendLobbyHello()
+    }
+
+    /** Clears what the screen kept from an earlier game before a live match takes it over. */
+    private fun showNewLiveMatch(match: MatchState, lexicon: CompositeLexicon) {
+        synchronized(hostStateLock) {
+            activeLexicon = lexicon
+            activeDailyIsoDate = null
+            localBagTiles = ArrayDeque()
+            currentMatchInitialBag = emptyList()
+            recentCommentaryIds.clear()
+            soloHumanTurnSnapshots.clear()
+            _uiState.value = _uiState.value.copy(
+                activeMatch = match,
+                liveP2pMatchId = match.matchId,
+                draftPlacements = emptyList(),
+                draftBlankExchanges = emptyList(),
+                livePreview = null,
+                selectedCursor = match.board.startZone.squares().first(),
+                pendingBlankCoord = null,
+                pendingAmbiguousLoop = null,
+                handoffSeatName = null,
+                inspectedTile = null,
+                aiCommentary = null,
+                hintLoading = false,
+                activeHint = null,
+                coachingLoading = false,
+                missedPlayCoaching = null,
+                coachingEvaluatedMatchId = null,
+                isReplayingSameTiles = false,
+                usedHintsInActiveMatch = false
+            )
+        }
+    }
+
+    /**
+     * Starts the lobby's Standard or Shifty match. Returns true when it is ready on this phone; a live match
+     * between phones takes a moment to set up, and [AppUiState.liveP2pMatchId] announces it on each of them.
+     */
+    fun startLobbyMatch(): Boolean {
+        val mode = _uiState.value.connectionMode
+        if (mode != ConnectionMode.LAN_WIFI && mode != ConnectionMode.NEARBY_OFFLINE &&
+            mode != ConnectionMode.USB_DIRECT && mode != ConnectionMode.INTERNET_WEBRTC
+        ) {
+            startLocalMatch()
+            return true
+        }
+        startLiveLobbyMatch()
+        return false
+    }
+
+    private fun startLiveLobbyMatch() {
+        val state = _uiState.value
+        val session = p2pSession?.takeIf { it.state == null }
+        val seats = session?.let {
+            seatConnectedPhones(state.lobbySeats, state.profile.publicKeyHex, it.connectedPeers())
+        }
+        if (session == null || seats == null) {
+            postStatus(res().getString(R.string.lobby_live_connect_everyone))
+            return
+        }
+        val baseRuleset = when (state.lobbyGameVariant) {
+            LobbyGameVariant.SHIFTY -> buildIsolatedShiftyRuleset(state)
+            else -> state.activeRuleset.copy(shiftyIntervalTurns = 0)
+        }
+        val ruleset = baseRuleset.copy(
+            lexiconRefs = baseRuleset.lexiconRefs.map { lexiconRepo.resolveRefWithChecksum(it) },
+            // The live tile bag can't hand out the catch-up blank yet.
+            handicapBlankDeficit = 0
+        )
+        if (session.verifyLexiconChecksums(ruleset, seats.map { it.playerId }).isNotEmpty()) {
+            session.sendLobbyHello()
+            postStatus(res().getString(R.string.fb_status_syncing_lexicons))
+            return
+        }
+        viewModelScope.launch(Dispatchers.Default) {
+            runCatching { session.startMatchAsLobbyCreator(UUID.randomUUID().toString(), ruleset, seats) }
+                .onFailure { postStatus(it.message ?: it.javaClass.simpleName) }
+        }
     }
 
     // ---- Customizable Quick Play Defaults (Issue #53) ----
@@ -4308,6 +4491,10 @@ class AppViewModel(
         }
     }
 
+    /** Whether [match] can't change the Elo rating: against other people, only live cheat-proof matches do. */
+    fun isUnratedMatch(match: MatchState): Boolean =
+        match.eloFrozen || (match.seats.count { it.kind == PlayerKind.HUMAN } > 1 && liveSessionFor(match) == null)
+
     fun visibleLocalSeatIndex(match: MatchState): Int {
         if (liveSessionFor(match) != null || isActiveFirebaseCloudMatch()) {
             FirebaseSessionCoordinator.resolveLocalSeatIndex(
@@ -4997,7 +5184,8 @@ class AppViewModel(
         bumpWebStateVersion()
         broadcastLiveTurnStateSync()
         val activeFbRoom = _uiState.value.activeFirebaseRoom
-        if (isCloudAsync && activeFbRoom != null) {
+        val awaitingCloudPlayers = isAwaitingCloudPlayers(updated)
+        if (isCloudAsync && activeFbRoom != null && !awaitingCloudPlayers) {
             firebaseCoordinator.publishCloudMatchState(
                 room = activeFbRoom,
                 state = updated,
@@ -5035,7 +5223,7 @@ class AppViewModel(
             if (prev != null && prev.activeSeatIndex != updated.activeSeatIndex && isLocalHumansTurn(updated) && sfxEnabled()) {
                 GameSoundEffects.playTurnReady()
             }
-            if (!isCloudAsync) {
+            if (!isCloudAsync || awaitingCloudPlayers) {
                 persistCurrentMatch(updated)
             }
             ensureClockTickerRunning()
@@ -11201,6 +11389,12 @@ class AppViewModel(
         }
     }
 
+    /** A local match waiting in a cloud room for its other players; the room can only start once they join. */
+    private data class PromotedMatch(val roomId: String, val matchId: String, val mySeatIndex: Int)
+
+    @Volatile
+    private var promotedMatch: PromotedMatch? = null
+
     fun promoteActiveMatchToFirebaseCloud() {
         if (!firebaseCoordinator.isEnabled) {
             postStatus(res().getString(R.string.sync_cloud_signin_required))
@@ -11208,41 +11402,95 @@ class AppViewModel(
         }
         val state = _uiState.value
         val match = state.activeMatch ?: return
-        val bag = synchronized(hostStateLock) {
-            localBagTiles.toList().ifEmpty {
-                FirebaseSessionCoordinator.reconstructUnseenBagTiles(match)
-            }
+        val humans = match.seats.count { it.kind == PlayerKind.HUMAN }
+        if (humans < 2) {
+            postStatus(res().getString(R.string.lobby_remote_min_humans_warning))
+            return
         }
+        if (liveSessionFor(match) != null) {
+            // Each phone knows only its own tiles in a live match, so there is no whole game to move.
+            postStatus(res().getString(R.string.sync_live_cannot_move))
+            return
+        }
+        val mySeat = match.seats.firstOrNull { matchesLocalPlayerId(it.playerId, state.profile.publicKeyHex) }
+            ?.seatIndex ?: visibleLocalSeatIndex(match)
         _uiState.value = state.copy(firebaseBusy = true, firebaseError = null)
         viewModelScope.launch {
             val created = firebaseCoordinator.createRoom(
                 hostDisplayName = state.profile.displayName,
                 hostPeerId = state.profile.publicKeyHex,
                 ruleset = match.ruleset,
-                maxPlayers = match.seats.size.coerceIn(2, 4)
+                maxPlayers = humans.coerceIn(2, 4)
             )
             created.onSuccess { room ->
-                firebaseCoordinator.startRoomMatch(room, match.matchId, match.ruleset)
-                firebaseCoordinator.publishCloudMatchState(
-                    room = room,
-                    state = match,
-                    remainingBagTiles = bag,
-                    initialBagTiles = currentMatchInitialBag
-                )
-                attachAsyncCloudObservers(room.id)
+                promotedMatch = PromotedMatch(room.id, match.matchId, mySeat)
+                synchronized(hostStateLock) {
+                    val current = _uiState.value.activeMatch
+                    if (current?.matchId == match.matchId) {
+                        val seated = current.copy(
+                            seats = FirebaseSessionCoordinator.bindSeatsToMembers(
+                                current.seats, mySeat, state.profile.publicKeyHex, room.members
+                            )
+                        )
+                        _uiState.value = _uiState.value.copy(activeMatch = seated)
+                        persistCurrentMatch(seated)
+                    }
+                }
                 _uiState.value = _uiState.value.copy(
                     connectionMode = ConnectionMode.FIREBASE_CLOUD,
-                    activeFirebaseRoom = room.copy(status = RoomStatus.IN_PROGRESS, matchId = match.matchId),
+                    activeFirebaseRoom = room,
                     roomCode = room.roomCode,
                     firebaseBusy = false,
                     firebaseError = null,
                     statusMessage = res().getString(R.string.sync_cloud_migrated_status, room.roomCode)
                 )
+                attachAsyncCloudObservers(room.id)
             }.onFailure { err ->
                 _uiState.value = _uiState.value.copy(
                     firebaseBusy = false,
                     firebaseError = err.localizedMessage ?: "Cloud sync failed."
                 )
+            }
+        }
+    }
+
+    /** True while [match] is in a cloud room that is still waiting for its other players. */
+    private fun isAwaitingCloudPlayers(match: MatchState): Boolean = promotedMatch?.matchId == match.matchId
+
+    private fun startPromotedMatchIfEveryoneJoined(room: MultiplayerRoomDoc) {
+        val promoted = promotedMatch?.takeIf { it.roomId == room.id } ?: return
+        if (room.status != RoomStatus.WAITING || room.members.size < room.maxPlayers) return
+        // Cleared first: starting the room reports another room update.
+        promotedMatch = null
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) { storage.loadInProgressMatch(promoted.matchId) }
+            val state = _uiState.value.activeMatch?.takeIf { it.matchId == promoted.matchId } ?: saved?.state
+            if (state == null) return@launch
+            firebaseCoordinator.startRoomMatch(room, state.matchId, state.ruleset).onSuccess {
+                synchronized(hostStateLock) {
+                    // Moves made while the room was starting count too.
+                    val onScreen = _uiState.value.activeMatch?.takeIf { it.matchId == promoted.matchId }
+                    val latest = onScreen ?: state
+                    val seated = latest.copy(
+                        seats = FirebaseSessionCoordinator.bindSeatsToMembers(
+                            latest.seats, promoted.mySeatIndex, _uiState.value.profile.publicKeyHex, room.members
+                        )
+                    )
+                    val liveRoom = room.copy(status = RoomStatus.IN_PROGRESS, matchId = seated.matchId)
+                    if (onScreen != null) {
+                        _uiState.value = _uiState.value.copy(activeMatch = seated, activeFirebaseRoom = liveRoom)
+                    }
+                    firebaseCoordinator.publishCloudMatchState(
+                        room = liveRoom,
+                        state = seated,
+                        remainingBagTiles = if (onScreen != null) localBagTiles.toList() else saved?.remainingBagTiles.orEmpty(),
+                        initialBagTiles = if (onScreen != null) currentMatchInitialBag else saved?.initialBagTiles.orEmpty()
+                    )
+                }
+            }.onFailure { err ->
+                // Kept, so the next room update tries again.
+                promotedMatch = promoted
+                _uiState.value = _uiState.value.copy(firebaseError = err.localizedMessage ?: "Cloud sync failed.")
             }
         }
     }
@@ -11395,7 +11643,10 @@ class AppViewModel(
         }
 
         val hostLabel = invite.hostName.ifBlank { res().getString(R.string.label_player_default) }
-        val inActiveMatch = _uiState.value.activeMatch?.let { it.status != MatchStatus.FINISHED } == true
+        // A solo game left unfinished is not what the invite is about.
+        val inActiveMatch = _uiState.value.activeMatch?.let { match ->
+            match.status != MatchStatus.FINISHED && match.seats.count { it.kind == PlayerKind.HUMAN } > 1
+        } == true
         val targetRoute = if (inActiveMatch) "match" else "lobby"
         when (invite.channel) {
             com.competitivewords.core.util.JoinInviteCodec.JoinChannel.FIREBASE_CLOUD -> {
@@ -11413,7 +11664,7 @@ class AppViewModel(
             com.competitivewords.core.util.JoinInviteCodec.JoinChannel.INTERNET_WEBRTC -> {
                 setConnectionMode(ConnectionMode.INTERNET_WEBRTC)
                 if (invite.roomCode.isNotBlank()) {
-                    joinInternetRoomCode(invite.roomCode)
+                    joinInternetRoomCode(invite.roomCode, forActiveMatch = inActiveMatch)
                 }
                 postStatus(res().getString(R.string.nfc_uhf_joined_invite_status, hostLabel))
                 return targetRoute
@@ -11421,7 +11672,7 @@ class AppViewModel(
             com.competitivewords.core.util.JoinInviteCodec.JoinChannel.LAN_WIFI -> {
                 setConnectionMode(ConnectionMode.LAN_WIFI)
                 if (invite.lanHost.isNotBlank() && invite.lanPort > 0) {
-                    connectToLanHost(invite.lanHost, invite.lanPort)
+                    connectToLanHost(invite.lanHost, invite.lanPort, forActiveMatch = inActiveMatch)
                 }
                 postStatus(res().getString(R.string.nfc_uhf_joined_invite_status, hostLabel))
                 return targetRoute
@@ -11452,7 +11703,7 @@ class AppViewModel(
                 if (invite.lanHost.isNotBlank()) {
                     val port = invite.lanPort.takeIf { it > 0 }
                         ?: com.competitivewords.app.network.UsbDirectTransport.DEFAULT_USB_TCP_PORT
-                    joinUsbDirectHost(invite.lanHost, port)
+                    joinUsbDirectHost(invite.lanHost, port, forActiveMatch = inActiveMatch)
                 }
                 postStatus(res().getString(R.string.nfc_uhf_joined_invite_status, hostLabel))
                 return targetRoute
@@ -11564,7 +11815,11 @@ class AppViewModel(
                 usedHintsInActiveMatch = false,
                 statusMessage = statusText
             )
-            persistCurrentMatch(hydratedState)
+            if (hydratedState.status == MatchStatus.FINISHED) {
+                recordRemotelyFinishedMatch(hydratedState, cloudRoomId = null)
+            } else {
+                persistCurrentMatch(hydratedState)
+            }
             bumpWebStateVersion()
         }
         ensureClockTickerRunning()
@@ -11602,6 +11857,29 @@ class AppViewModel(
     }
 
     companion object {
+        /**
+         * The lobby's seats for a live match: this phone in its seat and one connected phone in each other.
+         * Null unless every other seat is a person on a phone of their own that is connected.
+         */
+        internal fun seatConnectedPhones(
+            seats: List<PlayerSeat>,
+            localPeerId: String,
+            connected: Map<String, String>
+        ): List<PlayerSeat>? {
+            val others = seats.filter { it.playerId != localPeerId }
+            if (seats.size !in 2..4 || others.size != seats.size - 1 || connected.size != others.size) return null
+            if (others.any { it.kind != PlayerKind.HUMAN || it.playerId.startsWith("local-human-") }) return null
+            val phones = connected.entries.sortedBy { it.key }.iterator()
+            return seats.map { seat ->
+                if (seat.playerId == localPeerId) {
+                    seat
+                } else {
+                    val (peerId, name) = phones.next()
+                    seat.copy(playerId = peerId, displayName = name.ifBlank { seat.displayName })
+                }
+            }
+        }
+
         fun factory(
             application: Application,
             authenticatedUid: String,
