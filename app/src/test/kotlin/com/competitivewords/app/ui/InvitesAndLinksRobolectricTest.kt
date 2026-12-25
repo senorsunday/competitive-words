@@ -104,7 +104,7 @@ class InvitesAndLinksRobolectricTest {
         assertEquals(listOf(app.getString(R.string.link_open_failed)), said)
 
         // An import that knows more than that gets its own words through.
-        assertNull(vm.importOrExplain({ said += it }) { vm.importMessageTurnRoute("CWT1:abc") })
+        assertNull(vm.importOrExplain({ said += it }) { vm.importMessageTurnRoute("CWT1:abcdefgh12") })
         assertEquals(2, said.size)
         assertNotEquals(said[0], said[1])
 
