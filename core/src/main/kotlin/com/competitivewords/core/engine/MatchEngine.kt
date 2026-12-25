@@ -5,6 +5,7 @@ import com.competitivewords.core.board.BonusLayoutGenerator
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.*
 import com.competitivewords.core.platform.CorePlatform
+import com.competitivewords.core.tiles.LanguageRegistry
 
 /**
  * Deterministic core Match Engine.
@@ -353,6 +354,13 @@ object MatchEngine {
 
         val usedIds = HashSet<Int>()
         val newPlacements = LinkedHashMap<Coord, Tile>()
+        // Tile symbols this ruleset deals, looked up only when a blank names more than one letter.
+        val multiLetterSymbols: Set<String> by lazy(LazyThreadSafetyMode.NONE) {
+            LanguageRegistry.resolveTileDistribution(state.ruleset).nonBlankSymbols
+                .map { it.uppercase() }
+                .filter { !isSingleLetter(it) }
+                .toSet()
+        }
         for (input in action.placements) {
             if (!usedIds.add(input.tileId)) {
                 return MovePreviewResult.Invalid("Duplicate Tile ID ${input.tileId} in placement", code = InvalidMoveCode.DUPLICATE_TILE)
@@ -363,6 +371,14 @@ object MatchEngine {
                 val chosen = input.assignedBlankSymbol?.uppercase()
                 if (chosen.isNullOrEmpty()) {
                     return MovePreviewResult.Invalid("Blank Tile at ${input.coord} requires a Symbol", code = InvalidMoveCode.BLANK_NEEDS_SYMBOL)
+                }
+                // A blank stands for one tile: a single letter, or a multi-letter tile such as a digraph
+                // that this ruleset actually deals. "ING" on one blank would play three letters for one tile.
+                if (!isSingleLetter(chosen) && chosen !in multiLetterSymbols) {
+                    return MovePreviewResult.Invalid(
+                        "Blank Tile at ${input.coord} can't stand for \"$chosen\"",
+                        code = InvalidMoveCode.BLANK_NEEDS_SYMBOL
+                    )
                 }
                 baseTile.withBlankAssignment(chosen)
             } else {
@@ -517,6 +533,13 @@ object MatchEngine {
             unverifiedWords = unverifiedWords,
             scoreCapAdjustment = capAdjustment
         )
+    }
+
+    /** One character, counting a surrogate pair (a character outside the Basic Multilingual Plane) as one. */
+    private fun isSingleLetter(symbol: String): Boolean = when (symbol.length) {
+        1 -> !symbol[0].isSurrogate()
+        2 -> symbol[0].isHighSurrogate() && symbol[1].isLowSurrogate()
+        else -> false
     }
 
     fun scoreWord(
