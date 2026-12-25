@@ -156,8 +156,10 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            val auth = remember { Firebase.auth }
-            var currentUser by remember { mutableStateOf<FirebaseUser?>(auth.currentUser) }
+            // A build made without google-services.json has no Firebase app at all; it plays as a guest.
+            val auth = remember { runCatching { Firebase.auth }.getOrNull() }
+            val signInConfigured = remember { GoogleAuthManager.isSignInConfigured(applicationContext) }
+            var currentUser by remember { mutableStateOf<FirebaseUser?>(auth?.currentUser) }
             var skippedSignIn by rememberSaveable { mutableStateOf(false) }
             var wasGuestBeforeSignIn by rememberSaveable { mutableStateOf(false) }
             // An explicit "Sign in" tap opens AuthScreen even while an invite (e.g. a Cloud room that
@@ -173,8 +175,8 @@ class MainActivity : ComponentActivity() {
                 val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
                     currentUser = firebaseAuth.currentUser
                 }
-                auth.addAuthStateListener(listener)
-                onDispose { auth.removeAuthStateListener(listener) }
+                auth?.addAuthStateListener(listener)
+                onDispose { auth?.removeAuthStateListener(listener) }
             }
 
             LaunchedEffect(currentUser?.uid) {
@@ -220,7 +222,7 @@ class MainActivity : ComponentActivity() {
                     accountOnScreen = account
                 }
             }
-            if (user == null && !skippedSignIn && (!hasIncomingDeepLink || signInRequested)) {
+            if (user == null && signInConfigured && !skippedSignIn && (!hasIncomingDeepLink || signInRequested)) {
                 CompositionLocalProvider(
                     LocalAppResources provides defaultLocalizedResources,
                     LocalAppLanguageCode provides defaultLangCode
@@ -244,6 +246,7 @@ class MainActivity : ComponentActivity() {
                     AppContent(
                         activity = this@MainActivity,
                         user = user,
+                        cloudAccountAvailable = signInConfigured || user != null,
                         pendingRulesetDeepLink = pendingRulesetDeepLink,
                         pendingReplayDeepLink = pendingReplayDeepLink,
                         pendingTurnDeepLink = pendingTurnDeepLink,
@@ -429,6 +432,7 @@ class MainActivity : ComponentActivity() {
 private fun AppContent(
     activity: MainActivity,
     user: FirebaseUser?,
+    cloudAccountAvailable: Boolean,
     pendingRulesetDeepLink: androidx.compose.runtime.MutableState<String?>,
     pendingReplayDeepLink: androidx.compose.runtime.MutableState<String?>,
     pendingTurnDeepLink: androidx.compose.runtime.MutableState<String?>,
@@ -452,7 +456,8 @@ private fun AppContent(
                 application = activity.application,
                 authenticatedUid = user?.uid.orEmpty(),
                 authenticatedDisplayName = user?.displayName,
-                authenticatedEmail = user?.email
+                authenticatedEmail = user?.email,
+                cloudAccountAvailable = cloudAccountAvailable
             )
         }
     )
@@ -534,6 +539,7 @@ private fun AppContent(
     CompositionLocalProvider(
         LocalAppResources provides localizedResources,
         LocalAppLanguageCode provides resolvedLangCode,
+        LocalCloudAccountAvailable provides cloudAccountAvailable,
         LocalUseWebRedirectLinks provides uiState.networkSettings.useWebRedirectLinks,
         LocalOnSetUseWebRedirectLinks provides { enabled -> vm.setUseWebRedirectLinks(enabled) },
         LocalOnPuzzleExported provides { vm.recordPuzzleExported() }
@@ -587,9 +593,20 @@ private fun AppContent(
             val incomingJoin by pendingJoinDeepLink
             LaunchedEffect(incomingJoin) {
                 val payload = incomingJoin ?: return@LaunchedEffect
-                // A Cloud invite can't be joined as a guest. Leave it pending; signing in recreates this
-                // content (keyed by UID) and the effect dispatches it then. Local invites go straight through.
-                if (user == null && vm.isCloudRoomInvite(payload)) return@LaunchedEffect
+                if (user == null && vm.isCloudRoomInvite(payload)) {
+                    // A Cloud invite can't be joined as a guest. Leave it pending; signing in recreates this
+                    // content (keyed by UID) and the effect dispatches it then. A build without Google Sign-In
+                    // can never get there, so it says why. Local invites go straight through.
+                    if (!cloudAccountAvailable) {
+                        pendingJoinDeepLink.value = null
+                        android.widget.Toast.makeText(
+                            context,
+                            localizedResources.getString(R.string.cloud_invite_unavailable),
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    return@LaunchedEffect
+                }
                 pendingJoinDeepLink.value = null
                 vm.importOrExplain(explain) { vm.applyJoinInvitePayload(payload) }?.let(nav::navigate)
             }

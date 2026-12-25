@@ -925,6 +925,7 @@
     <string name="guide_four_way_body">Ενεργοποιήστε Αριστερά (←) ή Πάνω (↑) σε Προσαρμοσμένους κανόνες ή στη λειτουργία Καθρέπτης &amp; Παλίνδρομα για λέξεις σε τέσσερις κατευθύνσεις. Όταν ενεργοποιούνται αντίθετες κατευθύνσεις, οι λέξεις που ισχύουν και αντίστροφα μετρούν διπλά (↔×2) και τα παλίνδρομα τριπλά (×3).</string>
     <string name="guide_modes_rating_title">Τρόποι παιχνιδιού, υποδείξεις &amp; Elo</string>
     <string name="guide_modes_rating_body">Παίξτε εκτός σύνδεσης με ΤΝ, Μοναχικό ή Εναλλάξ — ή συνδεθείτε με Google για online αγώνες και αντίγραφο στο cloud. Ο προπονητής υποδείξεων βοηθά στην εξάσκηση και κρατά αυτόματα τον αγώνα χωρίς βαθμολογία Elo.</string>
+    <string name="guide_modes_rating_body_no_cloud">Παίξτε εκτός σύνδεσης με ΤΝ, Μοναχικό ή Εναλλάξ, ή με φίλους μέσω Wi-Fi, Nearby ή κωδικού δωματίου relay. Ο προπονητής υποδείξεων βοηθά στην εξάσκηση και κρατά αυτόματα τον αγώνα χωρίς βαθμολογία Elo.</string>
     <string name="theme_board_mirror_prism">Πρίσμα καθρέπτη</string>
     <string name="ach_hint_free_streak_5_title">Αγνός τακτικιστής</string>
     <string name="ach_hint_free_streak_5_desc">Κερδίστε 5 βαθμολογημένους αγώνες στη σειρά χωρίς καμία υπόδειξη.</string>
@@ -1158,6 +1159,7 @@
     <string name="nfc_read_error">Αδυναμία ανάγνωσης NFC — κρατήστε σταθερά για λίγο και δοκιμάστε ξανά.</string>
     <string name="nfc_write_error">Αδυναμία εγγραφής NFC — βεβαιωθείτε ότι είναι εγγράψιμη και έχει αρκετό χώρο.</string>
     <string name="nfc_uhf_joined_invite_status">Φορτώθηκε πρόσκληση παιχνιδιού από %1$s.</string>
+    <string name="cloud_invite_unavailable">Η πρόσκληση αφορά Παιχνίδι Cloud, που δεν υπάρχει σε αυτή την έκδοση της εφαρμογής. Ζητήστε από τον οικοδεσπότη κωδικό δωματίου relay.</string>
     <string name="nfc_uhf_web_url_status">Ανοίξτε το %1$s σε πρόγραμμα περιήγησης στο ίδιο Wi-Fi για συμμετοχή.</string>
     <string name="status_lan_connecting">Σύνδεση στον κεντρικό υπολογιστή LAN %1$s…</string>
     <string name="uhf_join_dialog_title">Σύνδεση και φάρος ήχου UHF</string>
@@ -1440,6 +1442,7 @@
     <string name="settings_clear_local_btn">Εκκαθάριση τοπικών δεδομένων &amp; στατιστικών</string>
     <string name="settings_clear_local_title">Εκκαθάριση τοπικών δεδομένων;</string>
     <string name="settings_clear_local_body">Διαγράφει οριστικά το τοπικό ιστορικό αγώνων, στατιστικά, επιτεύγματα, ημερήσια πρόοδο, αποθηκευμένα παιχνίδια, ρεκόρ Αναπτυσσόμενου Ταμπλό και την Τράπεζα Λέξεων σε αυτή τη συσκευή. Ο λογαριασμός cloud δεν επηρεάζεται.</string>
+    <string name="settings_clear_local_body_no_cloud">Διαγράφει οριστικά το τοπικό ιστορικό αγώνων, στατιστικά, επιτεύγματα, ημερήσια πρόοδο, αποθηκευμένα παιχνίδια, ρεκόρ Αναπτυσσόμενου Ταμπλό και την Τράπεζα Λέξεων σε αυτή τη συσκευή.</string>
     <string name="settings_clear_local_include_rulesets">Διαγραφή και προσαρμοσμένων κανόνων &amp; μοτίβων ταμπλό</string>
     <string name="settings_clear_local_confirm">Εκκαθάριση</string>
     <string name="settings_clear_local_done">Τα τοπικά δεδομένα και στατιστικά εκκαθαρίστηκαν.</string>
@@ -2457,6 +2460,7 @@
     <string name="mode_setup_tab_multiplayer">Πολλοί παίκτες</string>
     <string name="mode_setup_mp_card_title">Παίξτε με φίλους</string>
     <string name="mode_setup_mp_card_desc">Δημιουργήστε ή μπείτε σε ζωντανό δωμάτιο μέσω Cloud Online, τοπικού Wi-Fi, προγράμματος περιήγησης, Nearby, USB, QR/NFC ή SMS με προεπιλεγμένες τις ρυθμίσεις σας.</string>
+    <string name="mode_setup_mp_card_desc_no_cloud">Δημιουργήστε ή μπείτε σε ζωντανό δωμάτιο μέσω κωδικού δωματίου relay, τοπικού Wi-Fi, προγράμματος περιήγησης, Nearby, USB, QR/NFC ή SMS με προεπιλεγμένες τις ρυθμίσεις σας.</string>
     <string name="mode_setup_mp_open_lobby_btn">Άνοιγμα λόμπι πολλών παικτών</string>
     <string name="gb_chase_mode_badge">Δύσκολο • Καταδίωξη</string>
     <string name="gb_hard_variant_outer">Εξωτερική φθορά</string>

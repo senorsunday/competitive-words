@@ -318,7 +318,9 @@ class AppViewModel(
     application: Application,
     private val authenticatedUid: String = "",
     private val authenticatedDisplayName: String? = null,
-    private val authenticatedEmail: String? = null
+    private val authenticatedEmail: String? = null,
+    /** False when this build has no Google Sign-In, so a Cloud invite can never be joined. */
+    private val cloudAccountAvailable: Boolean = true
 ) : AndroidViewModel(application) {
     private val storage = LocalStorageRepository(application)
     private val lexiconRepo = LexiconPackRepository(application)
@@ -12031,7 +12033,9 @@ class AppViewModel(
         val targetRoute = if (inActiveMatch) "match" else "lobby"
         when (invite.channel) {
             com.competitivewords.core.util.JoinInviteCodec.JoinChannel.FIREBASE_CLOUD -> {
-                if (inActiveMatch && invite.roomCode.isNotBlank()) {
+                if (!cloudAccountAvailable) {
+                    postStatus(res().getString(R.string.cloud_invite_unavailable))
+                } else if (inActiveMatch && invite.roomCode.isNotBlank()) {
                     joinFirebaseCloudRoomMidMatch(invite.roomCode)
                 } else {
                     setConnectionMode(ConnectionMode.FIREBASE_CLOUD)
@@ -12268,7 +12272,8 @@ class AppViewModel(
             application: Application,
             authenticatedUid: String,
             authenticatedDisplayName: String?,
-            authenticatedEmail: String?
+            authenticatedEmail: String?,
+            cloudAccountAvailable: Boolean = true
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -12276,7 +12281,8 @@ class AppViewModel(
                     application = application,
                     authenticatedUid = authenticatedUid,
                     authenticatedDisplayName = authenticatedDisplayName,
-                    authenticatedEmail = authenticatedEmail
+                    authenticatedEmail = authenticatedEmail,
+                    cloudAccountAvailable = cloudAccountAvailable
                 ) as T
             }
         }

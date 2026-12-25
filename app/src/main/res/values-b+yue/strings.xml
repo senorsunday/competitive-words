@@ -925,6 +925,7 @@
     <string name="guide_four_way_body">喺自訂規則或者「鏡像與回文」預設開啟向左（←）或向上（↑），就可以四個方向砌詞。當相反方向同時開啟，順讀逆讀都成立嘅詞可以雙倍計分（↔×2），回文詞更加係三倍計分（×3）。</string>
     <string name="guide_modes_rating_title">對戰模式、提示同 Elo 評分</string>
     <string name="guide_modes_rating_body">可以即時離線對戰 AI、單人挑戰或者輪流同玩，亦可以登入 Google 玩網上雲端對戰同雲端備份。局內提示教練好適合練習，用過之後今局會自動唔計分，保持 Elo 排名公平。</string>
+    <string name="guide_modes_rating_body_no_cloud">可以即時離線對戰 AI、單人挑戰或者輪流同玩，亦可以用 Wi-Fi、附近連線或者中轉房間碼同朋友對局。局內提示教練好適合練習，用過之後今局會自動唔計分，保持 Elo 排名公平。</string>
     <string name="theme_board_mirror_prism">鏡面稜鏡</string>
     <string name="ach_hint_free_streak_5_title">純粹戰術家</string>
     <string name="ach_hint_free_streak_5_desc">唔用任何提示連續贏得 5 場計分對局。</string>
@@ -1158,6 +1159,7 @@
     <string name="nfc_read_error">讀取 NFC 失敗 — 請貼實一秒再試一次。</string>
     <string name="nfc_write_error">寫入 NFC 標籤失敗 — 請確認標籤可寫而且容量夠大。</string>
     <string name="nfc_uhf_joined_invite_status">已經載入來自 %1$s 嘅對局邀請。</string>
+    <string name="cloud_invite_unavailable">呢個邀請係雲端對局，呢個版本嘅 App 冇呢個功能。請向房主攞中轉房間碼。</string>
     <string name="nfc_uhf_web_url_status">請喺同一個 Wi-Fi 嘅瀏覽器打開 %1$s 加入。</string>
     <string name="status_lan_connecting">連接緊區域網主機 %1$s…</string>
     <string name="uhf_join_dialog_title">UHF 聲波加入同信標</string>
@@ -1440,6 +1442,7 @@
     <string name="settings_clear_local_btn">清除本地資料同重設統計</string>
     <string name="settings_clear_local_title">清除本地資料？</string>
     <string name="settings_clear_local_body">呢個動作會永久刪除呢部機上面嘅本地對局紀錄、統計、成就、每日挑戰進度、暫存對局、成長棋盤紀錄同生字庫。你嘅雲端帳號唔會受影響。</string>
+    <string name="settings_clear_local_body_no_cloud">呢個動作會永久刪除呢部機上面嘅本地對局紀錄、統計、成就、每日挑戰進度、暫存對局、成長棋盤紀錄同生字庫。</string>
     <string name="settings_clear_local_include_rulesets">同時刪除自訂規則同棋盤圖案</string>
     <string name="settings_clear_local_confirm">清除資料</string>
     <string name="settings_clear_local_done">本地資料同統計已經清除。</string>
@@ -2455,6 +2458,7 @@
     <string name="mode_setup_tab_multiplayer">多人連線</string>
     <string name="mode_setup_mp_card_title">同朋友一齊玩</string>
     <string name="mode_setup_mp_card_desc">經雲端網上、同房 Wi-Fi、瀏覽器、附近連線、USB、二維碼/NFC 或者短訊開房或入房，並自動套用你揀好嘅設定。</string>
+    <string name="mode_setup_mp_card_desc_no_cloud">經中轉房間碼、同房 Wi-Fi、瀏覽器、附近連線、USB、二維碼/NFC 或者短訊開房或入房，並自動套用你揀好嘅設定。</string>
     <string name="mode_setup_mp_open_lobby_btn">打開多人大堂</string>
     <string name="gb_chase_mode_badge">困難 • 追逐</string>
     <string name="gb_hard_variant_outer">外圈腐蝕</string>
