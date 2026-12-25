@@ -1936,6 +1936,10 @@ class AppViewModel(
                 val seat = resolveSeatForToken(token)?.first ?: return WebActionResult(false, error = "Session not found")
                 if (seat != match.activeSeatIndex) return WebActionResult(false, error = "Wait for your turn")
                 if (tileIds.isEmpty()) return WebActionResult(false, error = "Pick at least one tile to swap")
+                // Checked before the bag changes: a repeated id would return one tile but draw two.
+                if (tileIds.distinct().size != tileIds.size) {
+                    return WebActionResult(false, error = "Each tile can be swapped only once")
+                }
                 val tilesNeeded = maxOf(match.ruleset.minBagSizeForSwap, tileIds.size)
                 if (localBagTiles.size < tilesNeeded) {
                     return WebActionResult(false, error = res().getString(R.string.status_min_bag_for_swap, tilesNeeded))
