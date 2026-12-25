@@ -719,6 +719,10 @@
     <string name="dup_leave_dialog_body">У вас триває активний матч у режимі дубліката. Ви зможете повернутися пізніше з головного екрана або почати новий.</string>
     <string name="dup_leave_confirm_btn">Вийти</string>
     <string name="dup_leave_stay_btn">Залишитися</string>
+    <string name="live_leave_dialog_title">Вийти з цієї гри?</string>
+    <string name="live_leave_dialog_body">Це жива гра з іншими гравцями, тому її не можна залишити на потім.</string>
+    <string name="ruleset_discard_title">Вийти без збереження?</string>
+    <string name="ruleset_discard_body">Ваші зміни в цих правилах буде втрачено.</string>
     <string name="dup_sandbox_branch_note">Тренувальна гілка з розбору гри (без рейтингу)</string>
     <string name="dup_mystery_preview_note">Приховані ? бонуси відкриються після підтвердження ходу.</string>
     <string name="preset_gallery_title">Рекомендовані режими</string>

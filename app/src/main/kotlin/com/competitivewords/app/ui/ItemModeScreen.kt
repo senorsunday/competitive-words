@@ -61,6 +61,7 @@ fun ItemModeScreen(
     viewModel: AppViewModel,
     uiState: AppUiState,
     onBack: () -> Unit,
+    onExitToHome: () -> Unit = onBack,
     onOpenReplay: (String) -> Unit = {},
     onOpenMultiplayerLobby: (boardSize: Int) -> Unit = {}
 ) {
@@ -175,12 +176,31 @@ fun ItemModeScreen(
         }
     }
 
+    var showLeaveConfirm by remember(session?.sessionId) { mutableStateOf(false) }
+    fun leaveGame() {
+        viewModel.leaveItemModeGame()
+        onExitToHome()
+    }
+    fun requestLeaveGame() {
+        if (uiState.isItemModeGameLive()) showLeaveConfirm = true else leaveGame()
+    }
+
     BackHandler(enabled = pendingBoardTarget != null || (session != null && !session.isFinished)) {
         if (pendingBoardTarget != null) {
             pendingBoardTarget = null
         } else {
-            viewModel.exitItemModeSession()
+            requestLeaveGame()
         }
+    }
+
+    if (showLeaveConfirm) {
+        LeaveLiveGameDialog(
+            onLeave = {
+                showLeaveConfirm = false
+                leaveGame()
+            },
+            onStay = { showLeaveConfirm = false }
+        )
     }
 
     Scaffold(
@@ -190,7 +210,7 @@ fun ItemModeScreen(
                 title = tr(R.string.item_mode_title),
                 onBack = {
                     if (session != null && !session.isFinished) {
-                        viewModel.exitItemModeSession()
+                        requestLeaveGame()
                     } else {
                         onBack()
                     }

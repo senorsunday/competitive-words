@@ -641,17 +641,18 @@ private fun AppContent(
                             nav.navigate("daily_board_clear")
                         },
                         onOpenClearBag = {
-                            vm.startClearBagSolitaire()
+                            vm.openClearBagSolitaire()
                             nav.navigate("clear_bag_solitaire")
                         },
                         onOpenSpeedBlitz = {
-                            vm.startSpeedBlitz()
+                            vm.openSpeedBlitz()
                             nav.navigate("speed_blitz")
                         },
                         onOpenSpecialMode = { kind ->
                             vm.openSpecialModeSetup(kind)
                             nav.navigate("special_mode")
                         },
+                        onResumeSpecialMode = { nav.navigate("special_mode") },
                         onOpenFinishedMatch = { matchId -> nav.navigate("finished/$matchId") },
                         onReplaySameTiles = { entry ->
                             if (vm.replayHistoryMatchWithSameTiles(entry)) {
@@ -739,6 +740,7 @@ private fun AppContent(
                         initialGrowingBoard = false,
                         onRequestSignIn = onRequestSignIn,
                         onBack = { nav.popBackStack() },
+                        onExitToHome = { nav.popBackStack("home", inclusive = false) },
                         onOpenReplay = { matchId -> nav.navigate("finished/$matchId") }
                     )
                 }
@@ -747,6 +749,7 @@ private fun AppContent(
                         viewModel = vm,
                         uiState = uiState,
                         onBack = { nav.popBackStack() },
+                        onExitToHome = { nav.popBackStack("home", inclusive = false) },
                         onOpenReplay = { matchId -> nav.navigate("finished/$matchId") },
                         onOpenMultiplayerLobby = { boardSize ->
                             vm.openLobbyForItemMode(boardSize)
@@ -815,7 +818,8 @@ private fun AppContent(
                     SpecialModesScreen(
                         uiState = uiState,
                         viewModel = vm,
-                        onBack = { nav.popBackStack() }
+                        onBack = { nav.popBackStack() },
+                        onExitToHome = { nav.popBackStack("home", inclusive = false) }
                     )
                 }
                 composable("shifty_mode") {

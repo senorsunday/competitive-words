@@ -2311,7 +2311,8 @@ fun MatchScreen(
             filteredSpecs.groupBy { it.points }.toSortedMap()
         }
         AlertDialog(
-            onDismissRequest = { viewModel.recallDraftTiles() },
+            // Only the blank goes back to the rack; the tiles already on the board stay there.
+            onDismissRequest = { viewModel.cancelPendingBlank() },
             title = { Text(tr(R.string.match_blank_picker_title)) },
             text = {
                 if (useGroupedSearch) {
@@ -2383,7 +2384,15 @@ fun MatchScreen(
                     }
                 }
             },
-            confirmButton = {}
+            confirmButton = {},
+            dismissButton = {
+                TextButton(
+                    onClick = { viewModel.cancelPendingBlank() },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("blank_picker_cancel_btn")
+                ) {
+                    Text(tr(R.string.action_cancel))
+                }
+            }
         )
     }
 
