@@ -31,15 +31,20 @@ data class BestOfSeriesState(
     val humanWins: Int = 0,
     val opponentWins: Int = 0,
     val draws: Int = 0,
-    val recordedMatchIds: Set<String> = emptySet()
+    val recordedMatchIds: Set<String> = emptySet(),
+    /** The game of the series being played now; results of any other match don't count. */
+    val currentMatchId: String? = null
 ) {
     val bestOfTotal: Int get() = targetWins * 2 - 1
     val gamesPlayed: Int get() = humanWins + opponentWins + draws
     val isComplete: Boolean get() = humanWins >= targetWins || opponentWins >= targetWins
     val humanWonSeries: Boolean get() = humanWins >= targetWins
 
+    fun includes(matchId: String): Boolean = matchId == currentMatchId || matchId in recordedMatchIds
+
     fun recordOutcome(matchId: String, humanWon: Boolean, isDraw: Boolean): BestOfSeriesState {
         if (matchId in recordedMatchIds || isComplete) return this
+        if (currentMatchId != null && matchId != currentMatchId) return this
         val effectiveHumanWin = humanWon && !isDraw
         return copy(
             humanWins = humanWins + if (effectiveHumanWin) 1 else 0,

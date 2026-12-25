@@ -496,7 +496,7 @@ object MatchEngine {
             )
         }
 
-        val fullRackBonus = if (action.placements.size == state.ruleset.rackSize) {
+        val fullRackBonus = if (action.placements.size >= state.ruleset.rackSize) {
             state.ruleset.fullRackBonus
         } else {
             0

@@ -400,6 +400,19 @@ data class Ruleset(
             return minOf(7, maxDim).coerceIn(3, 12)
         }
 
+        /**
+         * [ruleset] with a bag that can fill every rack. A small board's automatic bag holds as few as 20
+         * tiles, which leaves the last of three or four players short. The size is set in the rules
+         * themselves, so every device that receives them deals from the same bag.
+         */
+        fun withBagForSeats(ruleset: Ruleset, seatCount: Int): Ruleset {
+            val needed = ruleset.rackSize * seatCount
+            val autoSized = ruleset.targetTileBagSize == null && ruleset.autoScaleTileBag &&
+                (ruleset.boardWidth != 15 || ruleset.boardHeight != 15)
+            if (!autoSized || autoScaledBagSize(ruleset.boardWidth, ruleset.boardHeight) >= needed) return ruleset
+            return ruleset.copy(targetTileBagSize = needed + ruleset.rackSize, autoScaleTileBag = false)
+        }
+
         fun autoScaledBagSize(width: Int, height: Int): Int {
             val raw = (width * height * 0.44).roundToInt()
             return raw.coerceIn(20, 2500)

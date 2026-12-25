@@ -202,7 +202,7 @@ object TileInspector {
             // A tile placed on turn T cannot belong to a word played strictly before turn T.
             if (placed.placedOnTurn > 0 && rec.turnNumber < placed.placedOnTurn) continue
             val newlyPlacedCoords = playAction.placements.map { it.coord }.toSet()
-            val turnFullRack = if (playAction.placements.size == rackSize) fullRackBonus else 0
+            val turnFullRack = if (playAction.placements.size >= rackSize) fullRackBonus else 0
             val actorName = playerNamesBySeat[rec.seatIndex] ?: "Seat ${rec.seatIndex + 1}"
 
             for (fw in rec.formedWords) {

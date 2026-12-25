@@ -2518,5 +2518,8 @@
     <string name="match_menu_group_connection">连接</string>
     <string name="match_menu_group_help">帮助</string>
     <string name="quick_play_more_options">更多选项</string>
+    <string name="history_delete_title">删除这场比赛？</string>
+    <string name="history_delete_body">“%1$s”将从历史记录和统计数据中移除。此操作无法撤销。</string>
+    <string name="backup_export_ok_trimmed">备份已保存。由于大小限制，最早的 %1$d 场比赛只保存了结果，没有保存回放。</string>
 </resources>
 

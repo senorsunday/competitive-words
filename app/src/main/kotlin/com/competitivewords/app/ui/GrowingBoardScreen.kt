@@ -211,13 +211,13 @@ fun GrowingBoardScreen(
     )
 
     // Pass-and-play privacy handoff cover: hides board + rack & pauses timer until manually unpaused
-    // Applies ONLY to local single-device Pass & Play (never multi-device network sessions)
+    // Applies to pass-and-play, and to a multi-device game when two or more of its players share this phone
     var lastConfirmedHumanSeat by remember(session?.sessionId) { mutableStateOf<Int?>(null) }
     var awaitingHandoff by remember(session?.sessionId) { mutableStateOf(false) }
+    val phoneSeats = if (session != null) viewModel.seatsSharingThisPhone(session.seats) else emptySet()
     val requiresManualHandoff = session != null &&
         !session.isFinished &&
-        !isNetworkSession &&
-        session.seats.count { it.kind == PlayerKind.HUMAN } >= 2 &&
+        (if (isNetworkSession) phoneSeats.size else session.seats.count { it.kind == PlayerKind.HUMAN }) >= 2 &&
         (session.mode == GrowingBoardMode.COMPETITIVE || session.hardModeDecay)
 
     LaunchedEffect(session?.sessionId, session?.activeSeatIndex, session?.turnNumber, session?.isFinished, requiresManualHandoff) {
@@ -226,7 +226,7 @@ fun GrowingBoardScreen(
             return@LaunchedEffect
         }
         val activeSeat = session.seats.getOrNull(session.activeSeatIndex)
-        if (activeSeat?.kind == PlayerKind.HUMAN) {
+        if (activeSeat?.kind == PlayerKind.HUMAN && (!isNetworkSession || activeSeat.seatIndex in phoneSeats)) {
             if (lastConfirmedHumanSeat == null) {
                 if (session.hardModeDecay && session.turnNumber > 0) {
                     // Resuming a timed session mid-game: pause until player taps Ready

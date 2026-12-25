@@ -834,6 +834,15 @@ class AppViewModel(
         }
     }
 
+    /** Whoever opens a saved pass-and-play game may not be the player whose turn it is, so cover the rack. */
+    private fun resumeHandoffSeatName(match: MatchState, mode: ConnectionMode): String? {
+        if (mode == ConnectionMode.FIREBASE_CLOUD || isRemoteTurnExchangeMode(mode)) return null
+        val active = match.activePlayerSeat
+        if (match.status != MatchStatus.IN_PROGRESS || active.kind != PlayerKind.HUMAN || isOtherDeviceHumanSeat(active)) return null
+        val humansOnThisPhone = match.seats.count { it.kind == PlayerKind.HUMAN && !isOtherDeviceHumanSeat(it) }
+        return active.displayName.takeIf { humansOnThisPhone > 1 }
+    }
+
     private fun loadSnapshotIntoActiveState(
         snap: ActiveMatchSnapshot,
         preloadedLexicon: CompositeLexicon? = null
@@ -866,10 +875,11 @@ class AppViewModel(
                 activeRuleset = ruleset,
                 activeMatch = applyActiveRackSortIfNeeded(snap.state),
                 draftPlacements = emptyList(),
+                draftBlankExchanges = emptyList(),
                 livePreview = null,
                 pendingBlankCoord = null,
                 pendingAmbiguousLoop = null,
-                handoffSeatName = null,
+                handoffSeatName = resumeHandoffSeatName(snap.state, restoredMode),
                 inspectedTile = null,
                 aiCommentary = null,
                 activeHint = null,
@@ -2607,6 +2617,7 @@ class AppViewModel(
                 lobbySeats = seatsNow.ifEmpty { match.seats },
                 activeMatch = applyActiveRackSortIfNeeded(match),
                 draftPlacements = emptyList(),
+                draftBlankExchanges = emptyList(),
                 livePreview = null,
                 selectedCursor = _uiState.value.selectedCursor ?: match.board.startZone.squares().first(),
                 handoffSeatName = null,
@@ -3443,7 +3454,7 @@ class AppViewModel(
             LobbyGameVariant.SHIFTY -> buildIsolatedShiftyRuleset(state)
             else -> state.activeRuleset.copy(shiftyIntervalTurns = 0)
         }
-        val ruleset = baseRuleset.copy(
+        val ruleset = Ruleset.withBagForSeats(baseRuleset, seats.size).copy(
             lexiconRefs = baseRuleset.lexiconRefs.map { lexiconRepo.resolveRefWithChecksum(it) }
         )
         if (session.verifyLexiconChecksums(ruleset, seats.map { it.playerId }).isNotEmpty()) {
@@ -3556,6 +3567,9 @@ class AppViewModel(
             activeSeries = BestOfSeriesState(opponentLabel = label, aiTier = clamped, targetWins = 2)
         )
         startQuickMatchVsAi(clamped, clearSeries = false)
+        _uiState.value = _uiState.value.let { state ->
+            state.copy(activeSeries = state.activeSeries?.copy(currentMatchId = state.activeMatch?.matchId))
+        }
     }
 
     /**
@@ -3675,6 +3689,7 @@ class AppViewModel(
             connectionMode = ConnectionMode.PASS_AND_PLAY,
             activeMatch = sortedState,
             draftPlacements = emptyList(),
+            draftBlankExchanges = emptyList(),
             livePreview = null,
             selectedCursor = sortedState.board.startZone.squares().first(),
             inspectedTile = null,
@@ -3757,7 +3772,7 @@ class AppViewModel(
             val seats = _uiState.value.lobbySeats.takeIf { it.size in 2..4 } ?: defaultLobbySeats(_uiState.value.profile)
             val isSoloLocalMatch = mode == ConnectionMode.PASS_AND_PLAY &&
                 seats.count { it.kind == PlayerKind.HUMAN } <= 1
-            val ruleset = if (isSoloLocalMatch) {
+            val timedRuleset = if (isSoloLocalMatch) {
                 baseRuleset.copy(
                     matchClock = applySoloTimerMultiplier(
                         clock = baseRuleset.matchClock,
@@ -3767,6 +3782,7 @@ class AppViewModel(
             } else {
                 baseRuleset
             }
+            val ruleset = Ruleset.withBagForSeats(timedRuleset, seats.size)
             if (mode != ConnectionMode.PASS_AND_PLAY && seats.count { it.kind == PlayerKind.HUMAN } < 2) {
                 val isSameRoom = mode == ConnectionMode.LAN_WIFI ||
                     mode == ConnectionMode.LOCAL_WEB_HOST ||
@@ -3824,6 +3840,7 @@ class AppViewModel(
             _uiState.value = _uiState.value.copy(
                 activeMatch = sortedState,
                 draftPlacements = emptyList(),
+                draftBlankExchanges = emptyList(),
                 livePreview = null,
                 selectedCursor = sortedState.board.startZone.squares().first(),
                 inspectedTile = null,
@@ -3911,14 +3928,16 @@ class AppViewModel(
             return
         }
 
-        val dist = LanguageRegistry.resolveTileDistribution(finished.ruleset)
-        val shuffledTiles = dist.expandToBagTiles().shuffled(Random.Default)
+        val ruleset = Ruleset.withBagForSeats(finished.ruleset, finished.seats.size)
+        val bagSeed = com.competitivewords.core.util.DeterministicTileBag.generateSeed()
         startMatchFromOrderedBag(
-            ruleset = finished.ruleset,
+            ruleset = ruleset,
             seats = finished.seats,
-            orderedBag = shuffledTiles,
+            orderedBag = com.competitivewords.core.util.DeterministicTileBag.initialBag(ruleset, bagSeed),
             isSameTilesReplay = false,
-            statusMsg = res().getString(R.string.status_rematch_started)
+            statusMsg = res().getString(R.string.status_rematch_started),
+            bagSeed = bagSeed,
+            follows = finished
         )
     }
 
@@ -3984,7 +4003,9 @@ class AppViewModel(
             seats = finished.seats,
             orderedBag = currentMatchInitialBag,
             isSameTilesReplay = true,
-            statusMsg = res().getString(R.string.replay_same_tiles_started)
+            statusMsg = res().getString(R.string.replay_same_tiles_started),
+            bagSeed = finished.bagSeed,
+            follows = finished
         )
     }
 
@@ -4015,9 +4036,26 @@ class AppViewModel(
         seats: List<PlayerSeat>,
         orderedBag: List<Tile>,
         isSameTilesReplay: Boolean,
-        statusMsg: String
+        statusMsg: String,
+        bagSeed: Long? = null,
+        follows: MatchState? = null
     ): Boolean {
         if (!DeterministicBagReplay.canReplay(orderedBag, ruleset, seats.size)) return false
+        // A rematch of a game sent by text, QR or NFC is sent the same way, from the same seat.
+        val remoteMode = _uiState.value.connectionMode.takeIf { follows != null && isRemoteTurnExchangeMode(it) }
+        val remoteSeat = if (remoteMode != null && follows != null) {
+            localRemoteSeatByMatchId[follows.matchId]
+                ?: follows.seats.firstOrNull {
+                    it.kind == PlayerKind.HUMAN && matchesLocalPlayerId(it.playerId, _uiState.value.profile.publicKeyHex)
+                }?.seatIndex
+                ?: resolveLocalRemoteSeatIndex(follows)
+        } else null
+        // Otherwise everyone plays on this phone, including anyone who had another device before.
+        val matchSeats = if (remoteMode != null) seats else seats.map { seat ->
+            if (seat.playerId.startsWith("nearby-human-") || seat.playerId.startsWith("remote-human-")) {
+                seat.copy(playerId = "local-human-${seat.seatIndex}")
+            } else seat
+        }
         synchronized(hostStateLock) {
             val lex = lexiconRepo.buildCompositeLexicon(
                 lexiconIds = ruleset.lexiconRefs.map { it.id },
@@ -4033,19 +4071,24 @@ class AppViewModel(
             val deal = DeterministicBagReplay.createMatchFromOrderedBag(
                 matchId = UUID.randomUUID().toString(),
                 ruleset = ruleset,
-                seats = seats,
+                seats = matchSeats,
                 orderedBag = orderedBag
             )
             localBagTiles = ArrayDeque(deal.remainingBag)
             currentMatchInitialBag = orderedBag.toList()
-            val state = applyActiveRackSortIfNeeded(deal.state)
+            val state = applyActiveRackSortIfNeeded(deal.state.copy(bagSeed = bagSeed))
+            if (remoteSeat != null) localRemoteSeatByMatchId[state.matchId] = remoteSeat
 
             _uiState.value = _uiState.value.copy(
-                connectionMode = ConnectionMode.PASS_AND_PLAY,
+                connectionMode = remoteMode ?: ConnectionMode.PASS_AND_PLAY,
                 activeRuleset = ruleset,
-                lobbySeats = seats,
+                lobbySeats = matchSeats,
+                activeSeries = _uiState.value.activeSeries?.let { series ->
+                    if (follows != null && series.includes(follows.matchId)) series.copy(currentMatchId = state.matchId) else series
+                },
                 activeMatch = state,
                 draftPlacements = emptyList(),
+                draftBlankExchanges = emptyList(),
                 livePreview = null,
                 selectedCursor = state.board.startZone.squares().first(),
                 pendingBlankCoord = null,
@@ -4483,6 +4526,18 @@ class AppViewModel(
         return seat.playerId.startsWith("web-") ||
             seat.playerId.startsWith("nearby-human-") ||
             seat.playerId.startsWith("remote-human-")
+    }
+
+    /**
+     * The seats played on this phone when two or more players of a multi-device match share it: the
+     * lobby creator and the players added there as "on this phone". Empty in every other case.
+     */
+    fun seatsSharingThisPhone(seats: List<PlayerSeat>, state: AppUiState = _uiState.value): Set<Int> {
+        val humans = seats.filter { it.kind == PlayerKind.HUMAN }
+        val own = humans.filter { matchesLocalPlayerId(it.playerId, state.profile.publicKeyHex) }
+        val sharing = humans.filter { it.playerId.startsWith("local-human-") }
+        if (own.isEmpty() || sharing.isEmpty() || humans.none { isOtherDeviceHumanSeat(it) }) return emptySet()
+        return (own + sharing).map { it.seatIndex }.toSet()
     }
 
     private fun resolveLocalRemoteSeatIndex(match: MatchState): Int {
@@ -5367,6 +5422,7 @@ class AppViewModel(
                     _uiState.value = state.copy(
                         activeMatch = sortedTicked,
                         draftPlacements = if (turnAdvanced || sortedTicked.status == MatchStatus.FINISHED) emptyList() else state.draftPlacements,
+                        draftBlankExchanges = if (turnAdvanced || sortedTicked.status == MatchStatus.FINISHED) emptyList() else state.draftBlankExchanges,
                         livePreview = if (turnAdvanced || sortedTicked.status == MatchStatus.FINISHED) null else state.livePreview,
                         pendingAmbiguousLoop = if (turnAdvanced || sortedTicked.status == MatchStatus.FINISHED) null else state.pendingAmbiguousLoop,
                         handoffSeatName = if (showHandoff) sortedTicked.activePlayerSeat.displayName else state.handoffSeatName,
@@ -5605,6 +5661,12 @@ class AppViewModel(
         _uiState.value = _uiState.value.copy(matchHistory = updated)
     }
 
+    fun deleteHistoryMatch(matchId: String) {
+        storage.deleteHistoryMatch(matchId)
+        refreshHistoryAndStats()
+        syncCloudBackupNow(showStatus = false)
+    }
+
     /** Optional passphrase chosen before the save picker opens; used once by [exportBackupToUri]. */
     private var pendingBackupExportPassphrase: CharArray? = null
 
@@ -5655,8 +5717,11 @@ class AppViewModel(
             } finally {
                 passphrase?.fill('\u0000')
             }
-            result.onSuccess {
-                postStatus(res().getString(R.string.backup_export_ok))
+            result.onSuccess { matchesWithoutReplay ->
+                postStatus(
+                    if (matchesWithoutReplay == 0) res().getString(R.string.backup_export_ok)
+                    else res().getString(R.string.backup_export_ok_trimmed, matchesWithoutReplay)
+                )
             }.onFailure { err ->
                 postStatus(res().getString(R.string.backup_error, err.message ?: "IO"))
             }
@@ -5975,6 +6040,7 @@ class AppViewModel(
         if (!isGrowingBoardNetworkSession(state)) {
             return session.activeSeatIndex
         }
+        session.activeSeatIndex.takeIf { it in seatsSharingThisPhone(session.seats, state) }?.let { return it }
         val bound = state.growingBoardLocalSeatIndex
         if (bound != null && bound in session.seats.indices) return bound
         val uid = authenticatedUid
@@ -6694,8 +6760,18 @@ class AppViewModel(
         if (seat.kind != PlayerKind.AI) return
         _uiState.value = state.copy(growingBoardBusy = true)
         viewModelScope.launch(Dispatchers.Default) {
-            val outcome = growingBoardCoordinator.stepAiTurn(session)
-            synchronized(gbStateLock) {
+            val next = growingBoardCoordinator.computeAiTurn(session)
+            val outcome = synchronized(gbStateLock) {
+                val current = _uiState.value.growingBoardSession
+                if (current !== session || next == null) {
+                    // The player left or changed the game during the search. Saving this move would bring
+                    // the old game back, so drop it; the screen asks again if it is still a computer's turn.
+                    if (current?.sessionId == session.sessionId) {
+                        _uiState.value = _uiState.value.copy(growingBoardBusy = false)
+                    }
+                    return@launch
+                }
+                val outcome = growingBoardCoordinator.persistComputedSession(next)
                 _uiState.value = _uiState.value.copy(
                     growingBoardSession = outcome.session,
                     growingBoardDrafts = emptyList(),
@@ -6707,6 +6783,7 @@ class AppViewModel(
                     savedGrowingBoardSlots = outcome.savedSlots,
                     growingBoardStats = outcome.stats ?: _uiState.value.growingBoardStats
                 )
+                outcome
             }
             propagateGrowingBoardUpdate(outcome.session)
         }
@@ -9163,6 +9240,15 @@ class AppViewModel(
             }
             return session.humanSeatIndex()
         }
+        session.activeSeatIndex.takeIf { it in seatsSharingThisPhone(session.seats, state) }?.let { return it }
+        return resolveItemModeOwnSeat(session, state)
+    }
+
+    /** This device's own seat in a multi-device match, whoever's turn it is. */
+    private fun resolveItemModeOwnSeat(
+        session: com.competitivewords.core.engine.ItemModeEngine.ItemModeSession,
+        state: AppUiState
+    ): Int {
         state.itemModeLocalSeatIndex?.takeIf { idx -> session.seats.any { it.seatIndex == idx } }?.let { return it }
         session.seats.firstOrNull {
             it.kind == PlayerKind.HUMAN && matchesLocalPlayerId(it.playerId, state.profile.publicKeyHex)
@@ -9179,7 +9265,7 @@ class AppViewModel(
         state: AppUiState = _uiState.value
     ): Int {
         if (state.itemModeConnectionMode == ConnectionMode.PASS_AND_PLAY) return session.humanSeatIndex()
-        return resolveItemModeViewingSeat(session, state)
+        return resolveItemModeOwnSeat(session, state)
     }
 
     fun isLocalItemModePlayersTurn(
@@ -9298,6 +9384,18 @@ class AppViewModel(
             broadcastLiveItemModeSync()
             schedulePendingItemModeAiTurnsIfNeeded()
         }
+    }
+
+    /** Who to hand the phone to before showing the next rack, when players of a multi-device match share it. */
+    private fun itemModeSharedPhoneHandoffName(
+        state: AppUiState,
+        next: com.competitivewords.core.engine.ItemModeEngine.ItemModeSession
+    ): String? {
+        if (next.isFinished || next.isFrenzyActive) return null
+        if (next.activeSeatIndex !in seatsSharingThisPhone(next.seats, state)) return null
+        val sameTurn = state.itemModeSession?.sessionId == next.sessionId &&
+            state.itemModeSession.activeSeatIndex == next.activeSeatIndex
+        return if (sameTurn) state.itemModeHandoffSeatName else next.activeSeat().displayName
     }
 
     fun dismissItemModeHandoff() {
@@ -9696,7 +9794,7 @@ class AppViewModel(
                 itemModeSession = hydrated,
                 itemModeConnectionMode = targetMode,
                 itemModeLocalSeatIndex = resolvedSeat,
-                itemModeHandoffSeatName = null,
+                itemModeHandoffSeatName = itemModeSharedPhoneHandoffName(_uiState.value, hydrated),
                 itemModeDrafts = emptyList(),
                 itemModeBlankExchanges = emptyList(),
                 itemModePreview = null,
@@ -9753,6 +9851,8 @@ class AppViewModel(
                 outcome.session.activeSeatIndex != prevActiveSeat
             ) {
                 outcome.session.activeSeat().displayName
+            } else if (state.itemModeConnectionMode != ConnectionMode.PASS_AND_PLAY) {
+                itemModeSharedPhoneHandoffName(state, outcome.session)
             } else {
                 state.itemModeHandoffSeatName
             }
@@ -11315,7 +11415,8 @@ class AppViewModel(
                 nonPlayTurnRecords = ms.turnHistory.filter { it.action !is com.competitivewords.core.model.TurnAction.PlayWords },
                 removedTiles = ms.removedTiles,
                 rulesetSnapshot = ms.ruleset,
-                seatsSnapshot = ms.seats
+                seatsSnapshot = ms.seats,
+                teamWon = next.teamResult()
             )
             val updatedHistory = storage.saveMatchHistoryEntry(entry)
             _uiState.value = _uiState.value.copy(

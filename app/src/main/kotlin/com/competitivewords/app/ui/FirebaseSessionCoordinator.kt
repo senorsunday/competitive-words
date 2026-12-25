@@ -545,7 +545,8 @@ class FirebaseSessionCoordinator(
 
     companion object {
         /** Shuffles and deals a new match for everyone in [room], seated in joining order. */
-        fun dealCloudMatch(room: MultiplayerRoomDoc, matchId: String, ruleset: Ruleset): ActiveMatchSnapshot {
+        fun dealCloudMatch(room: MultiplayerRoomDoc, matchId: String, chosenRuleset: Ruleset): ActiveMatchSnapshot {
+            val ruleset = Ruleset.withBagForSeats(chosenRuleset, room.members.size)
             val seats = room.members.mapIndexed { idx, member ->
                 PlayerSeat(
                     seatIndex = idx,

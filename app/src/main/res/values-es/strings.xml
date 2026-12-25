@@ -2522,5 +2522,8 @@
     <string name="match_menu_group_connection">Conexión</string>
     <string name="match_menu_group_help">Ayuda</string>
     <string name="quick_play_more_options">Más opciones</string>
+    <string name="history_delete_title">¿Eliminar esta partida?</string>
+    <string name="history_delete_body">«%1$s» se quitará de tu historial y tus estadísticas. No se puede deshacer.</string>
+    <string name="backup_export_ok_trimmed">Copia guardada. Por el límite de tamaño, las %1$d partidas más antiguas se guardaron con su resultado, pero sin repetición.</string>
 </resources>
 

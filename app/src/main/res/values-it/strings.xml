@@ -2522,5 +2522,8 @@
     <string name="match_menu_group_connection">Connessione</string>
     <string name="match_menu_group_help">Aiuto</string>
     <string name="quick_play_more_options">Altre opzioni</string>
+    <string name="history_delete_title">Eliminare questa partita?</string>
+    <string name="history_delete_body">«%1$s» verrà rimossa dalla cronologia e dalle statistiche. L\'operazione non può essere annullata.</string>
+    <string name="backup_export_ok_trimmed">Backup salvato. Per rispettare il limite di dimensione, le %1$d partite più vecchie sono state salvate con il risultato ma senza replay.</string>
 </resources>
 

@@ -362,19 +362,25 @@ internal class GrowingBoardCoordinator(
     fun persistComputedSession(next: GrowingBoardSession, persistLocally: Boolean = true): StepOutcome =
         finalizeIfNeeded(next, persistEveryTick = persistLocally)
 
-    fun stepAiTurn(session: GrowingBoardSession): StepOutcome {
-        if (session.isFinished) return StepOutcome(session, savedSlots = slotStorage.listSavedSummaries())
+    /** Plays the computer's turn without saving it; null when it isn't a computer's turn to play here. */
+    fun computeAiTurn(session: GrowingBoardSession): GrowingBoardSession? {
+        if (session.isFinished) return null
         val activeSeat = session.seats.getOrNull(session.activeSeatIndex)
         if (activeSeat == null || activeSeat.kind != PlayerKind.AI || !hasAllLexicons(session.ruleset)) {
-            return StepOutcome(session, savedSlots = slotStorage.listSavedSummaries())
+            return null
         }
         val lex = ensureLexicon(session.ruleset)
-        val next = GrowingBoardEngine.applyAiTurn(
+        return GrowingBoardEngine.applyAiTurn(
             session = session,
             seatIndex = session.activeSeatIndex,
             lexicon = lex,
             budgetMs = 650L
         )
+    }
+
+    fun stepAiTurn(session: GrowingBoardSession): StepOutcome {
+        val next = computeAiTurn(session)
+            ?: return StepOutcome(session, savedSlots = slotStorage.listSavedSummaries())
         return finalizeIfNeeded(next)
     }
 

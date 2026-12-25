@@ -131,7 +131,7 @@ object AiCommentaryEngine {
                 val rareLetter = findRarePlayedSymbol(afterBoard, placedCoords)
                 val blockedTw = didBlockOrClaimTripleWord(prevBoard, afterBoard, placedCoords, mysteryBonuses)
                 val openedTw = didOpenUnusedTripleWord(prevBoard, afterBoard, placedCoords, mysteryBonuses)
-                val isBingo = action.placements.size == ruleset.rackSize
+                val isBingo = action.placements.size >= ruleset.rackSize
                 val isHugeScore = !isBingo && turnRecord.scoreDelta >= 35
                 val usedDoubleWord = turnRecord.turnNumber > 1 &&
                     placedCoords.any { prevBoard.bonusAt(it) == BonusSquareType.DOUBLE_WORD }

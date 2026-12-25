@@ -208,12 +208,31 @@ object AiPlayerEngine {
         lexicon.root
         val allAnchors = BoardGeometry.findAnchorSquares(publicState.board)
         if (allAnchors.isEmpty()) return LegalPlaySearch.NONE
+        val first = searchLegalPlayOnce(publicState, seatIndex, lexicon, activeSymbols, allAnchors, budgetMs)
+        if (first == LegalPlaySearch.FOUND || !publicState.ruleset.allowStealBlank) return first
+        // The only word left may need a blank taken from the board.
+        val stealable = MatchEngine.findStealableBlanks(publicState.board, rack)
+        if (stealable.isEmpty()) return first
+        val (stolenBoard, stolenRack) = MatchEngine.applyBlankExchanges(publicState.board, rack, stealable) ?: return first
+        val stolenState = publicState.copy(board = stolenBoard, racks = mapOf(seatIndex to stolenRack))
+        val withSteal = searchLegalPlayOnce(stolenState, seatIndex, lexicon, activeSymbols, allAnchors, budgetMs)
+        return if (withSteal == LegalPlaySearch.NONE) first else withSteal
+    }
+
+    private fun searchLegalPlayOnce(
+        publicState: MatchState,
+        seatIndex: Int,
+        lexicon: CompositeLexicon,
+        activeSymbols: List<String>,
+        allAnchors: List<Coord>,
+        budgetMs: Long
+    ): LegalPlaySearch {
         val deadlineNs = AiPlayerEngine.searchNowNs() + budgetMs * 1_000_000L
         val blankChoices = prioritizeBlankSymbols(activeSymbols)
         val genResult = MoveGenerator(
             state = publicState,
             seatIndex = seatIndex,
-            rack = rack,
+            rack = publicState.racks[seatIndex].orEmpty(),
             lexicon = lexicon,
             blankChoices = blankChoices,
             limits = MoveGenerator.Limits.UNLIMITED,
@@ -1612,7 +1631,7 @@ object AiPlayerEngine {
             mainRank: Int,
             isClosedLoop: Boolean
         ) {
-            val bingo = if (placed.size == rackSize) fullRackBonus else 0
+            val bingo = if (placed.size >= rackSize) fullRackBonus else 0
             val axisHasOpposite = (axis == Axis.HORIZONTAL && allowReverseH) || (axis == Axis.VERTICAL && allowReverseV)
             val houseMult = if (trackWordSymbols && axisHasOpposite) bidirectionalMultiplier() else 1
             val quickScore = mainLetterSum * mainWordMult * houseMult + crossWordTotal + bingo

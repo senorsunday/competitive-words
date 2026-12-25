@@ -2530,6 +2530,9 @@
     <string name="match_menu_group_connection">Connection</string>
     <string name="match_menu_group_help">Help</string>
     <string name="quick_play_more_options">More options</string>
+    <string name="history_delete_title">Delete this match?</string>
+    <string name="history_delete_body">\'%1$s\' will be removed from your history and stats. This cannot be undone.</string>
+    <string name="backup_export_ok_trimmed">Backup saved. To fit the size limit, the %1$d oldest matches were saved with their results but without their replays.</string>
 </resources>
 
 

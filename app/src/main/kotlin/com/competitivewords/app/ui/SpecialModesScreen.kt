@@ -173,7 +173,8 @@ fun SpecialModesScreen(
                 nonPlayTurnRecords = ms.turnHistory.filter { it.action !is com.competitivewords.core.model.TurnAction.PlayWords },
                 removedTiles = ms.removedTiles,
                 rulesetSnapshot = ms.ruleset,
-                seatsSnapshot = ms.seats
+                seatsSnapshot = ms.seats,
+                teamWon = session.teamResult()
             )
         }
         ReplayExportDialog(

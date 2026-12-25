@@ -69,11 +69,17 @@ data class MatchHistoryEntry(
     val removedTiles: List<RemovedTileRecord> = emptyList(),
     /** Seats that resigned or ran out of time, so they can't be counted as winners. */
     val resignedSeats: Set<Int> = nonPlayTurnRecords.orEmpty()
-        .filter { it.action is TurnAction.Resign }.map { it.seatIndex }.toSet()
+        .filter { it.action is TurnAction.Resign }.map { it.seatIndex }.toSet(),
+    /** Co-op games are won or lost by everyone together, whoever scored more; null when players competed. */
+    val teamWon: Boolean? = null
 ) {
     /** Seats that finished first; more than one when tied. */
     val winningSeats: Set<Int>
-        get() = MatchStandings.winningSeats(finalScores, resignedSeats)
+        get() = when (teamWon) {
+            null -> MatchStandings.winningSeats(finalScores, resignedSeats)
+            true -> finalScores.keys - resignedSeats
+            false -> emptySet()
+        }
 
     /**
      * Whether the match may change the Elo rating as far as cheating goes: against other people only a
@@ -929,10 +935,18 @@ class LocalStorageRepository(
                     }.orEmpty(),
                     scoreAdjustments = decodeScoreAdjustments(o.optJSONArray("scoreAdj")),
                     removedTiles = decodeRemovedTiles(o.optJSONArray("removed")),
-                    resignedSeats = decodeResignedSeats(o)
+                    resignedSeats = decodeResignedSeats(o),
+                    teamWon = decodeTeamWon(o)
                 )
             }
         }.getOrDefault(emptyList())
+    }
+
+    /** Co-op Crossword wins saved before "teamWon" was stored still say so in their end reason. */
+    private fun decodeTeamWon(entry: JSONObject): Boolean? = when {
+        entry.has("teamWon") -> entry.optBoolean("teamWon")
+        entry.optString("reason").matches(COOP_WIN_REASON) -> true
+        else -> null
     }
 
     /** Entries saved before "resigned" was stored still list the resignation among their turns. */
@@ -1021,6 +1035,13 @@ class LocalStorageRepository(
         return updated
     }
 
+    fun deleteHistoryMatch(matchId: String): List<MatchHistoryEntry> {
+        val existing = loadHistory()
+        val updated = existing.filterNot { it.matchId == matchId }
+        if (updated.size != existing.size) writeHistoryEntries(updated)
+        return updated
+    }
+
     fun attachMissedPlaysToHistory(matchId: String, highlights: List<MatchCoach.MissedPlayHighlight>) {
         if (highlights.isEmpty()) return
         val existing = loadHistory()
@@ -1066,6 +1087,7 @@ class LocalStorageRepository(
                     e.cloudRoomId?.let { put("cloudRoomId", it) }
                     if (e.eloFrozen) put("eloFrozen", true)
                     if (e.cheatProof) put("cheatProof", true)
+                    e.teamWon?.let { put("teamWon", it) }
                     e.nonPlayTurnRecords?.let { put("nonPlayRecords", encodeNonPlayTurnRecords(it)) }
                     if (e.resignedSeats.isNotEmpty()) put("resigned", JSONArray(e.resignedSeats.toList()))
                     if (e.scoreAdjustments.isNotEmpty()) put("scoreAdj", encodeScoreAdjustments(e.scoreAdjustments))
@@ -1078,7 +1100,7 @@ class LocalStorageRepository(
                 })
             }
         }
-        writeAtomic(historyFile, arr.toString(2))
+        writeAtomic(historyFile, arr.toString())
     }
 
     private fun encodeMissedPlays(highlights: List<MatchCoach.MissedPlayHighlight>): JSONArray = JSONArray().apply {
@@ -2663,7 +2685,50 @@ class LocalStorageRepository(
             if (itemModeProgressFile.exists()) try { put("itemModeProgress", JSONObject(itemModeProgressFile.readText())) } catch (_: Throwable) {}
             if (customThemesFile.exists()) try { put("customThemes", JSONArray(customThemesFile.readText())) } catch (_: Throwable) {}
         }
-        return bundle.toString(2)
+        return bundle.toString()
+    }
+
+    /** A backup file's text, and how many matches had to be saved without their replay to fit the size limit. */
+    data class SizedBackup(val json: String, val matchesWithoutReplay: Int)
+
+    /**
+     * [exportBackupJson] kept within [maxBytes], the most a restore accepts. When it is too big, the oldest
+     * matches keep their result but lose the board and turns; favourites lose theirs last.
+     */
+    fun exportBackupWithin(maxBytes: Int, keyPassphrase: CharArray? = null): SizedBackup {
+        val full = exportBackupJson(keyPassphrase = keyPassphrase)
+        var excess = full.toByteArray(Charsets.UTF_8).size - maxBytes
+        if (excess <= 0) return SizedBackup(full, 0)
+        val bundle = JSONObject(full)
+        val history = bundle.optJSONArray("history") ?: return SizedBackup(full, 0)
+        val oldestFirst = history.length() - 1 downTo 0
+        val (favourites, others) = oldestFirst.partition { history.getJSONObject(it).optBoolean("isFavorite", false) }
+        var trimmed = 0
+        for (index in others + favourites) {
+            if (excess <= 0) break
+            val entry = history.getJSONObject(index)
+            val before = entry.toString().toByteArray(Charsets.UTF_8).size
+            val resigned = decodeResignedSeats(entry)
+            REPLAY_DETAIL_KEYS.forEach { entry.remove(it) }
+            if (resigned.isNotEmpty()) entry.put("resigned", JSONArray(resigned.toList()))
+            val saved = before - entry.toString().toByteArray(Charsets.UTF_8).size
+            if (saved <= 0) continue
+            excess -= saved
+            trimmed++
+        }
+        return SizedBackup(bundle.toString(), trimmed)
+    }
+
+    /** A large backup leaves out the oldest replays; keep the ones this phone still has. */
+    private fun keepLocalReplays(restored: JSONArray) {
+        val local = runCatching { JSONArray(historyFile.readText()) }.getOrNull() ?: return
+        val localById = (0 until local.length()).mapNotNull { local.optJSONObject(it) }.associateBy { it.optString("matchId") }
+        for (i in 0 until restored.length()) {
+            val entry = restored.optJSONObject(i) ?: continue
+            if (entry.has("playRecords")) continue
+            val mine = localById[entry.optString("matchId")] ?: continue
+            REPLAY_DETAIL_KEYS.forEach { key -> if (mine.has(key)) entry.put(key, mine.get(key)) }
+        }
     }
 
     /**
@@ -2760,7 +2825,8 @@ class LocalStorageRepository(
                     loadOrCreateProfile().publicKeyHex
                 )
             }
-            stage(historyFile, arr.toString(2))
+            keepLocalReplays(arr)
+            stage(historyFile, arr.toString())
             sections++
         }
         o.optJSONObject("dailyProgress")?.let { dp ->
@@ -2975,6 +3041,7 @@ class LocalStorageRepository(
                             if (src.optBoolean("usedHints", false)) put("usedHints", true)
                             if (src.optBoolean("eloFrozen", false)) put("eloFrozen", true)
                             if (src.optBoolean("cheatProof", false)) put("cheatProof", true)
+                            decodeTeamWon(src)?.let { put("teamWon", it) }
                         })
                     }
                     put("history", compactHistory)
@@ -3341,6 +3408,14 @@ class LocalStorageRepository(
         const val MAX_SAVED_IN_PROGRESS_MATCHES = 8
         private const val MAX_APPLIED_ACHIEVEMENT_UPDATES = 64
         private const val MAX_JSON_FILE_BYTES = 16L * 1024L * 1024L
+        private val COOP_WIN_REASON = Regex("Team reached \\d+ points!")
+
+        /** What a saved match needs for its replay and exports, but not for its result or the stats. */
+        private val REPLAY_DETAIL_KEYS = listOf(
+            "board", "turnSummaries", "playRecords", "nonPlayRecords", "initialBag", "rulesetSnap",
+            "seatsSnap", "missedPlays", "scoreAdj", "removed", "shiftHistory"
+        )
+
         private const val MAX_IMPORT_BACKUP_CHARS = 10 * 1024 * 1024
         private const val MAX_SMALL_FILE_BYTES = 256L * 1024L
         private val PLAYER_KEY = Regex("[0-9a-fA-F]{64,}")

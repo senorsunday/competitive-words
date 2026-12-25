@@ -2520,5 +2520,8 @@
     <string name="match_menu_group_connection">Verbinding</string>
     <string name="match_menu_group_help">Hulp</string>
     <string name="quick_play_more_options">Meer opties</string>
+    <string name="history_delete_title">Deze partij verwijderen?</string>
+    <string name="history_delete_body">\'%1$s\' wordt uit je geschiedenis en statistieken verwijderd. Dit kan niet ongedaan worden gemaakt.</string>
+    <string name="backup_export_ok_trimmed">Back-up opgeslagen. Vanwege de maximale grootte zijn de %1$d oudste partijen opgeslagen met resultaat, maar zonder replay.</string>
 </resources>
 
