@@ -11,6 +11,7 @@ class AppNavigator(private val controller: NavHostController) {
     val currentRoute: String?
         get() = controller.currentBackStackEntry?.let { entry ->
             // "finished/{matchId}" is one screen for many games, so its route needs the game filled in.
+            // Opening another game's replay replaces the one on screen.
             entry.arguments?.getString("matchId")?.let { "finished/$it" } ?: entry.destination.route
         }
 

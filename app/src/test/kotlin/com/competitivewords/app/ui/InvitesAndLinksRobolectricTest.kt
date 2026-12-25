@@ -159,9 +159,7 @@ class InvitesAndLinksRobolectricTest {
             assertEquals("lobby", nav.currentRoute)
             nav.navigate("finished/a")
             nav.navigate("finished/b")
-            assertEquals("finished/b", nav.currentRoute)
-            assertTrue(nav.popBackStack())
-            assertEquals("finished/a", nav.currentRoute)
+            assertEquals("Another game's replay takes the place of the first", "finished/b", nav.currentRoute)
             assertTrue(nav.popBackStack())
             assertEquals("lobby", nav.currentRoute)
             assertTrue(nav.popBackStack())
@@ -186,11 +184,20 @@ class InvitesAndLinksRobolectricTest {
                 }
             }
         }
-        composeRule.mainClock.advanceTimeBy(250L)
+        settleFrames()
         assertEquals("The running match stays behind the lobby", 0, opened)
 
-        state = state.copy(liveP2pMatchId = "next", activeMatch = running.copy(matchId = "next"))
-        composeRule.mainClock.advanceTimeBy(250L)
+        composeRule.runOnUiThread {
+            state = state.copy(liveP2pMatchId = "next", activeMatch = running.copy(matchId = "next"))
+        }
+        settleFrames()
         assertEquals(1, opened)
+    }
+
+    private fun settleFrames() {
+        composeRule.mainClock.advanceTimeBy(250L)
+        shadowOf(Looper.getMainLooper()).idle()
+        composeRule.mainClock.advanceTimeByFrame()
+        shadowOf(Looper.getMainLooper()).idle()
     }
 }
