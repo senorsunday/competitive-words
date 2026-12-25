@@ -34,7 +34,12 @@ sealed class PeerMessage {
     data class RulesetSync(
         val matchId: String,
         val ruleset: Ruleset,
-        val seats: List<PlayerSeat>
+        val seats: List<PlayerSeat>,
+        /**
+         * Set by creators whose app keeps challenges and the catch-up blank in step on every phone.
+         * Older builds leave it out, so their matches can't use those rules.
+         */
+        val liveRules: Boolean = false
     ) : PeerMessage()
 
     // Mental Poker initial setup
@@ -97,7 +102,21 @@ sealed class PeerMessage {
         val record: TurnRecord,
         val playedSlotRevealKeysHex: Map<Int, String> = emptyMap(), // slotId -> player's inverse key
         val playedTileSlots: Map<Int, Int> = emptyMap(),            // tileId -> slotId
-        val drawnCount: Int = 0
+        val drawnCount: Int = 0,
+        /**
+         * Challenges resolved before this turn. A challenge can leave the turn number unchanged, so a peer
+         * that hasn't seen it yet needs this to know the turn is early.
+         */
+        val challengesResolved: Int = 0
+    ) : PeerMessage()
+
+    /** The active player challenges the last play. Every peer judges it with the match's own dictionary. */
+    data class ChallengeBroadcast(
+        val matchId: String,
+        val challengerSeatIndex: Int,
+        val turnNumber: Int,
+        val timestampEpochMs: Long,
+        val signatureHex: String = ""
     ) : PeerMessage()
 
     // Voluntary resignation: releases all remaining undrawn per-slot keys so 3-4 player Matches continue

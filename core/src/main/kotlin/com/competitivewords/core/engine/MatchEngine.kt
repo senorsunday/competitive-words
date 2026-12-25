@@ -159,7 +159,9 @@ object MatchEngine {
 
         val currentRack = state.racks[seatIdx] ?: return state
         // Cap bonus rack size to rackSize + 1 so repeated triggers don't flood a rack.
-        if (currentRack.size > state.ruleset.rackSize) return state
+        // Count from rackCounts: in a live match each phone sees only its own rack, and all must agree.
+        val heldCount = state.rackCounts[seatIdx] ?: currentRack.size
+        if (heldCount > state.ruleset.rackSize) return state
         val cooldownTurns = maxOf(2, otherActiveSeats.size + 1)
         val lastTriggered = state.handicapLastTriggeredTurnBySeat[seatIdx]
         if (lastTriggered != null && (state.turnNumber - lastTriggered) < cooldownTurns) return state
@@ -174,7 +176,7 @@ object MatchEngine {
             put(seatIdx, currentRack + bonusBlank)
         }
         val updatedCounts = state.rackCounts.toMutableMap().apply {
-            put(seatIdx, (state.rackCounts[seatIdx] ?: currentRack.size) + 1)
+            put(seatIdx, heldCount + 1)
         }
         return state.copy(
             racks = updatedRacks,
@@ -684,6 +686,15 @@ object MatchEngine {
         return moverCount == 0
     }
 
+    /** True when a computer is up and the last play has a word its dictionary doesn't know: it challenges. */
+    fun shouldComputerChallenge(state: MatchState): Boolean {
+        if (state.status != MatchStatus.IN_PROGRESS) return false
+        val pending = state.pendingChallenge ?: return false
+        return state.activePlayerSeat.kind == PlayerKind.AI &&
+            pending.moverSeatIndex != state.activeSeatIndex &&
+            pending.unverifiedWords.isNotEmpty()
+    }
+
     /** Accepts a pending going-out play and ends the match with it, as an unchallenged play would. */
     fun acceptGoingOutPlay(state: MatchState): MatchState {
         require(isGoingOutChallengePending(state)) { "No going-out play is waiting for a challenge" }
@@ -706,13 +717,10 @@ object MatchEngine {
         val seat = pending.handicapGrantSeatIndex ?: return state
         val tileId = pending.handicapGrantTileId ?: return state
         val rack = state.racks[seat]
-        val rackHadTile = rack != null && rack.any { it.id == tileId }
-        val racks = if (rackHadTile) state.racks + (seat to rack.filterNot { it.id == tileId }) else state.racks
-        val counts = if (rackHadTile) {
-            state.rackCounts + (seat to ((state.rackCounts[seat] ?: rack.size) - 1).coerceAtLeast(0))
-        } else {
-            state.rackCounts
-        }
+        val racks = if (rack != null) state.racks + (seat to rack.filterNot { it.id == tileId }) else state.racks
+        // The seat hasn't moved since the grant, so it still holds the blank even where its rack is hidden.
+        val count = state.rackCounts[seat] ?: rack?.size
+        val counts = if (count != null) state.rackCounts + (seat to (count - 1).coerceAtLeast(0)) else state.rackCounts
         val prev = pending.handicapPrevTriggeredTurn
         val triggered = if (prev == null) {
             state.handicapLastTriggeredTurnBySeat - seat

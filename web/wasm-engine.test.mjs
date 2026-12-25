@@ -2010,6 +2010,35 @@ test('PR #3 CodeRabbit Wasm fixes: board pattern export/import, zero-blank dist,
   assert.equal(challRes.state.board.tiles.length, 0, 'Upheld challenge must retract tiles from board');
   assert.equal(challRes.state.remainingBagCount, bagBefore, 'Upheld challenge must restore drawn tiles to bag');
 
+  // The computer challenges a fake word by itself, then still takes its own turn
+  const vsAi = j(api.startMode(JSON.stringify({
+    gameMode: 'STANDARD',
+    mode: 'SOLO_VS_AI',
+    playerCount: 2,
+    language: 'en',
+    seed: 904,
+    customRuleset: JSON.stringify({ id: 'challenge-ai', name: 'Challenge AI', challengePolicy: 'DOUBLE_CHALLENGE' })
+  })));
+  assert.equal(vsAi.ok, true);
+  assert.equal(vsAi.state.seats[1].kind, 'AI');
+  const mid = Math.floor(vsAi.state.board.width / 2);
+  const letters = vsAi.state.rack.filter((t) => !t.isBlank).slice(0, 5);
+  const fake = j(api.applySeatAction(0, JSON.stringify({
+    type: 'PLAY',
+    placements: letters.map((t, i) => ({ x: mid + i, y: mid, tileId: t.id }))
+  })));
+  assert.equal(fake.ok, true, fake.error);
+  const aiChallenge = j(api.computeAiTurn(250));
+  assert.equal(aiChallenge.decisionKind, 'CHALLENGE');
+  assert.equal(aiChallenge.state.board.tiles.length, 0, 'The fake word must come off the board');
+  assert.equal(aiChallenge.state.scores?.[0] ?? aiChallenge.state.seats[0].score ?? 0, 0);
+  assert.equal(aiChallenge.state.remainingBagCount, vsAi.state.remainingBagCount);
+  assert.equal(aiChallenge.state.activeSeatIndex, 1, 'The computer still has its turn');
+  const aiMove = j(api.computeAiTurn(250));
+  assert.equal(aiMove.ok, true);
+  assert.notEqual(aiMove.decisionKind, 'CHALLENGE');
+  assert.equal(aiMove.state.activeSeatIndex, 0);
+
   // 7. Strict JSON board row validation rejects non-string tokens (e.g. numbers)
   const badNumRows = j(api.parseBoardPattern('{"rows":[4444,4444,4444,4444]}'));
   assert.equal(badNumRows.ok, false, 'JSON board rows with numeric elements must be rejected');

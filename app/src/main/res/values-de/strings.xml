@@ -194,6 +194,7 @@
     <string name="lobby_same_room_min_humans_warning">Im selben Raum sind mindestens 2 menschliche Spieler erforderlich. Füge oben einen Spieler in der Nähe oder lokal hinzu.</string>
     <string name="lobby_remote_min_humans_warning">Für das Fernspiel sind mindestens 2 menschliche Spieler erforderlich. Füge oben einen Fern- oder lokalen Spieler hinzu.</string>
     <string name="lobby_live_connect_everyone">Zum Starten muss jeder andere Spieler mit einem eigenen Handy verbunden sein. Entferne Computerspieler und alle, die dieses Handy mitbenutzen.</string>
+    <string name="lobby_live_update_needed">Für Anfechtungen und den Aufhol-Joker braucht jedes Handy die neueste Version der App. Bitte die anderen Spieler, sie zu aktualisieren, und versuche es dann erneut.</string>
     <string name="sync_live_cannot_move">Eine Live-Partie kann nicht in die Cloud verschoben werden. Beende sie über diese Verbindung.</string>
     <string name="lobby_start_game">Spiel starten</string>
     <string name="ai_dialog_title">Computer-Spieler (Platz %1$d)</string>
@@ -535,6 +536,8 @@
     <string name="match_challenge_btn">Anfechten</string>
     <string name="status_challenge_upheld">Anfechtung erfolgreich! %1$s nicht im Wörterbuch — Zug zurückgenommen.</string>
     <string name="status_challenge_failed_turn">Anfechtung fehlgeschlagen — alle Wörter gültig! Du verlierst deinen Zug.</string>
+    <string name="status_challenge_failed_other">Anfechtung von %1$s fehlgeschlagen — alle Wörter gültig! Der Zug ist verloren.</string>
+    <string name="match_live_draw_waits">Du ziehst neue Steine, sobald der nächste Spieler deinen Zug akzeptiert.</string>
     <string name="status_challenge_failed_pts">Anfechtung fehlgeschlagen — Wörter gültig! %1$s erhält +5 Pkt.</string>
     <string name="home_daily_title">Tägliche Herausforderung</string>
     <string name="home_daily_meta">%1$s • Abgeschlossen: %2$d • Bestwert: %3$d Pkt</string>
@@ -2439,7 +2442,7 @@
     <string name="growing_board_switch_save_failed">Das aktuelle Spiel konnte auf diesem Gerät nicht gespeichert werden und bleibt daher geöffnet. Versuche es gleich noch einmal.</string>
     <string name="growing_hard_finish_publish_failed">Das Endergebnis konnte nicht in der Cloud gespeichert werden, daher sehen andere Spieler eventuell nicht, dass das Spiel vorbei ist.</string>
     <string name="cloud_room_connection_lost">Die Verbindung zu diesem Online-Spiel wurde unterbrochen. Öffne es erneut, um dich wieder zu verbinden.</string>
-    <string name="status_p2p_swap_reclaimed_blank">Einen Jokerstein, den du vom Brett zurückgenommen hast, kannst du in diesem Spiel nicht tauschen.</string>
+    <string name="status_p2p_swap_reclaimed_blank">Dieser Jokerstein kann in diesem Spiel nicht getauscht werden.</string>
     <string name="web_host_cert_note">Die Browser der Gäste warnen, dass das Zertifikat dieser Seite nicht vertrauenswürdig ist, weil dieses Telefon es erstellt hat. Damit sie sicher sind, dieses Telefon erreicht zu haben, sollte der Zertifikat-Fingerabdruck im Browser hiermit übereinstimmen:</string>
     <string name="status_web_https_unavailable">Eine sichere Verbindung konnte nicht eingerichtet werden, daher ist die WLAN-Spielseite nicht verschlüsselt. Hoste nur in einem Netzwerk, dem du vertraust.</string>
     <string name="status_p2p_tile_bag_tampered">Das Gerät eines anderen Spielers hat einen Buchstabenbeutel gesendet, der die Fairnessprüfung nicht bestanden hat. Dieses Spiel kann nicht weitergehen. Starte ein neues Spiel.</string>

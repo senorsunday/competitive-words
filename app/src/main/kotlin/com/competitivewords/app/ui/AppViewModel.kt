@@ -3326,6 +3326,14 @@ class AppViewModel(
                 postStatus(res().getString(R.string.status_p2p_tile_bag_tampered))
             }
         }
+        session.setChallengeListener { result ->
+            viewModelScope.launch(Dispatchers.Main) { announceLiveChallenge(session, result) }
+        }
+        session.setOutdatedPeerListener {
+            viewModelScope.launch(Dispatchers.Main) {
+                postStatus(res().getString(R.string.lobby_live_update_needed))
+            }
+        }
         var shownMatchId: String? = null
         session.addStateListener { updated ->
             if (updated.matchId != shownMatchId) {
@@ -3351,6 +3359,26 @@ class AppViewModel(
         }
         p2pSession = session
         session.sendLobbyHello()
+    }
+
+    /** Says on every phone how a challenge in a live match turned out. */
+    private fun announceLiveChallenge(session: P2pMatchSession, result: P2pMatchSession.ChallengeResult) {
+        val match = _uiState.value.activeMatch ?: return
+        if (match.matchId != result.matchId || liveSessionFor(match) !== session) return
+        fun nameOf(seatIndex: Int) = match.seats.getOrNull(seatIndex)?.displayName ?: "Player"
+        val challengerIsLocal = match.seats.getOrNull(result.challengerSeatIndex)?.playerId == session.profile.publicKeyHex
+        if (sfxEnabled()) {
+            if (result.upheld) GameSoundEffects.playWordScored(false) else GameSoundEffects.playInvalidMove()
+        }
+        postStatus(
+            when {
+                result.upheld -> res().getString(R.string.status_challenge_upheld, result.invalidWords.joinToString(", "))
+                match.ruleset.challengePolicy == ChallengePolicy.FIVE_POINT_PENALTY ->
+                    res().getString(R.string.status_challenge_failed_pts, nameOf(result.moverSeatIndex))
+                challengerIsLocal -> res().getString(R.string.status_challenge_failed_turn)
+                else -> res().getString(R.string.status_challenge_failed_other, nameOf(result.challengerSeatIndex))
+            }
+        )
     }
 
     /** Clears what the screen kept from an earlier game before a live match takes it over. */
@@ -3416,13 +3444,15 @@ class AppViewModel(
             else -> state.activeRuleset.copy(shiftyIntervalTurns = 0)
         }
         val ruleset = baseRuleset.copy(
-            lexiconRefs = baseRuleset.lexiconRefs.map { lexiconRepo.resolveRefWithChecksum(it) },
-            // The live tile bag can't hand out the catch-up blank yet.
-            handicapBlankDeficit = 0
+            lexiconRefs = baseRuleset.lexiconRefs.map { lexiconRepo.resolveRefWithChecksum(it) }
         )
         if (session.verifyLexiconChecksums(ruleset, seats.map { it.playerId }).isNotEmpty()) {
             session.sendLobbyHello()
             postStatus(res().getString(R.string.fb_status_syncing_lexicons))
+            return
+        }
+        if (session.peersTooOldFor(ruleset, seats.map { it.playerId }).isNotEmpty()) {
+            postStatus(res().getString(R.string.lobby_live_update_needed))
             return
         }
         viewModelScope.launch(Dispatchers.Default) {
@@ -3668,6 +3698,11 @@ class AppViewModel(
         synchronized(hostStateLock) {
             val match = _uiState.value.activeMatch ?: return
             if (!isLocalHumansTurn(match)) return
+            val liveSession = liveSessionFor(match)
+            if (liveSession != null) {
+                liveSession.submitLocalChallenge(match.activeSeatIndex)
+                return
+            }
             val (_, msg) = resolveChallengeInternal(match.activeSeatIndex)
             postStatus(msg)
         }
@@ -3686,6 +3721,8 @@ class AppViewModel(
             val pool = (localBagTiles.toList() + outcome.returnedDrawnTilesToBag).shuffled(Random.Default)
             localBagTiles = ArrayDeque(pool)
         }
+        // A voided play isn't a turn to coach.
+        if (outcome.upheld) soloHumanTurnSnapshots.removeAll { it.turnNumber == pending.turnNumber }
         val msg = when {
             outcome.upheld -> {
                 if (sfxEnabled()) GameSoundEffects.playWordScored(false)
@@ -5406,6 +5443,21 @@ class AppViewModel(
         if (match.status != MatchStatus.IN_PROGRESS) return
         val activeSeat = match.activePlayerSeat
         if (activeSeat.kind != PlayerKind.AI) return
+
+        if (MatchEngine.shouldComputerChallenge(match)) {
+            viewModelScope.launch {
+                // Leave the play on screen for a moment, so its removal can be followed.
+                delay(COMPUTER_CHALLENGE_DELAY_MS)
+                synchronized(hostStateLock) {
+                    val current = _uiState.value.activeMatch ?: return@launch
+                    if (current.matchId != match.matchId || current.turnNumber != match.turnNumber) return@launch
+                    if (!MatchEngine.shouldComputerChallenge(current)) return@launch
+                    // Resolving it brings the computer's own turn up next.
+                    resolveChallengeInternal(current.activeSeatIndex)
+                }
+            }
+            return
+        }
 
         viewModelScope.launch {
             val activeSymbols = LanguageRegistry.resolveTileDistribution(match.ruleset).nonBlankSymbols
@@ -11857,6 +11909,9 @@ class AppViewModel(
     }
 
     companion object {
+        /** How long a fake word stays on the board before the computer challenges it. */
+        private const val COMPUTER_CHALLENGE_DELAY_MS = 700L
+
         /**
          * The lobby's seats for a live match: this phone in its seat and one connected phone in each other.
          * Null unless every other seat is a person on a phone of their own that is connected.

@@ -194,6 +194,7 @@
     <string name="lobby_same_room_min_humans_warning">同室对战至少需要 2 位真人玩家。请在上方添加附近或本地玩家。</string>
     <string name="lobby_remote_min_humans_warning">远程对战至少需要 2 位真人玩家。请在上方添加远程或本地玩家。</string>
     <string name="lobby_live_connect_everyone">开始之前，其他每位玩家都必须用自己的手机连接。请移除电脑玩家和共用此手机的玩家。</string>
+    <string name="lobby_live_update_needed">使用质疑和补发百搭牌时，每部手机都需要安装最新版应用。请让其他玩家更新后再试。</string>
     <string name="sync_live_cannot_move">实时对局无法移到云端。请在当前连接上完成对局。</string>
     <string name="lobby_start_game">开始游戏</string>
     <string name="ai_dialog_title">电脑玩家（座位 %1$d）</string>
@@ -535,6 +536,8 @@
     <string name="match_challenge_btn">质疑</string>
     <string name="status_challenge_upheld">质疑成功！%1$s 不在词典中 — 已撤回该步。</string>
     <string name="status_challenge_failed_turn">质疑失败 — 所有词均有效！你失去本回合。</string>
+    <string name="status_challenge_failed_other">%1$s 质疑失败 — 所有词均有效！对方失去本回合。</string>
+    <string name="match_live_draw_waits">下一位玩家接受你的出牌后，你会抽取新字牌。</string>
     <string name="status_challenge_failed_pts">质疑失败 — 词语均有效！%1$s 获得 +5 分。</string>
     <string name="home_daily_title">每日同种挑战</string>
     <string name="home_daily_meta">%1$s • 已完成：%2$d • 最高：%3$d 分</string>
@@ -2437,7 +2440,7 @@
     <string name="growing_board_switch_save_failed">无法在本设备上保存当前游戏，因此它仍保持打开。请稍后再试。</string>
     <string name="growing_hard_finish_publish_failed">无法将最终结果保存到云端，其他玩家可能看不到游戏已结束。</string>
     <string name="cloud_room_connection_lost">与此在线游戏的连接已断开。请重新打开以重新连接。</string>
-    <string name="status_p2p_swap_reclaimed_blank">你从棋盘上取回的万能空白牌在本局中不能交换。</string>
+    <string name="status_p2p_swap_reclaimed_blank">这张万能空白牌在本局中不能交换。</string>
     <string name="web_host_cert_note">访客的浏览器会提示此页面的证书不受信任，因为它由这部手机生成。要确认连到的是这部手机，他们浏览器中的证书指纹应与此一致：</string>
     <string name="status_web_https_unavailable">无法建立安全连接，因此 Wi-Fi 游戏页面未加密。请只在你信任的网络上主持。</string>
     <string name="status_p2p_tile_bag_tampered">另一位玩家的设备发送的字牌袋未通过公平性检查，因此本局无法继续。请开始新的一局。</string>

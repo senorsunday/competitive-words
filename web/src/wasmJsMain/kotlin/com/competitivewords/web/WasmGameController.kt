@@ -626,6 +626,27 @@ internal object WasmGameController {
         val seat = state.seats.getOrNull(seatIndex) ?: return errorJson("Invalid seat")
         if (seat.kind != PlayerKind.AI) return errorJson("Active seat is not controlled by AI")
 
+        if (MatchEngine.shouldComputerChallenge(state)) {
+            val outcome = MatchEngine.applyChallenge(state, seatIndex, lex)
+            if (outcome.returnedDrawnTilesToBag.isNotEmpty()) {
+                active.bag.addAll(outcome.returnedDrawnTilesToBag)
+                active.bag.shuffle(active.sessionRng)
+            }
+            active.state = outcome.newState
+            // The computer still has its turn; the page asks for it next.
+            return WasmJson.obj {
+                bool("ok", true)
+                str("decisionKind", "CHALLENGE")
+                str("speaker", seat.displayName)
+                with(WasmModeHandlers) { recordedDecisions(active) }
+                int("appliedSeatIndex", seatIndex)
+                int("score", 0)
+                arr("words") { for (w in outcome.invalidWords) str(w) }
+                str("rationale", "Challenge upheld! Retracted ${outcome.invalidWords.joinToString(", ")}")
+                raw("state", WasmStateSerializer.serialize(active))
+            }
+        }
+
         return try {
             val activeSymbols = LanguageRegistry.resolveTileDistribution(state.ruleset).nonBlankSymbols
             val decision = active.sessionRng.recordOrReplay {
