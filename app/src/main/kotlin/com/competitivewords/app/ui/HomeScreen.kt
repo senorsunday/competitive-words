@@ -119,7 +119,7 @@ fun HomeScreen(
     @Composable
     fun HeroPlaySection() {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (isGuestMode) {
+            if (isGuestMode && LocalCloudAccountAvailable.current) {
                 GuestDisabledFeaturesCard(
                     onRequestSignIn = onRequestSignIn,
                     testTagPrefix = "home"

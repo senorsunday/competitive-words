@@ -127,7 +127,10 @@ fun HowToPlayScreen(
             // Section 6: Offline/Online Play Modes, Hints & Elo Ratings
             GuideSectionCard(
                 title = tr(R.string.guide_modes_rating_title),
-                body = tr(R.string.guide_modes_rating_body)
+                body = tr(
+                    if (LocalCloudAccountAvailable.current) R.string.guide_modes_rating_body
+                    else R.string.guide_modes_rating_body_no_cloud
+                )
             )
 
             // Section 7: Multiplayer Options — Power, Audio, Security & Privacy Implications

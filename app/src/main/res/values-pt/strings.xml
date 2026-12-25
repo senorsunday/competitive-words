@@ -917,6 +917,7 @@
     <string name="guide_four_way_body">Ative Esquerda (←) ou Cima (↑) em Regras personalizadas ou na predefinição Espelho e palíndromos para jogar em até quatro direções. Com direções opostas ativas, palavras válidas nos dois sentidos pontuam em dobro (↔×2) e palíndromos pontuam o triplo (×3).</string>
     <string name="guide_modes_rating_title">Modos de jogo, dicas e Elo</string>
     <string name="guide_modes_rating_body">Jogue offline contra a IA, em Solitário ou Passar e jogar, ou entre com o Google para partidas online e backup na nuvem. Usar o Coach de dicas ajuda a aprender e deixa a partida sem classificação para manter o Elo justo.</string>
+    <string name="guide_modes_rating_body_no_cloud">Jogue offline contra a IA, em Solitário ou Passar e jogar, ou encontre amigos por Wi-Fi, proximidade ou um código de sala relay. Usar o Coach de dicas ajuda a aprender e deixa a partida sem classificação para manter o Elo justo.</string>
     <string name="theme_board_mirror_prism">Prisma espelho</string>
     <string name="ach_hint_free_streak_5_title">Estrategista puro</string>
     <string name="ach_hint_free_streak_5_desc">Vença 5 partidas ranqueadas seguidas sem usar dicas.</string>
@@ -1150,6 +1151,7 @@
     <string name="nfc_read_error">Não foi possível ler o NFC — mantenha encostado um segundo e tente novamente.</string>
     <string name="nfc_write_error">Não foi possível gravar na etiqueta NFC — verifique se é gravável e tem espaço.</string>
     <string name="nfc_uhf_joined_invite_status">Convite de partida carregado de %1$s.</string>
+    <string name="cloud_invite_unavailable">Este convite é para um jogo na nuvem, que esta versão do app não tem. Peça ao anfitrião um código de sala relay.</string>
     <string name="nfc_uhf_web_url_status">Abra %1$s num navegador no mesmo Wi-Fi para entrar.</string>
     <string name="status_lan_connecting">A ligar ao anfitrião LAN %1$s…</string>
     <string name="uhf_join_dialog_title">Entrada e sinal de áudio UHF</string>
@@ -1432,6 +1434,7 @@
     <string name="settings_clear_local_btn">Limpar dados locais e estatísticas</string>
     <string name="settings_clear_local_title">Limpar dados locais?</string>
     <string name="settings_clear_local_body">Isso exclui permanentemente o histórico local, estatísticas, conquistas, progresso diário, partidas salvas, recordes de Tabuleiro Crescente e seu Banco de Palavras neste dispositivo. Sua conta na nuvem não será afetada.</string>
+    <string name="settings_clear_local_body_no_cloud">Isso exclui permanentemente o histórico local, estatísticas, conquistas, progresso diário, partidas salvas, recordes de Tabuleiro Crescente e seu Banco de Palavras neste dispositivo.</string>
     <string name="settings_clear_local_include_rulesets">Excluir também regras e padrões de tabuleiro personalizados</string>
     <string name="settings_clear_local_confirm">Limpar dados</string>
     <string name="settings_clear_local_done">Dados locais e estatísticas limpos.</string>
@@ -2451,6 +2454,7 @@
     <string name="mode_setup_tab_multiplayer">Multijogador</string>
     <string name="mode_setup_mp_card_title">Jogar com amigos</string>
     <string name="mode_setup_mp_card_desc">Crie ou entre em uma sala ao vivo por nuvem on-line, Wi-Fi local, navegador, proximidade, USB, QR/NFC ou SMS com suas opções já selecionadas.</string>
+    <string name="mode_setup_mp_card_desc_no_cloud">Crie ou entre em uma sala ao vivo por código de sala relay, Wi-Fi local, navegador, proximidade, USB, QR/NFC ou SMS com suas opções já selecionadas.</string>
     <string name="mode_setup_mp_open_lobby_btn">Abrir lobby multijogador</string>
     <string name="gb_chase_mode_badge">Difícil • Perseguição</string>
     <string name="gb_hard_variant_outer">Decaimento externo</string>

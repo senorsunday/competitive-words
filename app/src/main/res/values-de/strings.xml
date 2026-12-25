@@ -917,6 +917,7 @@
     <string name="guide_four_way_body">Aktiviere Links (←) oder Hoch (↑) in eigenen Regeln oder der Vorlage Spiegel &amp; Palindrome für Wörter in bis zu vier Richtungen. Sind Gegenrichtungen aktiv, zählen vorwärts und rückwärts gültige Wörter doppelt (↔×2) und Palindrome dreifach (×3).</string>
     <string name="guide_modes_rating_title">Spielmodi, Hinweise &amp; Elo-Wertung</string>
     <string name="guide_modes_rating_body">Spiele sofort offline gegen KI, Solitär oder Lokal — oder melde dich mit Google für Online-Partien und Cloud-Backup an. Der Hinweis-Coach eignet sich ideal zum Üben und stuft die Partie automatisch als ungewertet ein, sodass deine Elo fair bleibt.</string>
+    <string name="guide_modes_rating_body_no_cloud">Spiele sofort offline gegen KI, Solitär oder Lokal, oder triff Freunde über WLAN, Nearby oder einen Relay-Raumcode. Der Hinweis-Coach eignet sich ideal zum Üben und stuft die Partie automatisch als ungewertet ein, sodass deine Elo fair bleibt.</string>
     <string name="theme_board_mirror_prism">Spiegelprisma</string>
     <string name="ach_hint_free_streak_5_title">Reiner Taktiker</string>
     <string name="ach_hint_free_streak_5_desc">Gewinne 5 gewertete Partien in Folge ohne Hinweise.</string>
@@ -1150,6 +1151,7 @@
     <string name="nfc_read_error">NFC konnte nicht gelesen werden — kurz ruhig halten und erneut versuchen.</string>
     <string name="nfc_write_error">NFC-Tag konnte nicht beschrieben werden — prüfe Schreibschutz und Speichergröße.</string>
     <string name="nfc_uhf_joined_invite_status">Spieleinladung von %1$s geladen.</string>
+    <string name="cloud_invite_unavailable">Diese Einladung gilt für ein Cloud-Spiel, das es in dieser Version der App nicht gibt. Bitte den Host um einen Relay-Raumcode.</string>
     <string name="nfc_uhf_web_url_status">Öffne %1$s im Browser im selben WLAN, um beizutreten.</string>
     <string name="status_lan_connecting">Verbinde mit LAN-Host %1$s…</string>
     <string name="uhf_join_dialog_title">UHF-Audio-Beitritt &amp; Bake</string>
@@ -1432,6 +1434,7 @@
     <string name="settings_clear_local_btn">Lokale Daten löschen &amp; Statistiken zurücksetzen</string>
     <string name="settings_clear_local_title">Lokale Daten löschen?</string>
     <string name="settings_clear_local_body">Dies löscht dauerhaft den lokalen Spielverlauf, Statistiken, Erfolge, Tagesfortschritte, pausierte Partien, Growing-Board-Rekorde und deine Wortbank auf diesem Gerät. Dein Cloud-Konto bleibt unberührt.</string>
+    <string name="settings_clear_local_body_no_cloud">Dies löscht dauerhaft den lokalen Spielverlauf, Statistiken, Erfolge, Tagesfortschritte, pausierte Partien, Growing-Board-Rekorde und deine Wortbank auf diesem Gerät.</string>
     <string name="settings_clear_local_include_rulesets">Auch eigene Regelwerke &amp; Brettmuster löschen</string>
     <string name="settings_clear_local_confirm">Daten löschen</string>
     <string name="settings_clear_local_done">Lokale Daten und Statistiken gelöscht.</string>
@@ -2449,6 +2452,7 @@
     <string name="mode_setup_tab_multiplayer">Mehrspieler</string>
     <string name="mode_setup_mp_card_title">Mit Freunden spielen</string>
     <string name="mode_setup_mp_card_desc">Erstelle oder betrete einen Raum über Cloud-Online, lokales WLAN, Browser, Nearby, USB, QR/NFC oder SMS mit voreingestellten Regeln.</string>
+    <string name="mode_setup_mp_card_desc_no_cloud">Erstelle oder betrete einen Raum über Relay-Raumcode, lokales WLAN, Browser, Nearby, USB, QR/NFC oder SMS mit voreingestellten Regeln.</string>
     <string name="mode_setup_mp_open_lobby_btn">Mehrspieler-Lobby öffnen</string>
     <string name="gb_chase_mode_badge">Schwer • Verfolgung</string>
     <string name="gb_hard_variant_outer">Außenzerfall</string>

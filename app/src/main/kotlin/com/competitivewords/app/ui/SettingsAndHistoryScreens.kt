@@ -192,6 +192,7 @@ fun ProfileAndSettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     val isSignedIn = uiState.authenticatedUid.isNotBlank()
+                    val cloudAccountAvailable = LocalCloudAccountAvailable.current
                     val notifContext = LocalContext.current
                     val notifPermissionLauncher = rememberLauncherForActivityResult(
                         ActivityResultContracts.RequestPermission()
@@ -208,109 +209,113 @@ fun ProfileAndSettingsScreen(
                             displayName = uiState.profile.displayName,
                             statusLine = if (isSignedIn) {
                                 uiState.authenticatedEmail ?: tr(R.string.settings_signed_in_as)
-                            } else {
+                            } else if (cloudAccountAvailable) {
                                 tr(R.string.guest_account_status)
+                            } else {
+                                null
                             },
                             onClick = { category = SettingsCategory.ACCOUNT }
                         )
                         SettingsCategoryList(onOpen = { category = it })
                     }
                     SettingsCategory.ACCOUNT -> {
-                        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.fillMaxWidth()
+                        if (cloudAccountAvailable) {
+                            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        modifier = Modifier.weight(1f)
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Icon(
-                                            imageVector = if (isSignedIn) Icons.Default.AccountCircle else Icons.Default.Lock,
-                                            contentDescription = tr(R.string.settings_account_heading),
-                                            tint = if (isSignedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
-                                            modifier = Modifier.size(32.dp)
-                                        )
-                                        Column {
-                                            Text(
-                                                text = uiState.profile.displayName,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isSignedIn) Icons.Default.AccountCircle else Icons.Default.Lock,
+                                                contentDescription = tr(R.string.settings_account_heading),
+                                                tint = if (isSignedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
+                                                modifier = Modifier.size(32.dp)
                                             )
-                                            Text(
-                                                text = if (isSignedIn) {
-                                                    uiState.authenticatedEmail ?: tr(R.string.settings_signed_in_as)
-                                                } else {
-                                                    tr(R.string.guest_account_status)
-                                                },
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                            Column {
+                                                Text(
+                                                    text = uiState.profile.displayName,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    text = if (isSignedIn) {
+                                                        uiState.authenticatedEmail ?: tr(R.string.settings_signed_in_as)
+                                                    } else {
+                                                        tr(R.string.guest_account_status)
+                                                    },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        if (isSignedIn) {
+                                            OutlinedButton(
+                                                onClick = onSignOut,
+                                                modifier = Modifier
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .testTag("sign_out_button")
+                                            ) {
+                                                Text(tr(R.string.settings_sign_out_btn))
+                                            }
                                         }
                                     }
                                     if (isSignedIn) {
                                         OutlinedButton(
-                                            onClick = onSignOut,
+                                            onClick = { showDeleteAccountDialog = true },
+                                            colors = ButtonDefaults.outlinedButtonColors(
+                                                contentColor = MaterialTheme.colorScheme.error
+                                            ),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
                                             modifier = Modifier
+                                                .fillMaxWidth()
                                                 .defaultMinSize(minHeight = 48.dp)
-                                                .testTag("sign_out_button")
+                                                .testTag("delete_account_button")
                                         ) {
-                                            Text(tr(R.string.settings_sign_out_btn))
+                                            Icon(
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(tr(R.string.settings_delete_account_btn))
                                         }
                                     }
-                                }
-                                if (isSignedIn) {
-                                    OutlinedButton(
-                                        onClick = { showDeleteAccountDialog = true },
-                                        colors = ButtonDefaults.outlinedButtonColors(
-                                            contentColor = MaterialTheme.colorScheme.error
-                                        ),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .testTag("delete_account_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Delete,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
+                                    if (!isSignedIn) {
+                                        Text(
+                                            text = tr(R.string.guest_disabled_cloud_rooms),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(tr(R.string.settings_delete_account_btn))
-                                    }
-                                }
-                                if (!isSignedIn) {
-                                    Text(
-                                        text = tr(R.string.guest_disabled_cloud_rooms),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = tr(R.string.guest_disabled_cloud_backup),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Button(
-                                        onClick = onRequestSignIn,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .testTag("settings_sign_in_button")
-                                    ) {
-                                        Icon(Icons.Default.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(tr(R.string.auth_sign_in_google))
+                                        Text(
+                                            text = tr(R.string.guest_disabled_cloud_backup),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Button(
+                                            onClick = onRequestSignIn,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("settings_sign_in_button")
+                                        ) {
+                                            Icon(Icons.Default.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(tr(R.string.auth_sign_in_google))
+                                        }
                                     }
                                 }
                             }
@@ -436,7 +441,7 @@ fun ProfileAndSettingsScreen(
                                     }
                                 }
                             }
-                        } else {
+                        } else if (cloudAccountAvailable) {
                             OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                                 Column(
                                     modifier = Modifier
@@ -1502,28 +1507,30 @@ fun ProfileAndSettingsScreen(
                             }
                         }
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
-                        ) {
-                            Switch(
-                                checked = a11y.enableTurnNotifications,
-                                onCheckedChange = { enable ->
-                                    if (enable &&
-                                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                        !CloudTurnNotificationManager.hasNotificationPermission(notifContext)
-                                    ) {
-                                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    } else {
-                                        viewModel.updateAccessibilitySettings(a11y.copy(enableTurnNotifications = enable))
-                                    }
-                                },
-                                modifier = Modifier.testTag("turn_notifications_switch")
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(tr(R.string.settings_turn_notif_title), fontWeight = FontWeight.SemiBold)
-                                Text(tr(R.string.settings_turn_notif_desc), style = MaterialTheme.typography.bodySmall)
+                        if (cloudAccountAvailable) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                            ) {
+                                Switch(
+                                    checked = a11y.enableTurnNotifications,
+                                    onCheckedChange = { enable ->
+                                        if (enable &&
+                                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                            !CloudTurnNotificationManager.hasNotificationPermission(notifContext)
+                                        ) {
+                                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        } else {
+                                            viewModel.updateAccessibilitySettings(a11y.copy(enableTurnNotifications = enable))
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("turn_notifications_switch")
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Column {
+                                    Text(tr(R.string.settings_turn_notif_title), fontWeight = FontWeight.SemiBold)
+                                    Text(tr(R.string.settings_turn_notif_desc), style = MaterialTheme.typography.bodySmall)
+                                }
                             }
                         }
 

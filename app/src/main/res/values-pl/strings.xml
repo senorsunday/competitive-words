@@ -917,6 +917,7 @@
     <string name="guide_four_way_body">Włącz kierunek W lewo (←) lub W górę (↑) w Własnych zasadach lub trybie Lustra i palindromy, aby układać słowa w czterech kierunkach. Gdy aktywne są dwa przeciwne kierunki, słowa poprawne w obie strony liczą się podwójnie (↔×2), a palindromy potrójnie (×3).</string>
     <string name="guide_modes_rating_title">Tryby gry, podpowiedzi i Elo</string>
     <string name="guide_modes_rating_body">Graj natychmiast offline z SI, w Solitaire lub na jednym urządzeniu, albo zaloguj się przez Google do gier online i kopii w chmurze. Trener podpowiedzi pomaga w nauce i automatycznie wyłącza zmianę Elo dla tej partii.</string>
+    <string name="guide_modes_rating_body_no_cloud">Graj natychmiast offline z SI, w Solitaire lub na jednym urządzeniu, albo ze znajomymi przez Wi-Fi, połączenie w pobliżu lub kod pokoju relay. Trener podpowiedzi pomaga w nauce i automatycznie wyłącza zmianę Elo dla tej partii.</string>
     <string name="theme_board_mirror_prism">Lustrzany pryzmat</string>
     <string name="ach_hint_free_streak_5_title">Czysty taktyk</string>
     <string name="ach_hint_free_streak_5_desc">Wygraj 5 partii rankingowych z rzędu bez użycia podpowiedzi.</string>
@@ -1150,6 +1151,7 @@
     <string name="nfc_read_error">Nie udało się odczytać NFC — przytrzymaj chwilę i spróbuj ponownie.</string>
     <string name="nfc_write_error">Nie udało się zapisać tagu NFC — sprawdź pojemność i brak blokady zapisu.</string>
     <string name="nfc_uhf_joined_invite_status">Wczytano zaproszenie do gry od %1$s.</string>
+    <string name="cloud_invite_unavailable">To zaproszenie dotyczy gry w chmurze, której nie ma w tej wersji aplikacji. Poproś gospodarza o kod pokoju relay.</string>
     <string name="nfc_uhf_web_url_status">Otwórz %1$s w przeglądarce w tej samej sieci Wi-Fi, aby dołączyć.</string>
     <string name="status_lan_connecting">Łączenie z hostem LAN %1$s…</string>
     <string name="uhf_join_dialog_title">Dołączanie i sygnał audio UHF</string>
@@ -1432,6 +1434,7 @@
     <string name="settings_clear_local_btn">Wyczyść dane lokalne i statystyki</string>
     <string name="settings_clear_local_title">Wyczyścić dane lokalne?</string>
     <string name="settings_clear_local_body">Trwale usuwa lokalną historię gier, statystyki, osiągnięcia, postęp codzienny, zapisane partie, rekordy Rosnącej Planszy oraz Bank Słów na tym urządzeniu. Twoje konto w chmurze pozostaje bez zmian.</string>
+    <string name="settings_clear_local_body_no_cloud">Trwale usuwa lokalną historię gier, statystyki, osiągnięcia, postęp codzienny, zapisane partie, rekordy Rosnącej Planszy oraz Bank Słów na tym urządzeniu.</string>
     <string name="settings_clear_local_include_rulesets">Usuń także własne zestawy zasad i układy plansz</string>
     <string name="settings_clear_local_confirm">Wyczyść dane</string>
     <string name="settings_clear_local_done">Dane lokalne i statystyki wyczyszczone.</string>
@@ -2453,6 +2456,7 @@
     <string name="mode_setup_tab_multiplayer">Wieloosobowa</string>
     <string name="mode_setup_mp_card_title">Graj ze znajomymi</string>
     <string name="mode_setup_mp_card_desc">Utwórz lub dołącz do pokoju na żywo przez chmurę online, lokalne Wi-Fi, przeglądarkę, połączenie w pobliżu, USB, QR/NFC lub SMS z wybranymi zasadami.</string>
+    <string name="mode_setup_mp_card_desc_no_cloud">Utwórz lub dołącz do pokoju na żywo przez kod pokoju relay, lokalne Wi-Fi, przeglądarkę, połączenie w pobliżu, USB, QR/NFC lub SMS z wybranymi zasadami.</string>
     <string name="mode_setup_mp_open_lobby_btn">Otwórz lobby wieloosobowe</string>
     <string name="gb_chase_mode_badge">Trudny • Pościg</string>
     <string name="gb_hard_variant_outer">Zewnętrzny rozpad</string>

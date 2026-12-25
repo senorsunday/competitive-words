@@ -917,6 +917,7 @@
     <string name="guide_four_way_body">Activez Gauche (←) ou Haut (↑) dans les règles personnalisées ou le préréglage Miroir &amp; Palindromes pour former des mots dans quatre directions. Lorsque deux sens opposés sont actifs, les mots valides dans les deux sens comptent double (↔×2) et les palindromes comptent triple (×3).</string>
     <string name="guide_modes_rating_title">Modes de jeu, indices &amp; classement Elo</string>
     <string name="guide_modes_rating_body">Jouez hors ligne contre l\'IA, en Solitaire ou en Passe-appareil, ou connectez-vous avec Google pour les parties en ligne et la sauvegarde cloud. L\'usage d\'un indice en partie est idéal pour apprendre et rend la partie non classée pour préserver l\'Elo.</string>
+    <string name="guide_modes_rating_body_no_cloud">Jouez hors ligne contre l\'IA, en Solitaire ou en Passe-appareil, ou retrouvez vos amis en Wi-Fi, à proximité ou avec un code de salon relais. L\'usage d\'un indice en partie est idéal pour apprendre et rend la partie non classée pour préserver l\'Elo.</string>
     <string name="theme_board_mirror_prism">Prisme miroir</string>
     <string name="ach_hint_free_streak_5_title">Tacticien pur</string>
     <string name="ach_hint_free_streak_5_desc">Remportez 5 parties classées d\'affilée sans utiliser d\'indice.</string>
@@ -1150,6 +1151,7 @@
     <string name="nfc_read_error">Lecture NFC impossible — maintenez l\'appareil immobile une seconde et réessayez.</string>
     <string name="nfc_write_error">Écriture NFC impossible — vérifiez que le tag est inscriptible et assez grand.</string>
     <string name="nfc_uhf_joined_invite_status">Invitation de partie chargée de %1$s.</string>
+    <string name="cloud_invite_unavailable">Cette invitation concerne une partie Cloud, absente de cette version de l\'application. Demandez plutôt un code de salon relais à l\'hôte.</string>
     <string name="nfc_uhf_web_url_status">Ouvrez %1$s dans un navigateur sur le même Wi-Fi pour rejoindre.</string>
     <string name="status_lan_connecting">Connexion à l\'hôte LAN %1$s…</string>
     <string name="uhf_join_dialog_title">Balise et connexion audio UHF</string>
@@ -1432,6 +1434,7 @@
     <string name="settings_clear_local_btn">Effacer les données locales et stats</string>
     <string name="settings_clear_local_title">Effacer les données locales ?</string>
     <string name="settings_clear_local_body">Ceci supprime définitivement l\'historique local, les statistiques, succès, défis quotidiens, parties en cours, records du Plateau Évolutif et votre banque de mots sur cet appareil. Votre compte cloud reste intact.</string>
+    <string name="settings_clear_local_body_no_cloud">Ceci supprime définitivement l\'historique local, les statistiques, succès, défis quotidiens, parties en cours, records du Plateau Évolutif et votre banque de mots sur cet appareil.</string>
     <string name="settings_clear_local_include_rulesets">Supprimer aussi les règles et motifs de plateau personnalisés</string>
     <string name="settings_clear_local_confirm">Effacer</string>
     <string name="settings_clear_local_done">Données locales et statistiques effacées.</string>
@@ -2451,6 +2454,7 @@
     <string name="mode_setup_tab_multiplayer">Multijoueur</string>
     <string name="mode_setup_mp_card_title">Jouer avec des amis</string>
     <string name="mode_setup_mp_card_desc">Créez ou rejoignez une salle en direct via Cloud en ligne, Wi-Fi local, navigateur, proximité, USB, QR/NFC ou SMS avec vos réglages présélectionnés.</string>
+    <string name="mode_setup_mp_card_desc_no_cloud">Créez ou rejoignez une salle en direct via code de salon relais, Wi-Fi local, navigateur, proximité, USB, QR/NFC ou SMS avec vos réglages présélectionnés.</string>
     <string name="mode_setup_mp_open_lobby_btn">Ouvrir le salon multijoueur</string>
     <string name="gb_chase_mode_badge">Difficile • Poursuite</string>
     <string name="gb_hard_variant_outer">Déclin extérieur</string>
