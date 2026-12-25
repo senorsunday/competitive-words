@@ -2518,5 +2518,8 @@
     <string name="match_menu_group_connection">連接</string>
     <string name="match_menu_group_help">幫助</string>
     <string name="quick_play_more_options">更多選項</string>
+    <string name="history_delete_title">刪除呢場比賽？</string>
+    <string name="history_delete_body">「%1$s」會喺你嘅歷史同統計入面移除。呢個動作無法復原。</string>
+    <string name="backup_export_ok_trimmed">備份已經儲存。因為大小限制，最舊嘅 %1$d 場比賽只係儲存咗結果，冇儲存重播。</string>
 </resources>
 

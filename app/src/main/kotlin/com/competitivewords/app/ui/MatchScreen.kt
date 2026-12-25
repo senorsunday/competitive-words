@@ -1724,7 +1724,7 @@ fun MatchScreen(
                     }
 
                     // Best-of-3 Series Tracker Banner (Issue #34)
-                    uiState.activeSeries?.let { series ->
+                    uiState.activeSeries?.takeIf { it.includes(match.matchId) }?.let { series ->
                         Surface(
                             color = MaterialTheme.colorScheme.secondaryContainer,
                             modifier = Modifier.fillMaxWidth()
@@ -2526,7 +2526,7 @@ fun MatchScreen(
             missedPlays = uiState.missedPlaysCoaching,
             coachingEvaluated = uiState.coachingEvaluatedMatchId == match.matchId,
             newlyUnlockedBadges = if (uiState.newlyUnlockedMatchId == match.matchId) uiState.newlyUnlockedBadges else emptyList(),
-            activeSeries = uiState.activeSeries,
+            activeSeries = uiState.activeSeries?.takeIf { it.includes(match.matchId) },
             isReplay = uiState.isReplayingSameTiles,
             usedHints = uiState.usedHintsInActiveMatch,
             canReplaySameTiles = viewModel.canReplayCurrentMatchWithSameTiles(),

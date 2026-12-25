@@ -2524,5 +2524,8 @@
     <string name="match_menu_group_connection">Połączenie</string>
     <string name="match_menu_group_help">Pomoc</string>
     <string name="quick_play_more_options">Więcej opcji</string>
+    <string name="history_delete_title">Usunąć tę partię?</string>
+    <string name="history_delete_body">„%1$s” zniknie z historii i statystyk. Tej operacji nie można cofnąć.</string>
+    <string name="backup_export_ok_trimmed">Kopia zapasowa zapisana. Ze względu na limit rozmiaru najstarsze partie (%1$d) zapisano z wynikiem, ale bez powtórki.</string>
 </resources>
 

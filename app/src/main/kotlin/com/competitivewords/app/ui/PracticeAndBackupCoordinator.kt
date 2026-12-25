@@ -109,9 +109,11 @@ internal class PracticeAndBackupCoordinator(
         RackPracticeEngine.buildCuratedDeck(composite, kind)
     }
 
-    suspend fun exportBackupToUri(uri: Uri, keyPassphrase: CharArray? = null): Result<Unit> = withContext(Dispatchers.IO) {
+    /** Returns how many matches were saved without their replay to keep the file small enough to restore. */
+    suspend fun exportBackupToUri(uri: Uri, keyPassphrase: CharArray? = null): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
-            val bytes = storage.exportBackupJson(keyPassphrase = keyPassphrase).toByteArray(Charsets.UTF_8)
+            val backup = storage.exportBackupWithin(MAX_BACKUP_IMPORT_BYTES, keyPassphrase)
+            val bytes = backup.json.toByteArray(Charsets.UTF_8)
             // Check against the same limit Restore enforces, before touching the destination file,
             // so export never produces a backup this app can't read back.
             require(bytes.size <= MAX_BACKUP_IMPORT_BYTES) {
@@ -122,6 +124,7 @@ internal class PracticeAndBackupCoordinator(
                 "Unable to open destination file"
             }
             out.use { it.write(bytes) }
+            backup.matchesWithoutReplay
         }
     }
 

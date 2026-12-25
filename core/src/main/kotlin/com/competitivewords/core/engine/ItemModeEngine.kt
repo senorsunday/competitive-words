@@ -480,7 +480,7 @@ object ItemModeEngine {
      *    and free-swap couldn't exchange them) so the AI still finds legal plays with its other tiles.
      * 4. Exposes ONLY [seatIndex]'s own rack (never other seats' private racks).
      */
-    private fun asSyntheticMatchStateForAi(session: ItemModeSession, seatIndex: Int): MatchState {
+    fun asSyntheticMatchStateForAi(session: ItemModeSession, seatIndex: Int): MatchState {
         val aiBoard = if (session.cagedCoords.isEmpty()) {
             session.board
         } else {
@@ -1132,7 +1132,10 @@ object ItemModeEngine {
             consecutiveScorelessTurns = scoreless,
             recentEvents = events
         )
-        if (scoreless >= session.seats.size * 2) {
+        // Everyone must have passed or swapped twice since the last score: during a Hyper Blitz one player
+        // can pass over and over while the others are still playing.
+        val sinceLastScore = next.turnHistory.takeLast(scoreless).groupingBy { it.seatIndex }.eachCount()
+        if (scoreless >= session.seats.size * 2 && session.seats.all { (sinceLastScore[it.seatIndex] ?: 0) >= 2 }) {
             return finalizeSession(next, "All players passed twice")
         }
         if (next.isFrenzyActive) return next
@@ -2373,6 +2376,14 @@ object ItemModeEngine {
                     totalPhaseDelayMs = scanMs,
                     plannedPlacements = emptyList(),
                     plannedBlankExchanges = emptyList()
+                )
+            } else if (bot.phase == FreeForAllEngine.BotPhase.STUCK) {
+                // The board changed, so there may be a play now.
+                val scanMs = rng.nextLong(900L, 1_700L)
+                updated[seatIdx] = bot.copy(
+                    phase = FreeForAllEngine.BotPhase.SCANNING,
+                    remainingDelayMs = scanMs,
+                    totalPhaseDelayMs = scanMs
                 )
             } else if (bot.phase == FreeForAllEngine.BotPhase.PLACING) {
                 val direct = bot.plannedPlacements.any { session.board.tileAt(it.coord) != null }

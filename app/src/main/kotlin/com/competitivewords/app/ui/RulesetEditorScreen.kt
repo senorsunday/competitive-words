@@ -788,7 +788,10 @@ fun RulesetEditorScreen(
                     FilterChip(
                         selected = chosen,
                         onClick = {
+                            val languagesBefore = selectedLangs
                             selectedLangs = if (chosen && selectedLangs.size > 1) selectedLangs - lang.code else selectedLangs + lang.code
+                            // Custom ratios hold the old languages' letters, so start again from the new ones.
+                            if (selectedLangs != languagesBefore) customTileDist = null
                         },
                         label = { Text(AppLocalization.nativeLanguageName(lang.code)) },
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp)

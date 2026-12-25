@@ -58,9 +58,13 @@ class SoloModesCoordinator(
         if (settings.languageCode.isNotBlank()) {
             val matchedLex = installedLexicons.filter { it.languageCode.equals(settings.languageCode, ignoreCase = true) }
             if (matchedLex.isNotEmpty()) {
+                val sameLanguage = resolved.languageCodes.singleOrNull()
+                    ?.equals(matchedLex.first().languageCode, ignoreCase = true) == true
                 resolved = resolved.copy(
                     languageCodes = listOf(matchedLex.first().languageCode),
-                    lexiconRefs = listOf(matchedLex.first())
+                    lexiconRefs = listOf(matchedLex.first()),
+                    // Custom tile counts belong to the letters of the language they were made for.
+                    customTileDistribution = resolved.customTileDistribution.takeIf { sameLanguage }
                 )
             }
         } else if (resolved.lexiconRefs.isEmpty() && installedLexicons.isNotEmpty()) {

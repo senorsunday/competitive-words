@@ -2524,5 +2524,8 @@
     <string name="match_menu_group_connection">Подключение</string>
     <string name="match_menu_group_help">Справка</string>
     <string name="quick_play_more_options">Больше параметров</string>
+    <string name="history_delete_title">Удалить эту партию?</string>
+    <string name="history_delete_body">«%1$s» исчезнет из истории и статистики. Это действие нельзя отменить.</string>
+    <string name="backup_export_ok_trimmed">Резервная копия сохранена. Из-за ограничения размера самые старые партии (%1$d) сохранены с результатом, но без повтора.</string>
 </resources>
 

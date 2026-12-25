@@ -117,28 +117,24 @@ object DailyBoardClearEngine {
         )
     }
 
+    private class LoadedWord(val word: String, val rank: Int)
+
     private fun buildDeterministicCrossword(lexicon: CompositeLexicon, rng: Random): Map<Coord, Char> {
-        val wordPool = ArrayList<String>(4096)
-        for (single in lexicon.lexicons) {
-            val useRank = single.hasFamiliarityRanks
-            for ((w, rank) in single.wordRanks) {
-                if (w.length in 3..7 && w.all { it.isLetter() } && (!useRank || rank <= 15_000)) {
-                    wordPool.add(w)
-                    if (wordPool.size >= 4500) break
+        // Hash maps iterate in a different order on Android and web, so the words are put in a fixed
+        // order before any are left out, and the grid below keeps insertion order.
+        fun poolOf(limit: Int, accepts: (LoadedWord) -> Boolean): List<String> =
+            lexicon.lexicons
+                .flatMap { single ->
+                    val useRank = single.hasFamiliarityRanks
+                    single.words.map { LoadedWord(it, if (useRank) single.rankOf(it) else 0) }
                 }
-            }
-        }
-        if (wordPool.isEmpty()) {
-            for (single in lexicon.lexicons) {
-                for (w in single.words) {
-                    if (w.length in 3..7 && w.all { it.isLetter() }) {
-                        wordPool.add(w)
-                        if (wordPool.size >= 1500) break
-                    }
-                }
-            }
-        }
-        wordPool.sort()
+                .filter { it.word.length in 3..7 && it.word.all { ch -> ch.isLetter() } && accepts(it) }
+                .sortedWith(compareBy({ it.rank }, { it.word }))
+                .map { it.word }
+                .distinct()
+                .take(limit)
+                .sorted()
+        val wordPool = poolOf(4500) { it.rank <= 15_000 }.ifEmpty { poolOf(1500) { true } }
         if (wordPool.isEmpty()) {
             // Minimal fallback grid if lexicon is completely empty in unit tests
             val fallback = HashMap<Coord, Char>()
@@ -146,7 +142,7 @@ object DailyBoardClearEngine {
             return fallback
         }
 
-        val grid = HashMap<Coord, Char>()
+        val grid = LinkedHashMap<Coord, Char>()
         val usedWords = HashSet<String>()
 
         // Place seed word horizontally across the center row

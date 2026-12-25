@@ -764,6 +764,7 @@ private fun AppContent(
                             }
                         },
                         onToggleFavorite = { matchId -> vm.toggleFavoriteMatch(matchId) },
+                        onDelete = { matchId -> vm.deleteHistoryMatch(matchId) },
                         onImportReplay = { raw -> vm.importSharedReplay(raw) },
                         onBack = { nav.popBackStack() }
                     )

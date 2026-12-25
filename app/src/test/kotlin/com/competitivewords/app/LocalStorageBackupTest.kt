@@ -1,6 +1,7 @@
 package com.competitivewords.app
 
 import com.competitivewords.app.data.LocalStorageRepository
+import com.competitivewords.app.data.MatchHistoryEntry
 import com.competitivewords.app.data.QuickPlaySettings
 import com.competitivewords.app.ui.theme.AccessibilitySettings
 import com.competitivewords.app.ui.theme.BoardTheme
@@ -456,5 +457,70 @@ class LocalStorageBackupTest {
             assertEquals(88, newPhone.loadDuplicateStats().bestEfficiencyPercent)
             assertEquals(3, newPhone.loadDuplicateStats().matchesCompleted)
         }
+    }
+
+    private fun LocalStorageRepository.finishMatch(id: String, myId: String): MatchHistoryEntry {
+        val ruleset = Ruleset.classic()
+        val seats = listOf(
+            PlayerSeat(0, myId, "Ana", PlayerKind.HUMAN),
+            PlayerSeat(1, "ai-tier-5", "Computer", PlayerKind.AI, aiTier = 5)
+        )
+        val bag = LanguageRegistry.resolveTileDistribution(ruleset).expandToBagTiles().shuffled(Random(7L))
+        val deal = DeterministicBagReplay.createMatchFromOrderedBag(id, ruleset, seats, bag)
+        recordCompletedMatch(
+            deal.state.copy(status = MatchStatus.FINISHED, scores = mapOf(0 to 240, 1 to 195)),
+            initialBagTiles = bag
+        )
+        return loadHistory().first { it.matchId == id }
+    }
+
+    @Test
+    fun aBackupThatIsTooBigLeavesOutTheOldestReplaysFirst() {
+        val repo = tempRepo()
+        val me = repo.loadOrCreateProfile("Ana").publicKeyHex
+        for (id in listOf("oldest", "middle", "newest")) repo.finishMatch(id, me)
+        repo.toggleFavoriteMatch("oldest")
+        val fullSize = repo.exportBackupJson().toByteArray().size
+        assertEquals(0, repo.exportBackupWithin(fullSize).matchesWithoutReplay)
+
+        val backup = repo.exportBackupWithin(fullSize - 200)
+        assertEquals(1, backup.matchesWithoutReplay)
+        assertTrue(backup.json.toByteArray().size <= fullSize - 200)
+
+        val newPhone = tempRepo()
+        assertTrue(newPhone.importBackupJson(backup.json).isSuccess)
+        val restored = newPhone.loadHistory().associateBy { it.matchId }
+        assertEquals(setOf("oldest", "middle", "newest"), restored.keys)
+        assertFalse("A favourite keeps its replay longest", restored.getValue("middle").canReplaySameTiles)
+        assertTrue(restored.getValue("oldest").canReplaySameTiles)
+        assertTrue(restored.getValue("newest").canReplaySameTiles)
+        assertEquals(3, newPhone.computeStats(me).wins)
+
+        assertTrue(repo.importBackupJson(backup.json).isSuccess)
+        assertTrue("This phone still had the replay", repo.loadHistory().all { it.canReplaySameTiles })
+    }
+
+    @Test
+    fun oneMatchCanBeDeletedFromHistory() {
+        val repo = tempRepo()
+        val me = repo.loadOrCreateProfile("Ana").publicKeyHex
+        repo.finishMatch("a", me)
+        repo.finishMatch("b", me)
+        assertEquals(listOf("b"), repo.deleteHistoryMatch("a").map { it.matchId })
+        assertEquals(listOf("b"), repo.loadHistory().map { it.matchId })
+        assertEquals(1, repo.computeStats(me).matchesPlayed)
+    }
+
+    @Test
+    fun aCoOpWinCountsForBothPartners() {
+        val repo = tempRepo()
+        val me = repo.loadOrCreateProfile("Ana").publicKeyHex
+        val behindMyPartner = repo.finishMatch("coop", me).copy(finalScores = mapOf(0 to 100, 1 to 260))
+        repo.saveMatchHistoryEntry(behindMyPartner.copy(teamWon = true))
+        assertEquals(1, repo.computeStats(me).wins)
+        repo.saveMatchHistoryEntry(behindMyPartner.copy(finalScores = mapOf(0 to 260, 1 to 80), teamWon = false))
+        assertEquals("The team lost, even if I scored more", 1, repo.computeStats(me).losses)
+        repo.saveMatchHistoryEntry(behindMyPartner.copy(endReason = "Team reached 350 points!"))
+        assertEquals("Wins saved by older versions", 1, repo.computeStats(me).wins)
     }
 }

@@ -2522,5 +2522,8 @@
     <string name="match_menu_group_connection">Connexion</string>
     <string name="match_menu_group_help">Aide</string>
     <string name="quick_play_more_options">Plus d\'options</string>
+    <string name="history_delete_title">Supprimer cette partie ?</string>
+    <string name="history_delete_body">« %1$s » sera retirée de votre historique et de vos statistiques. Cette action est irréversible.</string>
+    <string name="backup_export_ok_trimmed">Sauvegarde enregistrée. Pour respecter la taille maximale, les %1$d parties les plus anciennes ont été enregistrées avec leur résultat mais sans leur rediffusion.</string>
 </resources>
 

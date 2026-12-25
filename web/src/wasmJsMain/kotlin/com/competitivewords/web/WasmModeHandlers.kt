@@ -137,19 +137,19 @@ internal object WasmModeHandlers {
                 val isShiftyMode = gameMode == GameCatalog.MODE_ID_SHIFTY
                 val installedRefs = loadedLexicons.values.map { it.ref }
                 val rawCustomRuleset = if (isShiftyMode) null else cfg["customRuleset"]?.takeIf { it.isNotBlank() }
-                val ruleset: Ruleset
+                val chosenRuleset: Ruleset
                 val targetLangs: List<String>
                 val selected: List<SingleLexicon>
                 if (rawCustomRuleset != null) {
-                    ruleset = WasmRulesetStudio.buildCustomRulesetFromJson(
+                    chosenRuleset = WasmRulesetStudio.buildCustomRulesetFromJson(
                         rawJson = rawCustomRuleset,
                         installedRefs = installedRefs,
                         fallbackLang = langCode,
                         fallbackSeed = seed
                     )
-                    targetLangs = ruleset.languageCodes.ifEmpty { listOf(langCode) }
+                    targetLangs = chosenRuleset.languageCodes.ifEmpty { listOf(langCode) }
                     val missingLangs = targetLangs.filter { it !in loadedLexicons }
-                    if (missingLangs.isNotEmpty() && !ruleset.freePlayHonorRules) {
+                    if (missingLangs.isNotEmpty() && !chosenRuleset.freePlayHonorRules) {
                         throw IllegalStateException("Dictionary for '${missingLangs.joinToString(", ")}' is not loaded yet.")
                     }
                     selected = targetLangs.mapNotNull { loadedLexicons[it] }
@@ -191,7 +191,7 @@ internal object WasmModeHandlers {
                     val effectiveLines = if (!rawLines && !rawRings) true else rawLines
                     val effectiveRings = rawRings
                     val effectiveRingCenterOnly = cfg["shiftyRingCenterOnly"]?.toBooleanStrictOrNull() ?: base.shiftyRingCenterOnly
-                    ruleset = base.copy(
+                    chosenRuleset = base.copy(
                         languageCodes = targetLangs,
                         lexiconRefs = selected.map { it.ref },
                         matchClock = MatchClockConfig(mode = MatchClockMode.NONE),
@@ -212,11 +212,12 @@ internal object WasmModeHandlers {
                 }
                 val lex = CompositeLexicon(
                     lexicons = selected,
-                    splitDigraphs = ruleset.splitDigraphsInMixedLanguage && targetLangs.size > 1,
-                    initialOverrides = ruleset.wordOverrides
+                    splitDigraphs = chosenRuleset.splitDigraphsInMixedLanguage && targetLangs.size > 1,
+                    initialOverrides = chosenRuleset.wordOverrides
                 )
-                val bag = LanguageRegistry.resolveTileDistribution(ruleset).expandToBagTiles().shuffled(seededRng).toMutableList()
                 val seats = parseSeats(cfg, aiLevel, aiStyle)
+                val ruleset = Ruleset.withBagForSeats(chosenRuleset, seats.size)
+                val bag = LanguageRegistry.resolveTileDistribution(ruleset).expandToBagTiles().shuffled(seededRng).toMutableList()
                 val racks = LinkedHashMap<Int, List<Tile>>()
                 val rackCounts = LinkedHashMap<Int, Int>()
                 for (seat in seats) {
@@ -1482,7 +1483,7 @@ internal object WasmModeHandlers {
             is ActiveSession.Standard -> active.state
             is ActiveSession.Duplicate -> DuplicateMatchEngine.asSyntheticMatchState(active.session)
             is ActiveSession.Special -> active.session.matchState
-            is ActiveSession.ItemMode -> ItemModeEngine.asSyntheticMatchState(
+            is ActiveSession.ItemMode -> ItemModeEngine.asSyntheticMatchStateForAi(
                 active.session,
                 if (seatIndex >= 0) seatIndex else WasmStateSerializer.defaultItemModeSeat(active.session)
             )
@@ -1501,7 +1502,9 @@ internal object WasmModeHandlers {
         }
         if (synState.status != MatchStatus.IN_PROGRESS) return errorJson("Match is finished")
         val effSeat = if (seatIndex >= 0 && synState.racks.containsKey(seatIndex)) seatIndex else synState.activeSeatIndex
+        val bannedLetters = (active as? ActiveSession.ItemMode)?.session?.bannedLetters.orEmpty()
         val activeSymbols = LanguageRegistry.resolveTileDistribution(synState.ruleset).nonBlankSymbols
+            .filterNot { it.uppercase() in bannedLetters }
         val decision = AiPlayerEngine.decide(
             state = synState,
             seatIndex = effSeat,

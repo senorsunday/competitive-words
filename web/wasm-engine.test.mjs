@@ -2514,3 +2514,25 @@ test('Hyper Blitz: the person can preview, sort, ask for a hint and play while t
   assert.ok(played.state.seats[0].score > 0);
   assert.equal(played.state.seats[1].score, s.seats[1].score);
 });
+
+test('Daily Board Clear deals the same puzzle as the Android app', () => {
+  ensureEnglish();
+  const res = j(api.startMode(JSON.stringify({ gameMode: 'DAILY_BOARD_CLEAR', language: 'en', isoDate: '2026-05-10' })));
+  assert.equal(res.ok, true, res.error);
+  const letters = res.state.board.tiles
+    .sort((a, b) => a.y - b.y || a.x - b.x)
+    .map((t) => `${t.x},${t.y},${t.symbol}`)
+    .join(' ');
+  // RulesAndModesFixesTest.kt expects this same board from the same word list.
+  assert.equal(letters, '2,0,D 7,0,C 2,1,I 3,1,N 4,1,S 5,1,O 6,1,F 7,1,A 8,1,R 2,2,G 7,2,R 2,3,S 6,3,D ' +
+    '7,3,E 8,3,E 9,3,D 10,3,S 3,4,B 5,4,C 7,4,E 2,5,H 3,5,O 4,5,R 5,5,R 6,5,O 7,5,R 3,6,L 5,6,E 8,6,D 3,7,T 5,7,A 8,7,E 5,8,T 8,8,N 4,9,F 5,9,O 6,9,N 7,9,T 8,9,S 5,10,R 8,10,E');
+});
+
+test('A 5x5 match for four players deals everyone a full rack', () => {
+  ensureEnglish();
+  const res = j(api.startMode(JSON.stringify({
+    gameMode: 'STANDARD', mode: 'PASS_AND_PLAY', playerCount: 4, language: 'en', boardSize: 5, seed: 3
+  })));
+  assert.equal(res.ok, true, res.error);
+  assert.deepEqual(res.state.seats.map((s) => s.rackCount), [7, 7, 7, 7]);
+});

@@ -2520,5 +2520,8 @@
     <string name="match_menu_group_connection">Σύνδεση</string>
     <string name="match_menu_group_help">Βοήθεια</string>
     <string name="quick_play_more_options">Περισσότερες επιλογές</string>
+    <string name="history_delete_title">Διαγραφή αυτού του αγώνα;</string>
+    <string name="history_delete_body">Το «%1$s» θα αφαιρεθεί από το ιστορικό και τα στατιστικά σου. Η ενέργεια δεν αναιρείται.</string>
+    <string name="backup_export_ok_trimmed">Το αντίγραφο αποθηκεύτηκε. Λόγω του ορίου μεγέθους, οι %1$d παλαιότεροι αγώνες αποθηκεύτηκαν με το αποτέλεσμα αλλά χωρίς την επανάληψή τους.</string>
 </resources>
 

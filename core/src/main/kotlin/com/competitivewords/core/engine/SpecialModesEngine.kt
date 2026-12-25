@@ -73,6 +73,10 @@ object SpecialModesEngine {
         val lastEventMessage: String? = null
     ) {
         val isFinished: Boolean get() = matchState.status == MatchStatus.FINISHED
+
+        /** The shared result of a finished co-op game; null in modes where players compete. */
+        fun teamResult(): Boolean? = coopVictory.takeIf { isFinished && modeKind == SpecialModeKind.COOP_CROSSWORD }
+
         val activeSeatIndex: Int get() = matchState.activeSeatIndex
         val activeSeat: PlayerSeat get() = matchState.activePlayerSeat
         val awaitingDraftPick: Boolean get() = modeKind == SpecialModeKind.DRAFT && pendingDraftSeatIndex != null && pendingDraftCount > 0 && !isFinished
@@ -538,12 +542,17 @@ object SpecialModesEngine {
         val defusedCounts = session.bombsDefusedBySeat.toMutableMap()
         defusedCounts[seat] = (defusedCounts[seat] ?: 0) + defusedNow
 
-        val tick = tickAndDetonateBombs(
-            board = nextState.board,
-            bombs = bombs,
-            turnNumber = nextState.turnNumber,
-            seed = session.seed
-        )
+        // The match is over once a play goes out, so the remaining bombs stop ticking.
+        val tick = if (nextState.status == MatchStatus.FINISHED) {
+            BombTickOutcome(nextState.board, bombs, emptySet(), detonatedCount = 0)
+        } else {
+            tickAndDetonateBombs(
+                board = nextState.board,
+                bombs = bombs,
+                turnNumber = nextState.turnNumber,
+                seed = session.seed
+            )
+        }
         val (afterBoard, afterBombs, blastedCoords, detonatedCount, removedTileCount) = tick
         if (detonatedCount > 0) {
             nextState = withModeScoreAdjustment(nextState, seat, -detonatedCount * BOMB_BLAST_PENALTY)

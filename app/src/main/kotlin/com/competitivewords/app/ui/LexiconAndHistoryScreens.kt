@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
@@ -189,6 +190,7 @@ fun MatchHistoryScreen(
     onOpenFinishedMatch: (matchId: String) -> Unit,
     onReplaySameTiles: ((MatchHistoryEntry) -> Unit)? = null,
     onToggleFavorite: (String) -> Unit = {},
+    onDelete: (String) -> Unit = {},
     onImportReplay: ((String) -> String?)? = null,
     onBack: () -> Unit
 ) {
@@ -199,6 +201,30 @@ fun MatchHistoryScreen(
     var showImportDialog by remember { mutableStateOf(false) }
     var importCodeInput by remember { mutableStateOf("") }
     var importError by remember { mutableStateOf<String?>(null) }
+    var pendingDelete by remember { mutableStateOf<MatchHistoryEntry?>(null) }
+    pendingDelete?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text(tr(R.string.history_delete_title)) },
+            text = { Text(tr(R.string.history_delete_body, entry.rulesetName)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDelete = null
+                        onDelete(entry.matchId)
+                    },
+                    modifier = Modifier.testTag("history_delete_confirm_btn")
+                ) {
+                    Text(tr(R.string.action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text(tr(R.string.action_cancel))
+                }
+            }
+        )
+    }
     val filteredHistory = remember(
         uiState.matchHistory, searchQuery, filterTab, uiState.profile.publicKeyHex, uiState.authenticatedUid
     ) {
@@ -471,6 +497,18 @@ fun MatchHistoryScreen(
                                                             contentDescription = tr(R.string.history_favorite_cd),
                                                             tint = if (h.isFavorite) Color(0xFFFFB300)
                                                             else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                                        )
+                                                    }
+                                                    IconButton(
+                                                        onClick = { pendingDelete = h },
+                                                        modifier = Modifier
+                                                            .size(48.dp)
+                                                            .testTag("history_delete_btn_${h.matchId}")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Delete,
+                                                            contentDescription = tr(R.string.history_delete_title),
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                                                         )
                                                     }
                                                 }

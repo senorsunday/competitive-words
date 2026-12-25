@@ -2520,5 +2520,8 @@
     <string name="match_menu_group_connection">Verbindung</string>
     <string name="match_menu_group_help">Hilfe</string>
     <string name="quick_play_more_options">Weitere Optionen</string>
+    <string name="history_delete_title">Diese Partie löschen?</string>
+    <string name="history_delete_body">„%1$s“ wird aus deinem Verlauf und deiner Statistik entfernt. Das kann nicht rückgängig gemacht werden.</string>
+    <string name="backup_export_ok_trimmed">Sicherung gespeichert. Wegen der Größenbegrenzung wurden die %1$d ältesten Partien mit Ergebnis, aber ohne Replay gesichert.</string>
 </resources>
 

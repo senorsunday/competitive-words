@@ -2520,5 +2520,8 @@
     <string name="match_menu_group_connection">Anslutning</string>
     <string name="match_menu_group_help">Hjälp</string>
     <string name="quick_play_more_options">Fler alternativ</string>
+    <string name="history_delete_title">Ta bort den här matchen?</string>
+    <string name="history_delete_body">”%1$s” tas bort från din historik och statistik. Det går inte att ångra.</string>
+    <string name="backup_export_ok_trimmed">Säkerhetskopia sparad. På grund av storleksgränsen sparades de %1$d äldsta matcherna med resultat men utan repris.</string>
 </resources>
 
