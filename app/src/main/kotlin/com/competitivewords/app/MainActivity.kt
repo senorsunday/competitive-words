@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -25,11 +26,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -63,6 +64,7 @@ class MainActivity : ComponentActivity() {
     private val pendingTurnDeepLink = mutableStateOf<String?>(null)
     private val pendingJoinDeepLink = mutableStateOf<String?>(null)
     private val pendingUsbHostConfirm = mutableStateOf(false)
+    private val pendingCloudRoomId = mutableStateOf<String?>(null)
 
     /**
      * The export waiting for the user to pick a destination in the document picker (Android 8 and 9).
@@ -161,6 +163,11 @@ class MainActivity : ComponentActivity() {
             // An explicit "Sign in" tap opens AuthScreen even while an invite (e.g. a Cloud room that
             // needs an account) is still pending; the invite is dispatched once signed in.
             var signInRequested by rememberSaveable { mutableStateOf(false) }
+            // A guest who asked for sign-in from inside the app can go back to where they were, so their
+            // screens are kept while AuthScreen shows, and signing in returns to the same place.
+            var guestAskedToSignIn by rememberSaveable { mutableStateOf(false) }
+            var routeAfterSignIn by rememberSaveable { mutableStateOf<String?>(null) }
+            val screensByAccount = rememberSaveableStateHolder()
 
             DisposableEffect(auth) {
                 val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -199,7 +206,19 @@ class MainActivity : ComponentActivity() {
 
             val user = currentUser
             LaunchedEffect(user) {
-                if (user != null) signInRequested = false
+                if (user != null) {
+                    signInRequested = false
+                    guestAskedToSignIn = false
+                }
+            }
+            var accountOnScreen by rememberSaveable { mutableStateOf(user?.uid ?: GUEST_ACCOUNT) }
+            LaunchedEffect(user?.uid) {
+                val account = user?.uid ?: GUEST_ACCOUNT
+                if (account != accountOnScreen) {
+                    // Another account starts at Home; it must not find the previous one's screens.
+                    screensByAccount.removeState(accountOnScreen)
+                    accountOnScreen = account
+                }
             }
             if (user == null && !skippedSignIn && (!hasIncomingDeepLink || signInRequested)) {
                 CompositionLocalProvider(
@@ -207,19 +226,21 @@ class MainActivity : ComponentActivity() {
                     LocalAppLanguageCode provides defaultLangCode
                 ) {
                     CompetitiveWordsTheme {
-                        AuthScreen(
-                            onSkipSignIn = {
-                                skippedSignIn = true
-                                wasGuestBeforeSignIn = true
-                                signInRequested = false
-                            }
-                        )
+                        val continueAsGuest = {
+                            skippedSignIn = true
+                            wasGuestBeforeSignIn = true
+                            signInRequested = false
+                            guestAskedToSignIn = false
+                            routeAfterSignIn = null
+                        }
+                        BackHandler(enabled = guestAskedToSignIn) { continueAsGuest() }
+                        AuthScreen(onSkipSignIn = continueAsGuest)
                     }
                 }
             } else {
-                val sessionKey = user?.uid ?: "guest"
+                val sessionKey = user?.uid ?: GUEST_ACCOUNT
                 val shouldOfferGuestSync = user != null && wasGuestBeforeSignIn
-                key(sessionKey) {
+                screensByAccount.SaveableStateProvider(sessionKey) {
                     AppContent(
                         activity = this@MainActivity,
                         user = user,
@@ -228,11 +249,16 @@ class MainActivity : ComponentActivity() {
                         pendingTurnDeepLink = pendingTurnDeepLink,
                         pendingJoinDeepLink = pendingJoinDeepLink,
                         pendingUsbHostConfirm = pendingUsbHostConfirm,
+                        pendingCloudRoomId = pendingCloudRoomId,
                         shouldOfferGuestSync = shouldOfferGuestSync,
                         onGuestSyncConsumed = { wasGuestBeforeSignIn = false },
-                        onRequestSignIn = {
+                        startRoute = routeAfterSignIn.takeIf { user != null },
+                        onStartRouteOpened = { routeAfterSignIn = null },
+                        onRequestSignInFrom = { route ->
                             skippedSignIn = false
                             signInRequested = true
+                            guestAskedToSignIn = user == null
+                            routeAfterSignIn = route.takeIf { user == null }
                         }
                     )
                 }
@@ -298,6 +324,10 @@ class MainActivity : ComponentActivity() {
             pendingUsbHostConfirm.value = true
             consumed = true
         }
+        intent.getStringExtra(EXTRA_CLOUD_ROOM_ID)?.takeIf(CLOUD_ROOM_ID_FORMAT::matches)?.let { roomId ->
+            pendingCloudRoomId.value = roomId
+            consumed = true
+        }
         if (consumed) {
             intent.putExtra(EXTRA_INTENT_CONSUMED, true)
         }
@@ -338,6 +368,7 @@ class MainActivity : ComponentActivity() {
     internal val currentPendingTurnDeepLink: String? get() = pendingTurnDeepLink.value
     internal val currentPendingJoinDeepLink: String? get() = pendingJoinDeepLink.value
     internal val currentPendingUsbHostConfirm: Boolean get() = pendingUsbHostConfirm.value
+    internal val currentPendingCloudRoomId: String? get() = pendingCloudRoomId.value
 
     internal fun extractDeepLinkData(intent: Intent?, routeType: String): String? {
         val uri = intent?.data ?: return null
@@ -386,6 +417,11 @@ class MainActivity : ComponentActivity() {
         private const val USB_ACCESSORY_MANUFACTURER = "CompetitiveWords"
         private const val USB_ACCESSORY_MODEL = "DirectLink"
         internal const val MAX_INCOMING_PAYLOAD_CHARS = 65_536
+        private const val GUEST_ACCOUNT = "guest"
+
+        /** The Cloud room a "your turn" notification is about. */
+        const val EXTRA_CLOUD_ROOM_ID = "com.competitivewords.app.EXTRA_CLOUD_ROOM_ID"
+        private val CLOUD_ROOM_ID_FORMAT = Regex("[A-Za-z0-9_-]{1,128}")
     }
 }
 
@@ -398,9 +434,13 @@ private fun AppContent(
     pendingTurnDeepLink: androidx.compose.runtime.MutableState<String?>,
     pendingJoinDeepLink: androidx.compose.runtime.MutableState<String?>,
     pendingUsbHostConfirm: androidx.compose.runtime.MutableState<Boolean>,
+    pendingCloudRoomId: androidx.compose.runtime.MutableState<String?>,
     shouldOfferGuestSync: Boolean,
     onGuestSyncConsumed: () -> Unit,
-    onRequestSignIn: () -> Unit
+    /** Where the player was when they asked to sign in; opened once. */
+    startRoute: String?,
+    onStartRouteOpened: () -> Unit,
+    onRequestSignInFrom: (route: String?) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -499,39 +539,50 @@ private fun AppContent(
         LocalOnPuzzleExported provides { vm.recordPuzzleExported() }
     ) {
         CompetitiveWordsTheme(accessibility = uiState.accessibilitySettings) {
-            val nav = rememberNavController()
+            val navController = rememberNavController()
+            val nav = remember(navController) { AppNavigator(navController) }
+            val onRequestSignIn = { onRequestSignInFrom(nav.currentRoute) }
+            val explain = { reason: String -> showLongToast(context, reason) }
+
+            // Android can close the app in the background and rebuild its screens later, with a new view
+            // model. The match that was on screen is remembered, so another saved one doesn't take its place.
+            var openMatchId by rememberSaveable { mutableStateOf<String?>(null) }
+            var openMatchOwner by rememberSaveable { mutableStateOf<String?>(null) }
+            LaunchedEffect(vm) {
+                val matchId = openMatchId
+                if (matchId != null && openMatchOwner != vm.instanceId) {
+                    vm.reopenMatchAfterRestart(matchId) {
+                        if (nav.currentRoute == "match") nav.popBackStack("home", inclusive = false)
+                    }
+                }
+                openMatchOwner = vm.instanceId
+            }
+            LaunchedEffect(uiState.activeMatch?.matchId) {
+                uiState.activeMatch?.matchId?.let { openMatchId = it }
+            }
+            LaunchedEffect(startRoute) {
+                if (startRoute == null) return@LaunchedEffect
+                onStartRouteOpened()
+                // An invite that was waiting for the sign-in opens its own screen instead.
+                if (startRoute != "home" && pendingJoinDeepLink.value == null) nav.navigate(startRoute)
+            }
             val incomingCode by pendingRulesetDeepLink
             LaunchedEffect(incomingCode) {
                 val code = incomingCode ?: return@LaunchedEffect
                 pendingRulesetDeepLink.value = null
-                if (vm.importRulesetFromDeepLink(code)) {
-                    nav.navigate("ruleset")
-                }
+                vm.importOrExplain(explain) { "ruleset".takeIf { vm.importRulesetFromDeepLink(code) } }?.let(nav::navigate)
             }
             val incomingReplay by pendingReplayDeepLink
             LaunchedEffect(incomingReplay) {
                 val code = incomingReplay ?: return@LaunchedEffect
                 pendingReplayDeepLink.value = null
-                val importedId = vm.importSharedReplay(code)
-                if (importedId != null) {
-                    nav.navigate("finished/$importedId")
-                }
+                vm.importOrExplain(explain) { vm.importSharedReplay(code)?.let { "finished/$it" } }?.let(nav::navigate)
             }
             val incomingTurn by pendingTurnDeepLink
             LaunchedEffect(incomingTurn) {
                 val code = incomingTurn ?: return@LaunchedEffect
                 pendingTurnDeepLink.value = null
-                val isItemTurn = com.competitivewords.app.firebase.ItemModeSessionCodec.isItemTurnCode(code)
-                val isGbTurn = com.competitivewords.app.firebase.GrowingBoardSessionCodec.isGrowingBoardTurnCode(code)
-                if (vm.importMessageTurn(code)) {
-                    nav.navigate(
-                        when {
-                            isItemTurn -> "item_mode"
-                            isGbTurn -> "growing_board"
-                            else -> "match"
-                        }
-                    )
-                }
+                vm.importOrExplain(explain) { vm.importMessageTurnRoute(code) }?.let(nav::navigate)
             }
             val incomingJoin by pendingJoinDeepLink
             LaunchedEffect(incomingJoin) {
@@ -540,10 +591,37 @@ private fun AppContent(
                 // content (keyed by UID) and the effect dispatches it then. Local invites go straight through.
                 if (user == null && vm.isCloudRoomInvite(payload)) return@LaunchedEffect
                 pendingJoinDeepLink.value = null
-                val targetRoute = vm.applyJoinInvitePayload(payload)
-                if (targetRoute != null) {
-                    nav.navigate(targetRoute)
-                }
+                vm.importOrExplain(explain) { vm.applyJoinInvitePayload(payload) }?.let(nav::navigate)
+            }
+            // A guest is asked to sign in for a Cloud invite; the invite waits until they answer.
+            val inviteNeedingSignIn = incomingJoin?.takeIf { user == null && vm.isCloudRoomInvite(it) }
+            if (inviteNeedingSignIn != null) {
+                AlertDialog(
+                    onDismissRequest = { pendingJoinDeepLink.value = null },
+                    title = { Text(tr(R.string.cloud_invite_sign_in_title)) },
+                    text = { Text(tr(R.string.cloud_invite_sign_in_body, vm.cloudInviteHostName(inviteNeedingSignIn))) },
+                    confirmButton = {
+                        Button(onClick = onRequestSignIn) { Text(tr(R.string.auth_sign_in_google)) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingJoinDeepLink.value = null }) {
+                            Text(tr(R.string.cloud_invite_not_now))
+                        }
+                    }
+                )
+            }
+            val incomingRoomId by pendingCloudRoomId
+            LaunchedEffect(incomingRoomId) {
+                val roomId = incomingRoomId ?: return@LaunchedEffect
+                pendingCloudRoomId.value = null
+                vm.resumeFirebaseCloudRoom(
+                    roomId = roomId,
+                    onReadyForMatch = { nav.navigate("match") },
+                    onOpenWaitingLobby = { nav.navigate("lobby") },
+                    onReadyForItemMode = { nav.navigate("item_mode") },
+                    onReadyForGrowingBoard = { nav.navigate("growing_board") },
+                    onFailed = explain
+                )
             }
             // Note: Clipboard is NEVER read automatically on resume. Incoming message turns are
             // accepted via explicit Android Share-to-App (ACTION_SEND), competitivewords://turn
@@ -597,7 +675,7 @@ private fun AppContent(
                 )
             }
 
-            NavHost(navController = nav, startDestination = "home") {
+            NavHost(navController = navController, startDestination = "home") {
                 composable("home") {
                     HomeScreen(
                         uiState = uiState,
@@ -900,7 +978,8 @@ private fun AppContent(
                         onGrowingBoardMatchStarted = { nav.navigate("growing_board") },
                         onFreeForAllMatchStarted = { nav.navigate("free_for_all") },
                         onSpecialModeMatchStarted = { nav.navigate("special_mode") },
-                        onRequestSignIn = onRequestSignIn
+                        onRequestSignIn = onRequestSignIn,
+                        onOpenRoute = nav::navigate
                     )
                 }
                 composable("match") {
@@ -908,7 +987,8 @@ private fun AppContent(
                         uiState = uiState,
                         viewModel = vm,
                         onOpenGuide = { nav.navigate("guide") },
-                        onExitToHome = { nav.popBackStack("home", inclusive = false) }
+                        onExitToHome = { nav.popBackStack("home", inclusive = false) },
+                        onOpenRoute = nav::navigate
                     )
                 }
                 composable("settings") {

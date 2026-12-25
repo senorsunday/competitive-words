@@ -858,6 +858,10 @@
     <string name="guest_upgrade_sync_body">You have local games, stats, or custom rules saved from Guest Mode. Back them up to your Google account now so they stay safe across devices?</string>
     <string name="guest_upgrade_sync_confirm">Sync Now</string>
     <string name="guest_upgrade_sync_later">Keep Local Only</string>
+    <string name="link_open_failed">This link or code couldn\'t be opened. Ask for a new one.</string>
+    <string name="cloud_invite_sign_in_title">Sign In to Join?</string>
+    <string name="cloud_invite_sign_in_body">%1$s invited you to a cloud game. Sign in to join it.</string>
+    <string name="cloud_invite_not_now">Not Now</string>
     <string name="match_coach_top_missed_heading">Best Missed Plays</string>
     <string name="match_coach_top_missed_short">Missed (%1$d)</string>
     <string name="lobby_cat_this_device">This Device</string>

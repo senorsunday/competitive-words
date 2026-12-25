@@ -204,7 +204,8 @@ fun HomeScreen(
                                         onReadyForMatch = onResumeMatch,
                                         onOpenWaitingLobby = onOpenLobby,
                                         onReadyForItemMode = onOpenItemMode,
-                                        onReadyForGrowingBoard = onOpenGrowingBoard
+                                        onReadyForGrowingBoard = onOpenGrowingBoard,
+                                        onFailed = { showLongToast(context, it) }
                                     )
                                 }
                         ) {
@@ -282,7 +283,8 @@ fun HomeScreen(
                                             onReadyForMatch = onResumeMatch,
                                             onOpenWaitingLobby = onOpenLobby,
                                             onReadyForItemMode = onOpenItemMode,
-                                            onReadyForGrowingBoard = onOpenGrowingBoard
+                                            onReadyForGrowingBoard = onOpenGrowingBoard,
+                                            onFailed = { showLongToast(context, it) }
                                         )
                                     },
                                     modifier = Modifier.size(48.dp)

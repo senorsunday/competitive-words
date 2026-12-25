@@ -568,24 +568,54 @@ class AppViewModel(
     }
     private var reactionDismissJob: Job? = null
 
+    /** Tells a view model that outlived the activity from one made after Android closed the app. */
+    val instanceId: String = UUID.randomUUID().toString()
+
+    /** The match that was open when Android closed the app. Launch then leaves picking a saved match to it. */
+    @Volatile
+    private var reopeningMatchId: String? = null
+
+    /**
+     * Loads the match that was on screen when Android closed the app, in place of the saved match that
+     * launch would pick. [onGone] runs when that match is no longer saved.
+     */
+    fun reopenMatchAfterRestart(matchId: String, onGone: () -> Unit) {
+        val openNow = _uiState.value.activeMatch?.matchId
+        if (openNow == matchId) return
+        reopeningMatchId = matchId
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                storage.loadInProgressMatch(matchId)?.takeIf {
+                    it.state.status == MatchStatus.IN_PROGRESS || it.state.status == MatchStatus.PAUSED_DISCONNECTED
+                }?.let { it to lexiconForSnapshot(it) }
+            }
+            // An invite or a link may have opened something else in the meantime.
+            if (_uiState.value.activeMatch?.matchId != openNow) return@launch
+            if (saved != null) loadSnapshotIntoActiveState(saved.first, preloadedLexicon = saved.second) else onGone()
+        }
+    }
+
+    private fun lexiconForSnapshot(snap: ActiveMatchSnapshot): CompositeLexicon {
+        val ruleset = snap.state.ruleset
+        val installed = _uiState.value.installedLexicons
+        val resolvedLexIds = ruleset.lexiconRefs.map { it.id }.ifEmpty {
+            ruleset.languageCodes.mapNotNull { lang ->
+                installed.firstOrNull { it.languageCode.equals(lang, ignoreCase = true) }?.id
+            }.ifEmpty { installed.take(1).map { it.id } }
+        }
+        return lexiconRepo.buildCompositeLexicon(
+            lexiconIds = resolvedLexIds,
+            splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1,
+            overrides = snap.state.activeOverrides
+        )
+    }
+
     init {
         viewModelScope.launch {
             val savedSnap = withContext(Dispatchers.IO) {
                 val snap = storage.loadInProgressMatches(_uiState.value.profile.publicKeyHex).firstOrNull()
                 if (snap != null && (snap.state.status == MatchStatus.IN_PROGRESS || snap.state.status == MatchStatus.PAUSED_DISCONNECTED)) {
-                    val ruleset = snap.state.ruleset
-                    val installed = _uiState.value.installedLexicons
-                    val resolvedLexIds = ruleset.lexiconRefs.map { it.id }.ifEmpty {
-                        ruleset.languageCodes.mapNotNull { lang ->
-                            installed.firstOrNull { it.languageCode.equals(lang, ignoreCase = true) }?.id
-                        }.ifEmpty { installed.take(1).map { it.id } }
-                    }
-                    val lex = lexiconRepo.buildCompositeLexicon(
-                        lexiconIds = resolvedLexIds,
-                        splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1,
-                        overrides = snap.state.activeOverrides
-                    )
-                    snap to lex
+                    snap to lexiconForSnapshot(snap)
                 } else {
                     if (snap != null) {
                         storage.deleteInProgressMatch(snap.state.matchId)
@@ -605,7 +635,7 @@ class AppViewModel(
                 activeRuleset = updatedActiveRuleset,
                 savedMatches = storage.loadInProgressMatches(_uiState.value.profile.publicKeyHex)
             )
-            if (savedSnap != null && _uiState.value.activeMatch == null) {
+            if (savedSnap != null && _uiState.value.activeMatch == null && reopeningMatchId == null) {
                 loadSnapshotIntoActiveState(savedSnap.first, preloadedLexicon = savedSnap.second)
             }
         }
@@ -2420,7 +2450,9 @@ class AppViewModel(
         onReadyForItemMode: () -> Unit = onReadyForMatch,
         onReadyForGrowingBoard: () -> Unit = onReadyForMatch,
         /** Called for a match that just started: stay in the lobby until its first snapshot is there. */
-        onlyIfStarted: Boolean = false
+        onlyIfStarted: Boolean = false,
+        /** Called with the reason when the room can't be opened, for screens that don't show [AppUiState.firebaseError]. */
+        onFailed: (String) -> Unit = {}
     ) {
         if (!firebaseCoordinator.isEnabled) return
         val activeGbRoom = _uiState.value.growingBoardActiveFirebaseRoom
@@ -2519,10 +2551,9 @@ class AppViewModel(
                 recordRemotelyFinishedMatch(snapshot.state, room.id)
                 onReadyForMatch()
             }.onFailure { err ->
-                _uiState.value = _uiState.value.copy(
-                    firebaseBusy = false,
-                    firebaseError = err.localizedMessage ?: "Could not resume cloud match."
-                )
+                val reason = err.localizedMessage ?: "Could not resume cloud match."
+                _uiState.value = _uiState.value.copy(firebaseBusy = false, firebaseError = reason)
+                onFailed(reason)
             }
         }
     }
@@ -11495,6 +11526,30 @@ class AppViewModel(
         }
     }
 
+    /**
+     * Runs an import and returns what it opened. When it fails, [onFailed] gets the reason the import
+     * posted, or a general one, so that the screen can say something.
+     */
+    fun <T : Any> importOrExplain(onFailed: (String) -> Unit, import: () -> T?): T? {
+        val earlier = _uiState.value.statusMessage
+        _uiState.value = _uiState.value.copy(statusMessage = null)
+        val opened = import()
+        val posted = _uiState.value.statusMessage
+        if (opened == null) onFailed(posted ?: res().getString(R.string.link_open_failed))
+        if (posted == null) _uiState.value = _uiState.value.copy(statusMessage = earlier)
+        return opened
+    }
+
+    /** Imports a turn code and returns the route of the game it belongs to, or null when it can't be used. */
+    fun importMessageTurnRoute(rawCodeOrLink: String): String? {
+        val route = when {
+            ItemModeSessionCodec.isItemTurnCode(rawCodeOrLink) -> "item_mode"
+            GrowingBoardSessionCodec.isGrowingBoardTurnCode(rawCodeOrLink) -> "growing_board"
+            else -> "match"
+        }
+        return route.takeIf { importMessageTurn(rawCodeOrLink) }
+    }
+
     fun importMessageTurn(rawCodeOrLink: String, targetMode: ConnectionMode = ConnectionMode.SMS_MMS_RCS): Boolean {
         if (com.competitivewords.core.util.MessageTurnCodec.isLegacyCode(rawCodeOrLink)) {
             postStatus("This turn link uses an older unsupported format (CWT1/CWT2). Ask your opponent to share a fresh turn link from the latest version.")
@@ -11723,7 +11778,8 @@ class AppViewModel(
         return applyDecodedTurnPacket(decoded, ConnectionMode.UHF_RADIO)
     }
 
-    fun buildJoinInviteForCurrentLobby(): com.competitivewords.core.util.JoinInviteCodec.JoinInvite {
+    /** With [newRoom], the invite is to the lobby on screen, not to a match that happens to be loaded behind it. */
+    fun buildJoinInviteForCurrentLobby(newRoom: Boolean = false): com.competitivewords.core.util.JoinInviteCodec.JoinInvite {
         val st = _uiState.value
         val baseWebUrl = st.webHostUrls.firstOrNull()
         val inviteWebUrl = if (!baseWebUrl.isNullOrBlank() && st.webHostRequirePin && st.webHostJoinPin.isNotBlank()) {
@@ -11742,7 +11798,7 @@ class AppViewModel(
             detectedUsbIp = usbDirectTransport?.detectUsbInterfaceIp(),
             activeLanHostPort = activeLanHostPort,
             uhfBand = st.uhfBand,
-            activeMatchId = st.activeMatch?.matchId
+            activeMatchId = st.activeMatch?.matchId?.takeUnless { newRoom }
         )
     }
 
@@ -11777,6 +11833,13 @@ class AppViewModel(
             invite.roomCode.isNotBlank() && invite.turnCode.isBlank()
     }
 
+    /** The host's name from a Cloud invite, for asking a guest to sign in and join. */
+    fun cloudInviteHostName(rawPayload: String): String {
+        val parsed = runCatching { turnTransferCoordinator.classifyIncomingPayload(rawPayload, false) }.getOrNull()
+        val name = (parsed as? TurnTransferCoordinator.ParsedTransferPayload.JoinInvitePacket)?.invite?.hostName.orEmpty()
+        return name.ifBlank { res().getString(R.string.label_player_default) }
+    }
+
     fun applyJoinInvite(invite: com.competitivewords.core.util.JoinInviteCodec.JoinInvite): String? {
         // Hydrate shared ruleset if attached
         if (invite.rulesetCode.isNotBlank()) {
@@ -11800,9 +11863,14 @@ class AppViewModel(
         }
 
         val hostLabel = invite.hostName.ifBlank { res().getString(R.string.label_player_default) }
-        // A solo game left unfinished is not what the invite is about.
+        // The invite names the match it belongs to. Any other unfinished game stays as it is, saved, and
+        // the invite opens the waiting room. A match that is saved but not open is opened first.
+        if (invite.sessionId.isNotBlank() && _uiState.value.activeMatch?.matchId != invite.sessionId) {
+            resumeSavedMatch(invite.sessionId)
+        }
         val inActiveMatch = _uiState.value.activeMatch?.let { match ->
-            match.status != MatchStatus.FINISHED && match.seats.count { it.kind == PlayerKind.HUMAN } > 1
+            match.matchId == invite.sessionId &&
+                match.status != MatchStatus.FINISHED && match.seats.count { it.kind == PlayerKind.HUMAN } > 1
         } == true
         val targetRoute = if (inActiveMatch) "match" else "lobby"
         when (invite.channel) {

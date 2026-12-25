@@ -858,6 +858,10 @@
     <string name="guest_upgrade_sync_body">您在访客模式下保存了本地对局、统计或自定义规则。现在备份到您的 Google 账号，以便在不同设备间安全同步吗？</string>
     <string name="guest_upgrade_sync_confirm">立即同步</string>
     <string name="guest_upgrade_sync_later">仅保留在本地</string>
+    <string name="link_open_failed">无法打开此链接或代码。请让对方重新发送。</string>
+    <string name="cloud_invite_sign_in_title">登录后加入？</string>
+    <string name="cloud_invite_sign_in_body">%1$s 邀请你加入云端对局。登录即可加入。</string>
+    <string name="cloud_invite_not_now">暂不</string>
     <string name="match_coach_top_missed_heading">错过的最佳走法</string>
     <string name="match_coach_top_missed_short">错过 (%1$d)</string>
     <string name="lobby_cat_this_device">本设备</string>

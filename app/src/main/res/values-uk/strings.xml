@@ -858,6 +858,10 @@
     <string name="guest_upgrade_sync_body">У вас є локальні ігри, статистика або правила з гостьового режиму. Зберегти їх в обліковому записі Google, щоб вони були доступні на всіх пристроях?</string>
     <string name="guest_upgrade_sync_confirm">Синхронізувати</string>
     <string name="guest_upgrade_sync_later">Залишити локально</string>
+    <string name="link_open_failed">Не вдалося відкрити це посилання або код. Попросіть нове.</string>
+    <string name="cloud_invite_sign_in_title">Увійти, щоб приєднатися?</string>
+    <string name="cloud_invite_sign_in_body">%1$s запрошує вас до хмарної гри. Увійдіть, щоб приєднатися.</string>
+    <string name="cloud_invite_not_now">Не зараз</string>
     <string name="match_coach_top_missed_heading">Найкращі пропущені ходи</string>
     <string name="match_coach_top_missed_short">Пропущені (%1$d)</string>
     <string name="lobby_cat_this_device">Цей пристрій</string>

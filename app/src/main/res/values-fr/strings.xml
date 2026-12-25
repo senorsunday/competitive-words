@@ -858,6 +858,10 @@
     <string name="guest_upgrade_sync_body">Vous avez des parties, statistiques ou règles enregistrées en mode Invité. Les sauvegarder sur votre compte Google maintenant pour les retrouver sur tous vos appareils ?</string>
     <string name="guest_upgrade_sync_confirm">Synchroniser</string>
     <string name="guest_upgrade_sync_later">Garder en local</string>
+    <string name="link_open_failed">Impossible d\'ouvrir ce lien ou ce code. Demandez-en un nouveau.</string>
+    <string name="cloud_invite_sign_in_title">Se connecter pour rejoindre ?</string>
+    <string name="cloud_invite_sign_in_body">%1$s vous invite à une partie cloud. Connectez-vous pour la rejoindre.</string>
+    <string name="cloud_invite_not_now">Pas maintenant</string>
     <string name="match_coach_top_missed_heading">Meilleurs coups manqués</string>
     <string name="match_coach_top_missed_short">Manqués (%1$d)</string>
     <string name="lobby_cat_this_device">Cet appareil</string>

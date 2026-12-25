@@ -858,6 +858,10 @@
     <string name="guest_upgrade_sync_body">Έχετε τοπικά παιχνίδια, στατιστικά ή κανόνες από τη Λειτουργία Επισκέπτη. Να αποθηκευτούν στον λογαριασμό σας Google τώρα για ασφάλεια σε όλες τις συσκευές;</string>
     <string name="guest_upgrade_sync_confirm">Συγχρονισμός τώρα</string>
     <string name="guest_upgrade_sync_later">Διατήρηση μόνο τοπικά</string>
+    <string name="link_open_failed">Δεν ήταν δυνατό το άνοιγμα αυτού του συνδέσμου ή κωδικού. Ζήτησε έναν νέο.</string>
+    <string name="cloud_invite_sign_in_title">Σύνδεση για συμμετοχή;</string>
+    <string name="cloud_invite_sign_in_body">Ο παίκτης %1$s σε προσκάλεσε σε παιχνίδι cloud. Συνδέσου για να συμμετάσχεις.</string>
+    <string name="cloud_invite_not_now">Όχι τώρα</string>
     <string name="match_coach_top_missed_heading">Καλύτερες χαμένες κινήσεις</string>
     <string name="match_coach_top_missed_short">Χαμένες (%1$d)</string>
     <string name="lobby_cat_this_device">Αυτή η συσκευή</string>

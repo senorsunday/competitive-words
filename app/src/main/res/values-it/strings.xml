@@ -858,6 +858,10 @@
     <string name="guest_upgrade_sync_body">Hai partite, statistiche o regole salvate in Modalità Ospite. Vuoi eseguirne il backup sul tuo account Google ora per tenerle al sicuro su tutti i dispositivi?</string>
     <string name="guest_upgrade_sync_confirm">Sincronizza ora</string>
     <string name="guest_upgrade_sync_later">Mantieni solo qui</string>
+    <string name="link_open_failed">Impossibile aprire questo link o codice. Chiedine uno nuovo.</string>
+    <string name="cloud_invite_sign_in_title">Accedere per partecipare?</string>
+    <string name="cloud_invite_sign_in_body">%1$s ti ha invitato a una partita cloud. Accedi per partecipare.</string>
+    <string name="cloud_invite_not_now">Non ora</string>
     <string name="match_coach_top_missed_heading">Migliori giocate mancate</string>
     <string name="match_coach_top_missed_short">Mancate (%1$d)</string>
     <string name="lobby_cat_this_device">Questo dispositivo</string>

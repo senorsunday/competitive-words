@@ -858,6 +858,10 @@
     <string name="guest_upgrade_sync_body">Masz lokalne gry, statystyki lub własne zasady z trybu gościa. Zapisać kopię na koncie Google, aby były bezpieczne na wszystkich urządzeniach?</string>
     <string name="guest_upgrade_sync_confirm">Synchronizuj teraz</string>
     <string name="guest_upgrade_sync_later">Zostaw tylko lokalnie</string>
+    <string name="link_open_failed">Nie udało się otworzyć tego linku lub kodu. Poproś o nowy.</string>
+    <string name="cloud_invite_sign_in_title">Zalogować się, aby dołączyć?</string>
+    <string name="cloud_invite_sign_in_body">%1$s zaprasza Cię do gry w chmurze. Zaloguj się, aby dołączyć.</string>
+    <string name="cloud_invite_not_now">Nie teraz</string>
     <string name="match_coach_top_missed_heading">Najlepsze przeoczone zagrania</string>
     <string name="match_coach_top_missed_short">Przeoczone (%1$d)</string>
     <string name="lobby_cat_this_device">To urządzenie</string>
