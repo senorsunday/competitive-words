@@ -719,6 +719,10 @@
     <string name="dup_leave_dialog_body">Masz aktywny mecz w trybie duplikatu. Możesz do niego wrócić później z ekranu głównego lub zacząć nowy.</string>
     <string name="dup_leave_confirm_btn">Opuść</string>
     <string name="dup_leave_stay_btn">Zostań</string>
+    <string name="live_leave_dialog_title">Opuścić tę grę?</string>
+    <string name="live_leave_dialog_body">To gra na żywo z innymi graczami, więc nie można jej zachować na później.</string>
+    <string name="ruleset_discard_title">Wyjść bez zapisywania?</string>
+    <string name="ruleset_discard_body">Zmiany w tych zasadach zostaną utracone.</string>
     <string name="dup_sandbox_branch_note">Treningowa gałąź z analizy meczu (nierankingowa)</string>
     <string name="dup_mystery_preview_note">Ukryte tajemnicze premie ? odsłaniają się po zatwierdzeniu.</string>
     <string name="preset_gallery_title">Polecane tryby gry</string>

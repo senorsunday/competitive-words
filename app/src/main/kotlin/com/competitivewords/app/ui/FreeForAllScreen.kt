@@ -67,6 +67,7 @@ fun FreeForAllScreen(
     initialGrowingBoard: Boolean = false,
     onRequestSignIn: () -> Unit = {},
     onBack: () -> Unit,
+    onExitToHome: () -> Unit = onBack,
     onOpenReplay: (String) -> Unit = {}
 ) {
     val session = uiState.freeForAllSession
@@ -178,13 +179,32 @@ fun FreeForAllScreen(
         }
     }
 
+    var showLeaveConfirm by remember(session?.sessionId) { mutableStateOf(false) }
+    fun leaveGame() {
+        viewModel.leaveFreeForAllGame()
+        onExitToHome()
+    }
+    fun requestLeaveGame() {
+        if (uiState.isFreeForAllGameLive()) showLeaveConfirm = true else leaveGame()
+    }
+
+    if (showLeaveConfirm) {
+        LeaveLiveGameDialog(
+            onLeave = {
+                showLeaveConfirm = false
+                leaveGame()
+            },
+            onStay = { showLeaveConfirm = false }
+        )
+    }
+
     BackHandler(
         enabled = (session != null && !session.isFinished) ||
             sameRoom.isActive ||
             onlineRoom != null
     ) {
         if (session != null && !session.isFinished) {
-            viewModel.clearFreeForAllSession()
+            requestLeaveGame()
         } else if (sameRoom.isActive) {
             viewModel.leaveFfaSameRoom()
         } else if (onlineRoom != null) {
@@ -199,7 +219,7 @@ fun FreeForAllScreen(
                 title = tr(R.string.ffa_title),
                 onBack = {
                     if (session != null && !session.isFinished) {
-                        viewModel.clearFreeForAllSession()
+                        requestLeaveGame()
                     } else if (sameRoom.isActive) {
                         viewModel.leaveFfaSameRoom()
                     } else if (onlineRoom != null) {

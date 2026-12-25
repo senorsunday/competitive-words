@@ -719,6 +719,10 @@
     <string name="dup_leave_dialog_body">你仲有一局進行緊嘅複式對戰。之後可以喺主頁返嚟繼續，或者開新局。</string>
     <string name="dup_leave_confirm_btn">離開</string>
     <string name="dup_leave_stay_btn">留低</string>
+    <string name="live_leave_dialog_title">要離開呢局遊戲嗎？</string>
+    <string name="live_leave_dialog_body">呢局係同其他玩家即時對戰，離開咗就唔可以留返之後再玩。</string>
+    <string name="ruleset_discard_title">唔儲存就離開？</string>
+    <string name="ruleset_discard_body">你對呢套規則嘅更改會冇晒。</string>
     <string name="dup_sandbox_branch_note">覆盤練習分支（唔計入生涯紀錄）</string>
     <string name="dup_mystery_preview_note">隱藏嘅 ? 神秘加分格會喺鎖定出牌後揭曉。</string>
     <string name="preset_gallery_title">精選預設模式</string>

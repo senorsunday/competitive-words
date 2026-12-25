@@ -719,6 +719,10 @@
     <string name="dup_leave_dialog_body">Je hebt een actieve duplicaatwedstrijd lopen. Je kunt later terugkeren vanaf het startscherm of een nieuwe beginnen.</string>
     <string name="dup_leave_confirm_btn">Verlaten</string>
     <string name="dup_leave_stay_btn">Blijven</string>
+    <string name="live_leave_dialog_title">Dit spel verlaten?</string>
+    <string name="live_leave_dialog_body">Dit is een live spel met andere spelers, dus het kan niet voor later worden bewaard.</string>
+    <string name="ruleset_discard_title">Verlaten zonder op te slaan?</string>
+    <string name="ruleset_discard_body">Je wijzigingen in deze regels gaan verloren.</string>
     <string name="dup_sandbox_branch_note">Oefenvertakking uit wedstrijdoverzicht (ongerangschikt)</string>
     <string name="dup_mystery_preview_note">Verborgen ?-mysteriebonussen worden onthuld bij bevestigen.</string>
     <string name="preset_gallery_title">Aanbevolen spelmodi</string>

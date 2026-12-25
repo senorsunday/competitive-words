@@ -719,6 +719,10 @@
     <string name="dup_leave_dialog_body">У вас идёт активная партия в режиме дубликата. Вы сможете вернуться позже с главного экрана или начать новую.</string>
     <string name="dup_leave_confirm_btn">Выйти</string>
     <string name="dup_leave_stay_btn">Остаться</string>
+    <string name="live_leave_dialog_title">Выйти из этой игры?</string>
+    <string name="live_leave_dialog_body">Это живая игра с другими игроками, поэтому её нельзя оставить на потом.</string>
+    <string name="ruleset_discard_title">Выйти без сохранения?</string>
+    <string name="ruleset_discard_body">Изменения в этих правилах будут потеряны.</string>
     <string name="dup_sandbox_branch_note">Тренировочная ветка из разбора игры (без рейтинга)</string>
     <string name="dup_mystery_preview_note">Скрытые ? бонусы откроются после подтверждения хода.</string>
     <string name="preset_gallery_title">Популярные режимы</string>

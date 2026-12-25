@@ -719,6 +719,10 @@
     <string name="dup_leave_dialog_body">Une partie Duplicate est en cours. Vous pourrez y revenir plus tard depuis l\'écran d\'accueil ou en lancer une nouvelle.</string>
     <string name="dup_leave_confirm_btn">Quitter</string>
     <string name="dup_leave_stay_btn">Rester</string>
+    <string name="live_leave_dialog_title">Quitter cette partie ?</string>
+    <string name="live_leave_dialog_body">C\'est une partie en direct avec d\'autres joueurs : elle ne peut pas être gardée pour plus tard.</string>
+    <string name="ruleset_discard_title">Quitter sans enregistrer ?</string>
+    <string name="ruleset_discard_body">Vos modifications de ces règles seront perdues.</string>
     <string name="dup_sandbox_branch_note">Branche d\'entraînement depuis l\'analyse (non classée)</string>
     <string name="dup_mystery_preview_note">Les cases ? mystères se révèlent lors de la validation.</string>
     <string name="preset_gallery_title">Modes prédéfinis</string>

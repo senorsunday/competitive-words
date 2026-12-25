@@ -719,6 +719,10 @@
     <string name="dup_leave_dialog_body">You have an active Duplicate match in progress. You can return to it later from the Home screen or start a new one.</string>
     <string name="dup_leave_confirm_btn">Leave</string>
     <string name="dup_leave_stay_btn">Stay</string>
+    <string name="live_leave_dialog_title">Leave This Game?</string>
+    <string name="live_leave_dialog_body">This is a live game with other players, so it can\'t be kept for later.</string>
+    <string name="ruleset_discard_title">Leave Without Saving?</string>
+    <string name="ruleset_discard_body">Your changes to these rules will be lost.</string>
     <string name="dup_sandbox_branch_note">Practice branch from Game Review (unrated)</string>
     <string name="dup_mystery_preview_note">Hidden ? Mystery Bonuses reveal when locked in.</string>
     <string name="preset_gallery_title">Featured Game Presets</string>

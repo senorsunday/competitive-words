@@ -719,6 +719,10 @@
     <string name="dup_leave_dialog_body">Έχετε έναν ενεργό αγώνα Διπλότυπου σε εξέλιξη. Μπορείτε να επιστρέψετε αργότερα από την αρχική οθόνη ή να ξεκινήσετε νέο.</string>
     <string name="dup_leave_confirm_btn">Αποχώρηση</string>
     <string name="dup_leave_stay_btn">Παραμονή</string>
+    <string name="live_leave_dialog_title">Αποχώρηση από το παιχνίδι;</string>
+    <string name="live_leave_dialog_body">Αυτό είναι ζωντανό παιχνίδι με άλλους παίκτες, οπότε δεν μπορεί να κρατηθεί για αργότερα.</string>
+    <string name="ruleset_discard_title">Αποχώρηση χωρίς αποθήκευση;</string>
+    <string name="ruleset_discard_body">Οι αλλαγές σου σε αυτούς τους κανόνες θα χαθούν.</string>
     <string name="dup_sandbox_branch_note">Δοκιμαστική συνέχεια από ανασκόπηση (χωρίς βαθμολογία)</string>
     <string name="dup_mystery_preview_note">Τα κρυφά ? μπόνους μυστηρίου αποκαλύπτονται με το κλείδωμα.</string>
     <string name="preset_gallery_title">Προτεινόμενες ρυθμίσεις</string>

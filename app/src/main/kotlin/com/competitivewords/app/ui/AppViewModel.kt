@@ -275,6 +275,8 @@ data class AppUiState(
     val specialModeSession: com.competitivewords.core.engine.SpecialModesEngine.SpecialModeSession? = null,
     val selectedSpecialModeSetupKind: com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind? = null,
     val specialModeBusy: Boolean = false,
+    /** Unfinished Item Mode, Free-for-All and In-Development games left with Back, newest first. */
+    val setAsideGames: List<SetAsideGame> = emptyList(),
     val lobbyCoopTargetScore: Int = com.competitivewords.core.engine.SpecialModesEngine.COOP_DEFAULT_TARGET,
     val lobbyThemeCategory: com.competitivewords.core.engine.ThemeModeEngine.ThemeCategory =
         com.competitivewords.core.engine.ThemeModeEngine.ThemeCategory.FOODS,
@@ -602,10 +604,12 @@ class AppViewModel(
             val updatedActiveRuleset = currentActiveRuleset.copy(
                 lexiconRefs = currentActiveRuleset.lexiconRefs.map { refreshedById[it.id] ?: it }
             )
+            // Read before the copy: a game started from another thread during the read would be overwritten.
+            val savedMatchesNow = storage.loadInProgressMatches(_uiState.value.profile.publicKeyHex)
             _uiState.value = _uiState.value.copy(
                 installedLexicons = refreshedLexicons,
                 activeRuleset = updatedActiveRuleset,
-                savedMatches = storage.loadInProgressMatches(_uiState.value.profile.publicKeyHex)
+                savedMatches = savedMatchesNow
             )
             if (savedSnap != null && _uiState.value.activeMatch == null) {
                 loadSnapshotIntoActiveState(savedSnap.first, preloadedLexicon = savedSnap.second)
@@ -4676,6 +4680,11 @@ class AppViewModel(
         addDraftPlacement(DraftPlacement(coord, tile, assignedBlankSymbol = symbol), advanceCursor = true)
     }
 
+    /** Closes the blank picker without choosing a letter: the blank stays on the rack. */
+    fun cancelPendingBlank() {
+        _uiState.value = _uiState.value.copy(pendingBlankCoord = null)
+    }
+
     fun recallDraftTiles() {
         val match = _uiState.value.activeMatch
         val drafts = _uiState.value.draftPlacements
@@ -5840,6 +5849,7 @@ class AppViewModel(
                 duplicateDrafts = emptyList(),
                 duplicatePreview = null,
                 duplicateStats = DuplicateMatchEngine.DuplicateStatsSummary(),
+                setAsideGames = emptyList(),
                 growingBoardSession = null,
                 growingBoardDrafts = emptyList(),
                 growingBoardPreview = null,
@@ -9773,6 +9783,8 @@ class AppViewModel(
         targetMode: ConnectionMode
     ): Boolean {
         val hydrated = hydrateItemModeSessionLexicons(rawSession)
+        // The next turn of a game that was set aside brings it back, so an older turn can't replace it.
+        resumeSetAsideGame(hydrated.sessionId)
         val cur = _uiState.value.itemModeSession
         if (cur != null && cur.sessionId == hydrated.sessionId) {
             val curRev = ItemModeSessionCodec.syncRevision(cur)
@@ -9957,6 +9969,8 @@ class AppViewModel(
                             progressSeat = resolveItemModeProgressSeat(s, latest)
                         )
                     } ?: break
+                    // Left while the computer was thinking: the game must not come back by itself.
+                    if (_uiState.value.itemModeSession?.sessionId != outcome.session.sessionId) break
                     applyItemModeOutcome(outcome, clearDrafts = true, prevActiveSeat = prevSeat)
                     if (_uiState.value.itemModePendingItemSplash != null) break
                     if (outcome.session.isFinished || outcome.session.isFrenzyActive) break
@@ -10936,12 +10950,15 @@ class AppViewModel(
     fun startClearBagSolitaire() {
         viewModelScope.launch(Dispatchers.Default) {
             val (resolvedLang, refs, lex) = resolveSoloLanguageAndLexicon("Clear the Bag")
-            clearBagLexicon = lex
             val session = com.competitivewords.core.engine.ClearBagSolitaireEngine.startNew(
                 languageCode = resolvedLang,
                 lexiconRefs = refs
             )
-            _uiState.value = _uiState.value.copy(clearBagSession = session)
+            // On the main thread, where the rest of the screen's state changes, so neither overwrites the other.
+            withContext(Dispatchers.Main) {
+                clearBagLexicon = lex
+                _uiState.value = _uiState.value.copy(clearBagSession = session)
+            }
         }
     }
 
@@ -10997,7 +11014,6 @@ class AppViewModel(
         val soloMultiplier = _uiState.value.accessibilitySettings.soloTimerMultiplier
         viewModelScope.launch(Dispatchers.Default) {
             val (resolvedLang, refs, lex) = resolveSoloLanguageAndLexicon("Speed Blitz")
-            speedBlitzLexicon = lex
             val baseSession = com.competitivewords.core.engine.SpeedBlitzEngine.startNew(
                 languageCode = resolvedLang,
                 lexiconRefs = refs
@@ -11007,7 +11023,10 @@ class AppViewModel(
             } else {
                 baseSession
             }
-            _uiState.value = _uiState.value.copy(speedBlitzSession = session)
+            withContext(Dispatchers.Main) {
+                speedBlitzLexicon = lex
+                _uiState.value = _uiState.value.copy(speedBlitzSession = session)
+            }
         }
     }
 
@@ -11233,6 +11252,150 @@ class AppViewModel(
             specialModeSession = null,
             specialModeBusy = false
         )
+    }
+
+    // ---------- Leaving a game and coming back to it ----------
+
+    /** What a set-aside In-Development game needs besides its session. */
+    private val setAsideSpecialModeSetups =
+        java.util.concurrent.ConcurrentHashMap<String, Pair<CompositeLexicon, SpecialModeLaunchConfig>>()
+
+    private fun setAside(game: SetAsideGame) {
+        _uiState.value = _uiState.value.let { state ->
+            state.copy(setAsideGames = listOf(game) + state.setAsideGames.filterNot { it.sessionId == game.sessionId })
+        }
+    }
+
+    /**
+     * Leaves the Item Mode game on screen. A game on this phone, or one passed on by message, is set
+     * aside for Home; a cloud game stays in its room; a live one is left, which the screen asks about first.
+     */
+    fun leaveItemModeGame() {
+        val state = _uiState.value
+        val session = state.itemModeSession
+        exitItemModeSession()
+        if (session != null && !session.isFinished && !state.isItemModeGameLive() &&
+            state.itemModeConnectionMode != ConnectionMode.FIREBASE_CLOUD
+        ) {
+            setAside(SetAsideGame.ItemMode(session, state.itemModeConnectionMode, state.itemModeLocalSeatIndex))
+        }
+    }
+
+    /** Leaves the Free-for-All on screen. A game against bots is set aside for Home, paused. */
+    fun leaveFreeForAllGame() {
+        val state = _uiState.value
+        val session = state.freeForAllSession
+        clearFreeForAllSession()
+        if (session != null && !session.isFinished && !state.isFreeForAllGameLive()) {
+            setAside(SetAsideGame.FreeForAll(session))
+        }
+    }
+
+    /** Leaves the In-Development game on screen and sets it aside for Home. */
+    fun leaveSpecialModeGame() {
+        val state = _uiState.value
+        val session = state.specialModeSession
+        val lexicon = specialModeLexicon
+        val config = lastSpecialModeConfig
+        exitSpecialModeToSetup()
+        if (session != null && !session.isFinished && lexicon != null && config != null) {
+            setAsideSpecialModeSetups[session.sessionId] = lexicon to config
+            setAside(SetAsideGame.SpecialMode(session, state.selectedSpecialModeSetupKind))
+        }
+    }
+
+    /** Puts a set-aside game back on screen. Another open game of the same mode is set aside in its place. */
+    fun resumeSetAsideGame(sessionId: String): Boolean {
+        val game = _uiState.value.setAsideGames.firstOrNull { it.sessionId == sessionId } ?: return false
+        when (game) {
+            is SetAsideGame.ItemMode -> {
+                if (_uiState.value.isItemModeGameLive()) return false
+                leaveItemModeGame()
+                synchronized(itemStateLock) {
+                    val restored = _uiState.value.copy(
+                        itemModeConnectionMode = game.connectionMode,
+                        itemModeLocalSeatIndex = game.localSeatIndex
+                    )
+                    // Players sharing this phone get the cover first: anyone could have opened the game.
+                    val sharedPhone = game.connectionMode == ConnectionMode.PASS_AND_PLAY &&
+                        game.session.isMultiHuman() &&
+                        !game.session.isFrenzyActive &&
+                        game.session.activeSeat().kind == PlayerKind.HUMAN
+                    _uiState.value = restored.copy(
+                        itemModeSession = game.session,
+                        itemModeHandoffSeatName = if (sharedPhone) {
+                            game.session.activeSeat().displayName
+                        } else {
+                            itemModeSharedPhoneHandoffName(restored, game.session)
+                        }
+                    )
+                }
+                schedulePendingItemModeAiTurnsIfNeeded()
+            }
+            is SetAsideGame.FreeForAll -> {
+                if (_uiState.value.isFreeForAllGameLive()) return false
+                leaveFreeForAllGame()
+                synchronized(ffaStateLock) {
+                    _uiState.value = _uiState.value.copy(freeForAllSession = game.session, freeForAllPaused = true)
+                }
+            }
+            is SetAsideGame.SpecialMode -> {
+                val (lexicon, config) = setAsideSpecialModeSetups.remove(sessionId) ?: return false
+                leaveSpecialModeGame()
+                specialModeLexicon = lexicon
+                lastSpecialModeConfig = config
+                _uiState.value = _uiState.value.copy(
+                    specialModeSession = game.session,
+                    selectedSpecialModeSetupKind = game.setupKind
+                )
+            }
+        }
+        _uiState.value = _uiState.value.let { state ->
+            state.copy(setAsideGames = state.setAsideGames.filterNot { it.sessionId == sessionId })
+        }
+        return true
+    }
+
+    /** Clears a finished game left on the mode's screen, so choosing the mode for a new game opens its setup. */
+    fun clearFinishedItemModeGame() {
+        if (_uiState.value.itemModeSession?.isFinished == true) exitItemModeSession()
+    }
+
+    /** As [clearFinishedItemModeGame]. A room that is still open keeps its result, for the rematch. */
+    fun clearFinishedFreeForAllGame() {
+        val state = _uiState.value
+        if (state.freeForAllSession?.isFinished == true && state.ffaOnlineRoom == null && !state.ffaSameRoom.isActive) {
+            clearFreeForAllSession()
+        }
+    }
+
+    /** As [clearFinishedItemModeGame]. A room that is still open keeps its result, for the rematch. */
+    fun clearFinishedGrowingBoardGame() {
+        val state = _uiState.value
+        if (state.growingBoardSession?.isFinished == true &&
+            state.growingHardOnlineRoom == null && !state.growingHardSameRoom.isActive
+        ) {
+            clearGrowingBoardSession()
+        }
+    }
+
+    /** Opens Duplicate: the unfinished match if there is one, otherwise a new match. */
+    fun openDuplicate(aiTier: Int) {
+        if (!_uiState.value.hasDuplicateToContinue()) startDuplicateMatch(aiTier)
+    }
+
+    /** Opens Clear the Bag: the unfinished bag if there is one, otherwise a new bag. */
+    fun openClearBagSolitaire() {
+        if (!_uiState.value.hasClearBagToContinue()) startClearBagSolitaire()
+    }
+
+    /** Opens Speed Blitz: the unfinished round, paused, if there is one, otherwise a new round. */
+    fun openSpeedBlitz() {
+        if (!_uiState.value.hasSpeedBlitzToContinue()) {
+            startSpeedBlitz()
+        } else if (_uiState.value.speedBlitzSession?.isPaused == false) {
+            toggleSpeedBlitzPause()
+        }
     }
 
     fun startSpecialModeWithRoster(

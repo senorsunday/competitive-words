@@ -719,6 +719,10 @@
     <string name="dup_leave_dialog_body">Você tem uma partida no Modo Duplicado em andamento. Você pode voltar mais tarde pela tela inicial ou iniciar uma nova.</string>
     <string name="dup_leave_confirm_btn">Sair</string>
     <string name="dup_leave_stay_btn">Ficar</string>
+    <string name="live_leave_dialog_title">Sair desta partida?</string>
+    <string name="live_leave_dialog_body">Esta é uma partida ao vivo com outros jogadores, por isso não pode ser guardada para depois.</string>
+    <string name="ruleset_discard_title">Sair sem salvar?</string>
+    <string name="ruleset_discard_body">As suas alterações a estas regras serão perdidas.</string>
     <string name="dup_sandbox_branch_note">Ramo de treino da revisão de partida (sem classificação)</string>
     <string name="dup_mystery_preview_note">Bônus misteriosos ? ocultos são revelados ao confirmar.</string>
     <string name="preset_gallery_title">Modos em destaque</string>
