@@ -1,0 +1,59 @@
+name: Deploy Signaling Server to Fly.io
+
+on:
+  push:
+    branches: ["main"]
+    # A deploy restarts the server and closes the rooms it holds in memory, so other changes don't trigger one.
+    paths:
+      - "signaling-server/**"
+      - ".github/workflows/fly.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fly-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Test & Deploy Signaling Server
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: signaling-server
+
+    steps:
+      - name: Check for the Fly.io deploy token
+        working-directory: .
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "::error::Add the FLY_API_TOKEN repository secret (from 'fly tokens create deploy') to deploy the signaling server."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: signaling-server/go.mod
+          cache: false
+
+      - name: Run Go race-detector tests
+        run: go test -race ./...
+
+      - name: Set up flyctl
+        uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
+
+      # Room state lives in one machine's memory, so never add a second one for high availability.
+      - name: Deploy to Fly.io
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: flyctl deploy --remote-only --ha=false
