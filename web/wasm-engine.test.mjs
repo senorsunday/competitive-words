@@ -921,7 +921,9 @@ test('All 16 bundled Android lexicons load natively in Wasm, plus Bilingual EN+E
     const loaded = j(api.loadLexicon(lang.code, lang.displayName, text));
     assert.equal(loaded.ok, true, `Failed loading ${lang.code}: ${loaded.error}`);
     assert.equal(loaded.languageCode, lang.code);
-    assert.ok(loaded.wordCount >= 100, `Expected >=100 words for ${lang.code}, got ${loaded.wordCount}`);
+    // Chinese characters are limited to the ones that have a tile.
+    const minWords = lang.code.endsWith('-hanzi') ? 700 : 25_000;
+    assert.ok(loaded.wordCount >= minWords, `Expected >=${minWords} words for ${lang.code}, got ${loaded.wordCount}`);
   }
 
   // Bilingual EN+ES preset (omit explicit language so both en & es load)

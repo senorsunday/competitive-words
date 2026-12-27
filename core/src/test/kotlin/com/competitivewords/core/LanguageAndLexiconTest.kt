@@ -223,4 +223,32 @@ class LanguageAndLexiconTest {
         assertFalse("Banned word must be rejected", composite.isValidWord("CAT"))
         assertFalse(composite.isValidWord("NOTAWORLD"))
     }
+
+    @Test
+    fun loadedWordsMatchTheLanguageRulesInEveryLanguage() {
+        for ((code, profile) in LanguageRegistry.ALL_LANGUAGES) {
+            val letters = profile.distribution.nonBlankSymbols.filter { it.length == 1 } + listOf("A", "Z", "É", "Ü", "Ё")
+            val raw = letters.flatMap { a -> letters.take(12).map { b -> a + b } }
+                .flatMap { listOf(it, it.lowercase()) } + listOf("l\u0142d", "cafe\u0301", "o'neil", "stra\u00dfe")
+            val expected = raw.map { profile.normalizeWord(it) }.filter { it.length >= 2 }.toSet()
+            val loaded = LexiconLoader.loadFromStream("t", code, code, raw.joinToString("\n").byteInputStream())
+            assertEquals("Words of $code", expected, loaded.words)
+        }
+    }
+
+    @Test
+    fun trieKeepsChildrenInTileOrderAndFindsEachOne() {
+        val words = ('Z' downTo 'A').map { "$it" + "A" } + listOf("CHA", "CAB")
+        val lexicon = LexiconLoader.loadFromStream("t", "es", "es", words.joinToString("\n").byteInputStream())
+        val root = CompositeLexicon(listOf(lexicon), splitDigraphs = false).root
+        val keys = root.children.keys
+        assertEquals(keys.sorted(), keys)
+        assertTrue("CH" in keys && "C" in keys)
+        for (key in keys) assertEquals(key, root.children[key]!!.key)
+        assertNull(root.children["Ñ"])
+        assertTrue(root.children["CH"]!!.children["A"]!!.isTerminal)
+        assertTrue(root.children["C"]!!.children["A"]!!.children["B"]!!.isTerminal)
+        assertTrue(root.children["C"]!!.children["A"]!!.isTerminal)
+        assertTrue(root.children["B"]!!.children["A"]!!.children.isEmpty())
+    }
 }

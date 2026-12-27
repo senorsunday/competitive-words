@@ -57,6 +57,10 @@ val syncWebLexicons = tasks.register<Sync>("syncWebLexicons") {
     from(rootProject.file("app/src/main/assets/lexicons")) {
         include("*.lex")
     }
+    // The licenses of the word lists ask for their notices to travel with them.
+    from(rootProject.file("app/src/main/assets/licenses")) {
+        include("WORD-LISTS.txt", "SCOWL-COPYRIGHT.txt", "APACHE-2.0.txt")
+    }
     into(layout.buildDirectory.dir("generated-web-lexicons/lexicons/bundled"))
 }
 

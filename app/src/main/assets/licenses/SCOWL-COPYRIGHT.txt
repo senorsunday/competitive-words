@@ -50,15 +50,16 @@ as widely as possible.
 The Moby lexicon project is complete and has been placed into the public
 domain by Grady Ward.
 
-3. MULTILINGUAL STARTER LEXICONS & BUILT-IN OFFLINE GLOSSARY (CC0 1.0)
+3. BUILT-IN OFFLINE GLOSSARY (CC0 1.0)
 --------------------------------------------------------------------------------
-Assets: app/src/main/assets/lexicons/*-starter.lex
 Source: core/src/main/kotlin/com/competitivewords/core/lexicon/WordGlossary.kt
 
-Original curated starter vocabulary lists and concise 2-letter/tactical
-glosses authored for Competitive Words and dedicated to the Public Domain
+Concise 2-letter/tactical glosses authored for Competitive Words and dedicated to the Public Domain
 under CC0 1.0 Universal:
 https://creativecommons.org/publicdomain/zero/1.0/
+
+The word lists for the other languages have their own notices in
+WORD-LISTS.txt.
 
 4. LIVE ONLINE WORD DEFINITIONS — WIKTIONARY (CC BY-SA 4.0)
 --------------------------------------------------------------------------------

@@ -10,6 +10,7 @@ import com.competitivewords.core.model.Ruleset
 import com.competitivewords.core.model.Tile
 import com.competitivewords.core.model.TurnAction
 import com.competitivewords.core.tiles.LanguageRegistry
+import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.zip.GZIPInputStream
@@ -170,33 +171,34 @@ class BundledLexiconTest {
     }
 
     @Test
-    fun bundledStarterLexiconsForUkZhYueLoadMatchAlphabetsAndSupportAiPlay() {
-        data class StarterCase(
+    fun bundledLexiconsForOtherLanguagesHaveInflectedFormsMatchAlphabetsAndSupportAiPlay() {
+        data class LexiconCase(
             val assetName: String,
             val langCode: String,
             val sampleWords: List<String>,
             val minWords: Int
         )
         val cases = listOf(
-            StarterCase("es-starter.lex", "es", listOf("CASA", "AMOR", "AGUA", "MAÑANA"), 1000),
-            StarterCase("fr-starter.lex", "fr", listOf("AMOUR", "TABLE", "FLEUR", "MAISON"), 1000),
-            StarterCase("de-starter.lex", "de", listOf("ABEND", "AUGE", "APFEL", "ARBEIT"), 1000),
-            StarterCase("it-starter.lex", "it", listOf("CASA", "AMORE", "ACQUA", "ITALIA"), 1000),
-            StarterCase("pt-starter.lex", "pt", listOf("AMOR", "AGUA", "ABRIL", "ABACATE"), 1000),
-            StarterCase("nl-starter.lex", "nl", listOf("AARDE", "AVOND", "BAKKER", "BEELD"), 1000),
-            StarterCase("pl-starter.lex", "pl", listOf("WODA", "SŁOWO", "POLSKA", "DOMY"), 1000),
-            StarterCase("sv-starter.lex", "sv", listOf("VATTEN", "SKOG", "HUS", "SOL"), 1000),
-            StarterCase("ru-starter.lex", "ru", listOf("ВОДА", "СЛОВО", "МОРЕ", "ГОРОД"), 1000),
-            StarterCase("el-starter.lex", "el", listOf("ΝΕΡΟ", "ΛΕΞΗ", "ΗΛΙΟΣ", "ΣΠΙΤΙ"), 1000),
-            StarterCase("uk-starter.lex", "uk", listOf("ВОДА", "СЛОВО", "УКРАЇНА", "СОНЦЕ"), 1000),
-            StarterCase("zh-pinyin-starter.lex", "zh-pinyin", listOf("NIHAO", "XINGQI", "DIANNAO", "ZHONG"), 500),
-            StarterCase("zh-hanzi-starter.lex", "zh-hanzi", listOf("中国", "一天", "一家", "一年"), 300),
-            StarterCase("yue-jyutping-starter.lex", "yue-jyutping", listOf("NEIHOU", "DOZE", "JAMCAA", "MGOI"), 600),
-            StarterCase("yue-hanzi-starter.lex", "yue-hanzi", listOf("香港", "飲茶", "一天", "一家"), 500)
+            LexiconCase("es-starter.lex", "es", listOf("CASA", "AMOR", "AGUA", "MAÑANA", "CASAS", "HABLAMOS", "COMIENDO", "NIÑAS"), 250_000),
+            LexiconCase("fr-starter.lex", "fr", listOf("AMOUR", "TABLE", "FLEUR", "MAISON", "CHEVAUX", "PARLONS", "FINIES", "COEUR"), 170_000),
+            LexiconCase("de-starter.lex", "de", listOf("ABEND", "AUGE", "APFEL", "ARBEIT", "HÄUSER", "GEHST", "SCHÖNEN", "STRASSEN"), 210_000),
+            LexiconCase("it-starter.lex", "it", listOf("CASA", "AMORE", "ACQUA", "CASE", "PARLIAMO", "BELLISSIMA"), 200_000),
+            LexiconCase("pt-starter.lex", "pt", listOf("AMOR", "AGUA", "ABRIL", "ABACATE", "CASAS", "FALAMOS", "CORAÇOES", "AÇAO"), 145_000),
+            LexiconCase("nl-starter.lex", "nl", listOf("AARDE", "AVOND", "BAKKER", "BEELD", "HUIZEN", "LOOPT", "MOOIE"), 190_000),
+            LexiconCase("pl-starter.lex", "pl", listOf("WODA", "SŁOWO", "DOMY", "WODY", "ROBIĆ", "DOMAMI", "ŻÓŁTY"), 400_000),
+            LexiconCase("sv-starter.lex", "sv", listOf("VATTEN", "SKOG", "HUS", "SOL", "HUSEN", "FLICKOR", "SPELADE"), 150_000),
+            LexiconCase("ru-starter.lex", "ru", listOf("ВОДА", "СЛОВО", "МОРЕ", "ГОРОД", "ВОДЫ", "ГОВОРИТ", "ГОРОДА", "ЁЛКА"), 370_000),
+            LexiconCase("el-starter.lex", "el", listOf("ΝΕΡΟ", "ΛΕΞΗ", "ΗΛΙΟΣ", "ΣΠΙΤΙ", "ΣΠΙΤΙΑ", "ΛΕΞΕΙΣ", "ΓΡΑΦΩ"), 95_000),
+            LexiconCase("uk-starter.lex", "uk", listOf("ВОДА", "СЛОВО", "СОНЦЕ", "ВОДИ", "МІСТА", "ГОВОРИТЬ"), 90_000),
+            LexiconCase("zh-pinyin-starter.lex", "zh-pinyin", listOf("NIHAO", "XINGQI", "DIANNAO", "ZHONG", "PENGYOU", "XUEXI", "GONGZUO"), 25_000),
+            LexiconCase("zh-hanzi-starter.lex", "zh-hanzi", listOf("中国", "一天", "一家", "一年"), 700),
+            LexiconCase("yue-jyutping-starter.lex", "yue-jyutping", listOf("NEIHOU", "DOZE", "JAMCAA", "MGOI", "PANGJAU", "SIKFAAN"), 45_000),
+            LexiconCase("yue-hanzi-starter.lex", "yue-hanzi", listOf("香港", "飲茶", "一天", "一家"), 1_000)
         )
-        AppTestFixtures.runParallel(cases, maxThreads = 3) { c ->
+        val checksums = JSONObject(AppTestFixtures.resolveAssetFile("lexicons/checksums.json")!!.readText())
+        AppTestFixtures.runParallel(cases, maxThreads = 2) { c ->
             val file = AppTestFixtures.resolveAssetFile("lexicons/${c.assetName}")
-            assertTrue("Missing bundled starter lexicon ${c.assetName}", file != null)
+            assertTrue("Missing bundled lexicon ${c.assetName}", file != null)
             val single = file!!.inputStream().use { raw ->
                 GZIPInputStream(raw).use { gz ->
                     LexiconLoader.loadFromStream(c.assetName.removeSuffix(".lex"), c.langCode, c.langCode, gz)
@@ -204,16 +206,22 @@ class BundledLexiconTest {
             }
             val composite = CompositeLexicon(listOf(single), splitDigraphs = true)
             assertTrue(
-                "Starter lexicon ${c.assetName} should have >= ${c.minWords} words, got ${composite.totalWordCount()}",
+                "Lexicon ${c.assetName} should have >= ${c.minWords} words, got ${composite.totalWordCount()}",
                 composite.totalWordCount() >= c.minWords
             )
             for (sample in c.sampleWords) {
-                assertTrue("Starter lexicon ${c.assetName} should contain '$sample'", composite.isValidWord(sample))
+                assertTrue("Lexicon ${c.assetName} should contain '$sample'", composite.isValidWord(sample))
             }
 
-            // Ensure every word in the starter lexicon is constructible using the tile symbols for that language
+            assertTrue("${c.assetName} must match its entry in checksums.json",
+                checksums.getJSONObject(c.assetName).getString("sha256") == single.ref.sha256)
+            assertTrue("${c.assetName} needs familiarity ranks for the AI levels", composite.hasFamiliarityRanks)
+
+            // Every word must be constructible using the tile symbols for that language
             val dist = LanguageRegistry.ALL_LANGUAGES[c.langCode]!!.distribution
             val allowedSymbols = dist.nonBlankSymbols.toSet()
+            val unplayable = single.words.filter { word -> word.any { it.toString() !in allowedSymbols } }
+            assertTrue("${c.assetName} has words without tiles: ${unplayable.take(5)}", unplayable.isEmpty())
             val sampleTileRack = c.sampleWords.first().mapIndexed { idx, ch ->
                 val sym = ch.toString()
                 assertTrue("Sample symbol '$sym' must exist in ${c.langCode} tile distribution", sym in allowedSymbols)

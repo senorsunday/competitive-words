@@ -93,7 +93,7 @@ Four deterministic generators produce `Map<Coord, BonusSquareType>`:
 ### Grapheme-Aware Trie (`LexiconEngine.kt`, `LanguageRegistry.kt`)
 - Each language defines its `TileDistribution`, diacritic normalization rules, and optional multi-character graphemes (such as Spanish `CH`, `LL`, `RR`).
 - `CompositeLexicon` merges one or more `Lexicon` tries lazily (`val root: TrieNode`), applies `WordOverrideList` (`addedWords` / `bannedWords`), and respects `splitDigraphsInMixedLanguage` when multiple languages are active in a single Match.
-- **Bundled Packs**: 16 `.lex` assets ship in `app/src/main/assets/lexicons/` (full public-domain ENABLE1 English plus 15 starter packs covering all 14 supported languages, including both phonetic Pinyin/Jyutping and Hanzi packs for Mandarin and Cantonese).
+- **Bundled Packs**: 16 `.lex` assets ship in `app/src/main/assets/lexicons/` (full public-domain ENABLE1 English plus 15 open-license packs built by `scripts/build-world-lexicons.py`, covering all 14 supported languages, including both phonetic Pinyin/Jyutping and Hanzi packs for Mandarin and Cantonese).
 - **Integrity**: `LexiconPackRepository` computes SHA-256 digests on every bundled or user-imported `.lex` file so peers in a P2P Lobby confirm identical dictionaries before match start.
 
 ---

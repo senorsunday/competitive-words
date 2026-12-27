@@ -16,6 +16,8 @@ licensed under the Apache License, Version 2.0:
 - OkHttp & Okio — Copyright (c) Square, Inc.
 - ZXing Core QR Encoder/Decoder — Copyright (c) ZXing Authors
 - gRPC Java & PerfMark — Copyright (c) The gRPC Authors / PerfMark Authors
+- LatinIME and PinyinIME dictionaries, modified (word lists, see
+  WORD-LISTS.txt) — Copyright (c) The Android Open Source Project
 - Google Guava, Gson, AutoValue, ErrorProne, J2ObjC, JSpecify, JSR-305,
   javax.inject, JetBrains Annotations
 

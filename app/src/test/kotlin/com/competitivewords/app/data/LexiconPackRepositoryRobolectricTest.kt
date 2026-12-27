@@ -3,6 +3,7 @@ package com.competitivewords.app.data
 import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import com.competitivewords.core.model.LexiconRef
 import com.competitivewords.core.model.WordOverrideList
 import org.junit.Assert.*
 import org.junit.Before
@@ -79,6 +80,21 @@ class LexiconPackRepositoryRobolectricTest {
         assertTrue(composite.isValidWord("ZAPPA"))
         assertTrue(composite.isValidWord("XYZZY"))
         assertFalse(composite.isValidWord("FIZZLE"))
+    }
+
+    @Test
+    fun bundledChecksumsMatchTheLoadedListsAndReplaceOnesSavedByAnOlderVersion() {
+        val checksums = repo.installedChecksums()
+        for (id in listOf("sv-starter-bundled", "zh-hanzi-starter-bundled", LexiconPackRepository.BUNDLED_EN_ID)) {
+            assertEquals("Checksum table for $id", repo.loadLexicon(id).ref.sha256, checksums[id])
+        }
+
+        val swedish = repo.loadLexicon("sv-starter-bundled").ref
+        val savedBeforeUpdate = swedish.copy(sha256 = "0".repeat(64))
+        assertEquals(swedish.sha256, repo.resolveRefWithChecksum(savedBeforeUpdate).sha256)
+
+        val imported = LexiconRef("my-list", "sv", "My list", "1".repeat(64), isUserImported = true)
+        assertEquals(imported, repo.resolveRefWithChecksum(imported))
     }
 
     @Test

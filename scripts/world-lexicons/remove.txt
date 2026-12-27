@@ -1,0 +1,12 @@
+# Entries the sources contain that are not playable words (abbreviations, symbols, fragments), found by hand.
+# One "language: words" line per language. build-world-lexicons.py leaves them out.
+es: ABC ADMON ADV AVD BEN CGO CIO CIT CTA CTE DEPTO DER DPTO DTO DUPDO ETC FCA FOL GRO GTA HAO HIN HNA HNO IBID ICE IES IMP INCL ING INRI IZQ LDA LDO LIC LOE NEN NIS NRO NUM PAG PAGS PBRO PEI PROF PTA PZA RDO REG REP RTE SEL SRA STA STO TEL TER TIT TOO TPO UNCEN UNI UNID UPE UTA VTA VTO
+fr: ACD ALM ALX ASR ATM AVR AXA BEA BIBLIOGR CAFTA COI COM CONF CRE DEC DEI DIV DPI DYN ENV ETC ETH FIC FIG FIU GEO GOI GUR HAB HTTP IBID IEL IPE JANV JUIL KBIT KCAL LUO MMOL NOV OCT ORG RHE TEP URE YSR ZOE
+it: CIP ECC ETC GEI ILA IMA ING LOR
+pt: ENG ETC EXMA EXMO EXS FEV GRE GUR IAO ILMA ILMO JAO LAA MMOL NOV PAG PAGS SRA TEL
+nl: ADV AFT AHS APR CLI DEC DEP DPI EBITDA ESP ETS FEB HEAO HSO INT ISP ITO KCA KMO KNO LEAO LIC LOC LSO LTO MEAO NATEL NOV OKT OZB SMA UHD URM WII WUI
+pl: BASF CLI DPI III KBIT MDLI NAZW POSS PSEUD
+sv: DIV IBN
+ru: АБС АВГ АВТ АДЫГЕ АКАД АНАТ АНГЛ АРИФМ АРХ БЖУ БИБЛ БИОГР БИОЛ ВНУТР ВОЗМ ВОПР ВЫП ГЕОГР ГЕОЛ ГЕОМ ГРАЖД ГРЕЧ ДИСС ДИСТ ДОКТ ДОЛЛ ДОП ДОЦ ЕВР ЕВРОП ЕЖЕДН ЖУРН ЗАЧ ИЗБР ИЗВ ИЗД ИЛЛ ИНВ ИНД ИНЖ ИНОСТР ИНСТ ИСП ИСПР ИССЛ ИССЛЕД ИСТ ИСТОР ИСХ ИТАЛ КАНД КБАЙТ КБАР КОНФ КОРП КОРР КОЭФФ КРИСТ МАГН МАТЕМ МЕЖД МЛРД МОСК НАПР НАУЧ НАЦ НАЧ НЕИЗВ НЕИЗМ НЕКОТ НЕСК НОЯБ ОБЛ ОБЩ ОКР ОКТ ОПТИМ ОПУБЛ ОРГ ОРИГ ОСН ОТВ ОТД ОТЕЧ ОТЛ ОТН ОФИЦ ПЕД ПЕРЕМ ПЕРЕН ПЕСТР ПОСВ ПОСЛ ПРЕДС ПРЕДСТ ПРЕП ПРИБЛ ПРИЛ ПРИМ ПРИЧ ПРОГР ПРОИЗВ ПРОМ ПРОСП РАЗГ РАЗЛ РАЗМ РИСУН РОСС САНТ СЕНТ СОКР СООТВ СОЦ СОЧ СПЕЦ СРАВН СТАТ СТЕП СТОИМ СУЩ ТЕЛЕФ ТЕОР ТЕХН ТОВ ТОРГ ТРАНСП ТЫС УКР УЛУЧШ УНИВ УПР УСЛ УСТ УТВ ФАК ФЕВР ФИЗ ФИЛ ФИЛОС ФРАНЦ ХАР ХАРАКТ ХИМ ХОЗ ЧИСЛ ЭКВ ЭКЗ ЭКОН ЭЛЕК ЭЛЕКТР ЭЛЕМ ЭНЕРГ ЭФФ ЮРИД ЯМС ЯНВ
+el: ΓΚΥ ΚΒΟ ΜΕΤ ΤΗΛ ΤΙΜ
+zh-hanzi: 一开 一文 一路路 一车 下机 下门 中出 中去 中国海 中日 中金 乐乐 人人机 光大 国一 国光 大飞 天一 学学 学时 家学 小明 小金 小风 小黑 小龙 开下 文水 新乐 新山 新龙 时雨 明大 明水 月日年 机友 水门 海地 海地人 玉门 白云山 白海 红山 老高 老黑 金地 金门 长乐 长山 长海 雨山 飞上 飞下 高车 黑木山 龙口 龙山 龙飞

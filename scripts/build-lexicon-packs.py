@@ -3,13 +3,15 @@
 Builds compressed open-license Lexicon Packs and a static manifest.json with SHA-256
 checksums for hosting on GitHub Releases / GitHub Pages (ADR-0004).
 
-Sources: strictly permissive open-license wordlists only (Public Domain ENABLE1, MIT-like SCOWL, CC0, or original curated lists).
+Sources: strictly permissive open-license wordlists only (Public Domain, CC0, MIT-like SCOWL, MIT,
+BSD, Apache 2.0, CC BY, or original curated lists; see THIRD_PARTY_LICENSES.md).
 Never bundles copyleft (GPL/LGPL) or copyrighted tournament lists.
 """
 import gzip
 import hashlib
 import json
 import os
+import shutil
 import sys
 import unicodedata
 from pathlib import Path
@@ -131,6 +133,12 @@ def build_packs(source_dir: Path, out_dir: Path, base_url: str) -> None:
             "sha256": sha256,
             "wordCount": len(sorted_words),
         })
+
+    # The licenses of the word lists ask for their notices to travel with them.
+    for notice in ("WORD-LISTS.txt", "SCOWL-COPYRIGHT.txt", "APACHE-2.0.txt"):
+        notice_path = source_dir.parent / "licenses" / notice
+        if notice_path.exists():
+            shutil.copy(notice_path, out_dir / notice)
 
     manifest = {"version": 1, "packs": packs}
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")

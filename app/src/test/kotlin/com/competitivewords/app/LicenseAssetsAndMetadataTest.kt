@@ -42,6 +42,16 @@ class LicenseAssetsAndMetadataTest {
         assertTrue("APACHE-2.0.txt must contain Version 2.0", apache.contains("Version 2.0"))
         assertTrue("APACHE-2.0.txt must be full license text (>10KB)", apache.length > 10_000)
 
+        val wordLists = readBundledLicense("WORD-LISTS.txt")
+        for (notice in listOf(
+            "The Android Open Source Project", "Google Books Ngram", "Simon Brouwer", "Alexander I. Lebedev",
+            "Marcin Miłkowski", "Sun Junyi", "CanCLID", "UA-GEC",
+            "https://creativecommons.org/licenses/by/3.0/", "https://creativecommons.org/licenses/by/4.0/",
+            "Neither the name of the copyright holder nor the names of its"
+        )) {
+            assertTrue("WORD-LISTS.txt must include '$notice'", wordLists.contains(notice))
+        }
+
         val bsdMitMpl = readBundledLicense("BSD-MIT-MPL-NOTICES.txt")
         assertTrue("BSD-MIT-MPL-NOTICES.txt must include Zstd-JNI Luben Karavelov", bsdMitMpl.contains("Luben Karavelov"))
         assertTrue("BSD-MIT-MPL-NOTICES.txt must include Meta Platforms Zstandard", bsdMitMpl.contains("Meta Platforms"))

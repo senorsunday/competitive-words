@@ -395,6 +395,10 @@ class WasmBundleRepository internal constructor(
         }
         if (effective.startsWith("lexicons/bundled/")) {
             val fileName = effective.removePrefix("lexicons/bundled/")
+            if (fileName == "WORD-LISTS.txt") {
+                val notices = assetBytesLoader("licenses/$fileName") ?: return null
+                return StaticHttpAsset(contentType = "text/plain; charset=utf-8", body = notices)
+            }
             if (fileName in BUNDLED_LEXICON_FILENAMES) {
                 val bytes = assetBytesLoader("lexicons/$fileName") ?: return null
                 return StaticHttpAsset(

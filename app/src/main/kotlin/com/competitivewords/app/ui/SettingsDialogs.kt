@@ -217,7 +217,12 @@ internal fun SettingsLicensesDialog(
                 "SCOWL-COPYRIGHT.txt"
             ),
             Triple(
-                "Built-in Word Glossary & Starter Word Lists",
+                "Word Lists for the Other Languages",
+                "Apache 2.0, CC BY, CC0, BSD & MIT (Android Open Source Project, OpenTaal, Morfologik, CanCLID and others) · Tap for full notices",
+                "WORD-LISTS.txt"
+            ),
+            Triple(
+                "Built-in Word Glossary",
                 "Public Domain Dedication (CC0 1.0) · Tap for full notice",
                 "SCOWL-COPYRIGHT.txt"
             ),

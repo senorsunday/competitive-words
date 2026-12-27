@@ -48,7 +48,7 @@ MULTIPLAYER EVERYWHERE — PLAY WITHOUT AN ACCOUNT OR SYNC IN THE CLOUD
 TRAIN, ANALYZE & PROGRESS
 • 12-level AI with 4 playstyles (Balanced, Bold, Careful, Wordsmith), localized commentary, solo hints, and post-game Match Coach missed-play reviews.
 • Competitive Elo analytics, 22 Achievements with partial progress bars, 6 unlockable Board Themes + 5 Tile Themes, on-demand Wiktionary Word Lookup, Rack Trainer, Personal Word Bank, Turn-by-Turn Replay, and spoiler-free emoji Share Cards.
-• Full UI across 14 languages (EN, ES, FR, DE, IT, PT, NL, PL, SV, EL, RU, UK, ZH, YUE) with 16 bundled starter/full lexicons, on-demand packs, and local custom dictionary import.
+• Full UI across 14 languages (EN, ES, FR, DE, IT, PT, NL, PL, SV, EL, RU, UK, ZH, YUE) with 16 bundled open-license lexicons, on-demand packs, and local custom dictionary import.
 • Accessibility-first: High-Contrast WCAG palette, scalable text, colorblind-labeled bonus squares, keyboard navigation, and adaptive two-pane layouts for tablets & foldables.
 ```
 
