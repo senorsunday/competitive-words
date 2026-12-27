@@ -36,6 +36,12 @@ The debug build is signed with a project `debug.keystore`, which is not checked 
 
 Google Sign-In, Cloud Games and cloud backup need a real `app/google-services.json`, and Google Play Games needs real IDs in [`games-ids.xml`](docs/PLAY_GAMES_SETUP.md). A build made without them hides those features and plays as a guest.
 
+## Crash reports
+
+Crash reports are off until a player turns on **Settings → About → Send crash reports**. The app then posts each crash to the signaling server, which writes it to its log as one line starting with `crash_report`. A report holds the exception types and code locations, the app and Android version, the phone model and the date, and no exception message, because messages can quote player data.
+
+To read them, open the `competitive-words-signaling` app on [Fly.io](https://fly.io/dashboard), choose **Search logs in Grafana** and search for `crash_report`. Fly.io currently keeps logs for 7 days. Anyone can post to the address, so treat a report as a lead rather than proof.
+
 ## Open-Source & Data Licensing
 
 All bundled lexicons, fonts, icons, and third-party libraries use permissive open-source, open-font, or public-domain licenses. Full verbatim notices are documented in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) and bundled offline inside the APK under **Settings → Open-Source & Data Licenses**.

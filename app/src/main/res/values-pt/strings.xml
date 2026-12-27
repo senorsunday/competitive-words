@@ -1437,6 +1437,8 @@
     <string name="settings_delete_account_partial">Seus dados na nuvem foram excluídos, mas não foi possível remover sua conta. Toque em Excluir novamente para concluir.</string>
     <string name="settings_privacy_title">Política de privacidade e dados</string>
     <string name="settings_privacy_desc">Privacidade offline, permissões e exclusão de conta</string>
+    <string name="settings_crash_reports_title">Enviar relatórios de falhas</string>
+    <string name="settings_crash_reports_desc">Desativado até você ativar. Se o app falhar, envia ao desenvolvedor o ponto do código onde ocorreu o erro, a versão do app e do Android, o modelo do seu celular e a data. Nunca seu nome, partidas, códigos de sala ou mensagens.</string>
     <string name="settings_privacy_open_web">Abrir online</string>
     <string name="settings_privacy_deletion_web">Página de exclusão</string>
     <string name="web_pin_toggle_title">Exigir PIN de 4 dígitos</string>
