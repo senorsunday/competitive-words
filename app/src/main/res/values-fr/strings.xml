@@ -1437,6 +1437,8 @@
     <string name="settings_delete_account_partial">Vos données cloud ont été supprimées, mais votre compte n\'a pas pu être supprimé. Appuyez à nouveau sur Supprimer pour terminer.</string>
     <string name="settings_privacy_title">Confidentialité et données</string>
     <string name="settings_privacy_desc">Confidentialité hors ligne, autorisations et suppression de compte</string>
+    <string name="settings_crash_reports_title">Envoyer les rapports de plantage</string>
+    <string name="settings_crash_reports_desc">Désactivé tant que vous ne l\'activez pas. Si l\'appli plante, elle envoie au développeur l\'endroit du code en cause, la version de l\'appli et d\'Android, le modèle de votre téléphone et la date. Jamais votre nom, vos parties, vos codes de salon ni vos messages.</string>
     <string name="settings_privacy_open_web">Ouvrir en ligne</string>
     <string name="settings_privacy_deletion_web">Page de suppression</string>
     <string name="web_pin_toggle_title">Exiger un code PIN à 4 chiffres</string>

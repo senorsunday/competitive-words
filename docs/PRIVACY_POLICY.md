@@ -7,7 +7,7 @@
 **Source Repository:** https://github.com/senorsunday/competitive-words  
 **Account & Data Deletion Page:** https://senorsunday.github.io/competitive-words/account-deletion.html  
 
-Competitive Words is a free, offline-first crossword board game. We have **no intent to sell, rent, or monetize user data**. The app contains **no advertisements, no in-app purchases, no third-party advertising trackers, and no behavioral analytics**. Every cloud and network feature is strictly optional and used solely for **App Functionality**.
+Competitive Words is a free, offline-first crossword board game. We have **no intent to sell, rent, or monetize user data**. The app contains **no advertisements, no in-app purchases, no third-party advertising trackers, and no behavioral analytics**. Every cloud and network feature is strictly optional and used solely for **App Functionality**, apart from optional **crash reports**, which are off unless you turn them on and are used only to find and fix crashes.
 
 ---
 
@@ -55,6 +55,15 @@ When enabled and when you choose to sign in to Google Play Games:
 - **Direct USB Cable, QR Codes, NFC Tap, Acoustic Modem & Share Sheet:** Exchange invites or turn data directly between devices with zero cloud storage. Acoustic modem audio is processed strictly in RAM and never recorded, saved, or uploaded. Messaging share uses Android's standard Share Sheet; the app never reads your SMS inbox or contacts.
 - **Optional Clipboard Auto-Import:** Disabled by default. Only if you explicitly enable **Settings → Auto-Import Turn Messages**, the app checks clipboard headers locally when returning to the app to detect turn-transfer codes and never uploads clipboard contents.
 
+### G. Optional Crash Reports (Off by Default)
+- **Off unless you turn them on** in **Settings → About → Send crash reports**. Until then the app records no crash and sends no report.
+- **What a report contains:** the type of error and where in the app's code it happened (class, method, file and line names), the app version, the Android version, your phone's manufacturer and model, and the date.
+- **What it never contains:** your name, player ID, account, games, racks, room codes, messages, keys, or the text of the error message, which is left out because it could quote any of these. A report has no ID that links it to you or to another report.
+- **Where it goes:** a crash is saved on your device and sent the next time the app starts, over HTTPS, to our own server on **Fly.io** (`https://competitive-words-signaling.fly.dev/crash`), even if you use another relay for your games. No crash-reporting company is involved. The server writes the report to its log, without your IP address. As with any internet connection, Fly.io's network edge processes your IP address to deliver the request.
+- **How long it is kept:** Fly.io currently deletes log entries after 7 days. The developer may keep a copy of a report until the crash it describes is fixed.
+- **Turning it off** stops all sending and deletes any report still waiting on your device.
+- **Purpose:** only to find and fix crashes.
+
 ---
 
 ## 3. Device Permissions & Why They Are Requested
@@ -85,6 +94,7 @@ Competitive Words is intended for a general audience aged **13 and older** and i
 - **On-device data:** Delete anytime via **Android Settings → Apps → Competitive Words → Storage → Clear Data**, or by uninstalling the app.
 - **Ephemeral Relay rooms:** Automatically wiped from RAM when peers disconnect or after 60 minutes of inactivity.
 - **Firebase Cloud Account & Firestore Data:** You can permanently delete your Firebase Authentication account, profile document (`users/{uid}`), cloud backup (`users/{uid}/backups/profile_sync`), phones registered for turn alerts (`users/{uid}/devices`), hosted cloud rooms/snapshots/messages, and non-hosted room memberships immediately inside the app via **Settings → Delete Cloud Account & Data**, or via our web Account Deletion page at https://senorsunday.github.io/competitive-words/account-deletion.html or by emailing `[PRIVACY_CONTACT_EMAIL]` (verified requests completed within **30 days**). In cloud rooms hosted by another player, that room's shared match snapshot keeps your account ID (UID), seat number and display name as part of the game record. Messages other players sent in that room also keep your account ID in their list of recipients. These stay until the host deletes the room or their own account; we keep no other copy.
+- **Crash reports (if turned on):** Deleted from our server's log after about 7 days. Because a report holds nothing that identifies you, we cannot find or delete a particular person's report on request.
 - **Google Play Games Data:** Manage or delete anytime via your Google Play Games profile settings.
 
 ---

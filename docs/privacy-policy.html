@@ -72,7 +72,8 @@
     <p>
       Competitive Words is a free, offline-first crossword board game. We do not sell, rent, or monetize user data.
       The app contains <strong>no advertisements, no in-app purchases, no third-party advertising trackers, and no behavioral analytics</strong>.
-      Every cloud and network feature is strictly optional and used solely for <strong>App Functionality</strong>.
+      Every cloud and network feature is strictly optional and used solely for <strong>App Functionality</strong>, apart from optional
+      <strong>crash reports</strong>, which are off unless you turn them on and are used only to find and fix crashes.
     </p>
 
     <h2>1. Data Stored Locally on Your Device</h2>
@@ -131,6 +132,16 @@
       <li><strong>Same Wi-Fi (LAN) &amp; Offline Nearby:</strong> Direct local peer discovery using Android NSD/TCP or Google Play Services Nearby.</li>
       <li><strong>USB Cable, QR Codes, NFC Tap, Acoustic Modem &amp; Share Sheet:</strong> Direct device-to-device exchange with zero cloud storage. Acoustic modem audio is processed strictly in RAM and never recorded, saved, or uploaded. Messaging share uses Android's Share Sheet; the app never reads your SMS inbox or contacts.</li>
       <li><strong>Optional Clipboard Auto-Import:</strong> Disabled by default. Only if enabled in <strong>Settings → Auto-Import Turn Messages</strong>, the app checks clipboard headers locally on app resume for turn-transfer payloads and never uploads clipboard contents.</li>
+    </ul>
+
+    <h3>G. Optional Crash Reports (Off by Default)</h3>
+    <ul>
+      <li><strong>Off unless you turn them on</strong> in <strong>Settings → About → Send crash reports</strong>. Until then the app records no crash and sends no report.</li>
+      <li><strong>What a report contains:</strong> the type of error and where in the app's code it happened (class, method, file and line names), the app version, the Android version, your phone's manufacturer and model, and the date.</li>
+      <li><strong>What it never contains:</strong> your name, player ID, account, games, racks, room codes, messages, keys, or the text of the error message, which is left out because it could quote any of these. A report has no ID that links it to you or to another report.</li>
+      <li><strong>Where it goes:</strong> a crash is saved on your device and sent the next time the app starts, over HTTPS, to our own server on Fly.io (<code>https://competitive-words-signaling.fly.dev/crash</code>), even if you use another relay for your games. No crash-reporting company is involved. The server writes the report to its log, without your IP address. As with any internet connection, Fly.io's network edge processes your IP address to deliver the request.</li>
+      <li><strong>How long it is kept:</strong> Fly.io currently deletes log entries after 7 days. The developer may keep a copy of a report until the crash it describes is fixed. Because a report holds nothing that identifies you, we cannot find or delete a particular person's report on request.</li>
+      <li><strong>Turning it off</strong> stops all sending and deletes any report still waiting on your device.</li>
     </ul>
 
     <h2>3. Device Permissions</h2>

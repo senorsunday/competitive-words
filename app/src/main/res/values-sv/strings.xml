@@ -1437,6 +1437,8 @@
     <string name="settings_delete_account_partial">Dina molndata raderades, men kontot kunde inte tas bort. Tryck på Radera igen för att slutföra.</string>
     <string name="settings_privacy_title">Integritetspolicy &amp; data</string>
     <string name="settings_privacy_desc">Offline-integritet, behörigheter och kontoradering</string>
+    <string name="settings_crash_reports_title">Skicka kraschrapporter</string>
+    <string name="settings_crash_reports_desc">Av tills du slår på det. Om appen kraschar får utvecklaren veta var i koden felet uppstod, app- och Android-version, din telefonmodell och datumet. Aldrig ditt namn, dina partier, rumskoder eller meddelanden.</string>
     <string name="settings_privacy_open_web">Öppna online</string>
     <string name="settings_privacy_deletion_web">Raderingssida</string>
     <string name="web_pin_toggle_title">Kräv 4-siffrig anslutnings-PIN</string>

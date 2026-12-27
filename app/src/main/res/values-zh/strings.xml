@@ -1437,6 +1437,8 @@
     <string name="settings_delete_account_partial">您的云端数据已删除，但账号未能移除。请再次点按“删除”以完成。</string>
     <string name="settings_privacy_title">隐私政策与数据</string>
     <string name="settings_privacy_desc">离线优先隐私说明、权限与账号删除</string>
+    <string name="settings_crash_reports_title">发送崩溃报告</string>
+    <string name="settings_crash_reports_desc">默认关闭，由你决定是否开启。应用崩溃时，会向开发者发送代码中的出错位置、应用和 Android 版本、手机型号以及日期。绝不包含你的名字、对局、房间码或消息。</string>
     <string name="settings_privacy_open_web">在线查看</string>
     <string name="settings_privacy_deletion_web">删除页面</string>
     <string name="web_pin_toggle_title">需要 4 位加入 PIN 码</string>

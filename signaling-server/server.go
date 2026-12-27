@@ -130,6 +130,11 @@ type SignalingServer struct {
 	connsByIP       map[string]int
 	upgradeLimiter  *ipRateLimiter
 	createLimiter   *ipRateLimiter
+
+	crashIPLimiter    *ipRateLimiter // Per client IP
+	crashTotalLimiter *ipRateLimiter // Single key: caps what all senders together can write to the log
+	logCrash          func(line string)
+
 	trustFlyIP      bool
 	trustXFF        bool
 	nowFunc         func() time.Time
@@ -157,6 +162,9 @@ func NewSignalingServer(roomTTL time.Duration) *SignalingServer {
 		connsByIP:      make(map[string]int),
 		upgradeLimiter: newIPRateLimiter(1.0, 30.0),
 		createLimiter:  newIPRateLimiter(0.5, 15.0),
+		crashIPLimiter:    newIPRateLimiter(1.0/60, 5.0),
+		crashTotalLimiter: newIPRateLimiter(0.5, 60.0),
+		logCrash:          logCrashLine,
 		trustFlyIP:     strings.TrimSpace(os.Getenv("FLY_APP_NAME")) != "" || os.Getenv("TRUST_FLY_CLIENT_IP") == "1",
 		trustXFF:       os.Getenv("TRUST_X_FORWARDED_FOR") == "1",
 		nowFunc:        time.Now,
@@ -260,6 +268,7 @@ func (s *SignalingServer) Handler() http.Handler {
 	mux.HandleFunc("/healthz", boundedHTTPHandler(s.handleHealth))
 	mux.HandleFunc("/turn-alert", boundedHTTPHandler(s.handleTurnAlert))
 	mux.HandleFunc("/ws", s.handleWS)
+	mux.HandleFunc("/crash", s.handleCrashReport)
 	return mux
 }
 
@@ -343,6 +352,8 @@ func (s *SignalingServer) PruneRateLimiters() {
 	if s.turnAlerts != nil {
 		s.turnAlerts.prune()
 	}
+	s.crashIPLimiter.Prune(now)
+	s.crashTotalLimiter.Prune(now)
 }
 
 func (s *SignalingServer) acquireConnSlot(clientIP string) bool {

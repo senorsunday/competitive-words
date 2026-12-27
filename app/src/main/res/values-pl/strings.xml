@@ -1437,6 +1437,8 @@
     <string name="settings_delete_account_partial">Dane w chmurze zostały usunięte, ale nie udało się usunąć konta. Stuknij ponownie Usuń, aby dokończyć.</string>
     <string name="settings_privacy_title">Polityka prywatności i dane</string>
     <string name="settings_privacy_desc">Prywatność offline, uprawnienia i usuwanie konta</string>
+    <string name="settings_crash_reports_title">Wysyłaj raporty o awariach</string>
+    <string name="settings_crash_reports_desc">Wyłączone, dopóki tego nie włączysz. Po awarii aplikacja wysyła twórcy miejsce błędu w kodzie, wersję aplikacji i Androida, model telefonu oraz datę. Nigdy nie wysyła Twojego imienia, gier, kodów pokoi ani wiadomości.</string>
     <string name="settings_privacy_open_web">Otwórz online</string>
     <string name="settings_privacy_deletion_web">Strona usuwania</string>
     <string name="web_pin_toggle_title">Wymagaj 4-cyfrowego kodu PIN</string>
