@@ -101,7 +101,7 @@ Competitive Words supports **6 multiplayer & sharing workflows** spanning cloud 
   English (`en`), Spanish (`es`), French (`fr`), German (`de`), Italian (`it`), Portuguese (`pt`), Dutch (`nl`), Polish (`pl`), Swedish (`sv`), Greek (`el`), Russian (`ru`), Ukrainian (`uk`), Mandarin Chinese (`zh`), and Cantonese (`yue`).
 - **16 Bundled Lexicon Packs** (`app/src/main/assets/lexicons/`):
   - Full public-domain **ENABLE1 English** lexicon (`en-open.lex`)
-  - Bundled starter lexicons for **German, Spanish, French, Italian, Portuguese, Dutch, Polish, Swedish, Greek, Russian, Ukrainian**
+  - Full open-license lexicons, with familiarity ranks for the AI levels, for **German, Spanish, French, Italian, Portuguese, Dutch, Polish, Swedish, Greek, Russian, Ukrainian**
   - Dual-script packs for **Mandarin** (`zh-pinyin-starter.lex` + `zh-hanzi-starter.lex`) and **Cantonese** (`yue-jyutping-starter.lex` + `yue-hanzi-starter.lex`)
 - **Multi-Language Matches & Custom Imports**:
   - Combine multiple languages in a single Match (with configurable Spanish/other digraph splitting `CH`/`LL`/`RR`).

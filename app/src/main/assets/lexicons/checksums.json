@@ -1,0 +1,66 @@
+{
+  "de-starter.lex": {
+    "sha256": "832fcda5c951b94076fae5bc61262ddd5f0716b1a051fc5830ef01cb83446b82",
+    "words": 220492
+  },
+  "el-starter.lex": {
+    "sha256": "fd0eb0d9b8dc88d60647e721ad99945cca8c28f8e3127ab22cdaa33afb3f071b",
+    "words": 104063
+  },
+  "en-open.lex": {
+    "sha256": "55b555833aeb774ef1cec1ca1fc67342f1dc24b11a53fc68322830aa4287d5ba",
+    "words": 172855
+  },
+  "es-starter.lex": {
+    "sha256": "49ab5773c8041cd1d432e65facbbc025b32dcbefbd819f0ad538b0385bbe1df8",
+    "words": 259234
+  },
+  "fr-starter.lex": {
+    "sha256": "8b47126881a8ef0f1894a58c341a58dafc86ddfd96e422552f006ecdf00f9f31",
+    "words": 179017
+  },
+  "it-starter.lex": {
+    "sha256": "5fffccc4afe456e8fd1751d1e09c0df1387d42b5d687fb3763bf7df7dcc85ff3",
+    "words": 216840
+  },
+  "nl-starter.lex": {
+    "sha256": "24cb62b39af03fd44d4da0d92230e4303c7fe4280dbdff8bece0cd909e30a060",
+    "words": 201574
+  },
+  "pl-starter.lex": {
+    "sha256": "2be7bcd26cd8e3493d3112a5c2bc3b6add35e1143e4f9926131dcb2383593534",
+    "words": 412914
+  },
+  "pt-starter.lex": {
+    "sha256": "153dc09e333b5282359d7c9f46ea9c93e2dbe609beadfa16234b3f0469af2ad4",
+    "words": 153178
+  },
+  "ru-starter.lex": {
+    "sha256": "f92ceb57827ca5d37df11aebbb93c32a57f2760d921e280ac0686cfb5e806e8a",
+    "words": 382663
+  },
+  "sv-starter.lex": {
+    "sha256": "8c98a9bc273f7d3a5c0e211cf302a0cfcc5581f064bd970e48bd48538efc6781",
+    "words": 158177
+  },
+  "uk-starter.lex": {
+    "sha256": "244439a5e3df52f86259cd32dfb7dcd73331e5574a665072a0ea1925edb6091c",
+    "words": 96695
+  },
+  "yue-hanzi-starter.lex": {
+    "sha256": "d5629f6f4aa9d6c52bd51bd3835abbb7dcb01e54aaa805afdb63b91c00126aac",
+    "words": 1072
+  },
+  "yue-jyutping-starter.lex": {
+    "sha256": "8312128c8827f7807cb753fed0a3c58de6a48f8df98b33eadb60cdcb66c2f717",
+    "words": 47213
+  },
+  "zh-hanzi-starter.lex": {
+    "sha256": "bbe5f4d977197b82f08f8d70f140844dda515e527c2e23b757b33496ca074cb3",
+    "words": 776
+  },
+  "zh-pinyin-starter.lex": {
+    "sha256": "3327474ab8bcebe73b620fa4825f53b8d853c08211ee425f658cdeefbc9e7b18",
+    "words": 27265
+  }
+}

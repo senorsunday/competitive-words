@@ -69,6 +69,10 @@ class LexiconPackRepository(private val context: Context) {
         private const val MAX_MANIFEST_BYTES = 512 * 1024L
         private const val MAX_LEXICON_STREAM_BYTES = 16 * 1024 * 1024L
         private const val MAX_INSTALLED_INDEX_ENTRIES = 256
+        /** SHA-256 of each bundled list, written by scripts/build-world-lexicons.py. */
+        private const val BUNDLED_CHECKSUMS_ASSET = "lexicons/checksums.json"
+        /** Full lists take tens of megabytes each once loaded, so only the most recently used ones stay in memory. */
+        internal const val MAX_LEXICONS_IN_MEMORY = 4
         private val PACK_ID_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
         private val SHA256_HEX_REGEX = Regex("^[0-9a-fA-F]{64}$")
         private val ALLOWED_PACK_HOSTS = setOf(
@@ -96,21 +100,21 @@ class LexiconPackRepository(private val context: Context) {
 
         private val BUNDLED_SPECS = listOf(
             BundledPackSpec(BUNDLED_EN_ID, "en", "English (ENABLE1 Open)", "lexicons/en-open.lex"),
-            BundledPackSpec(BUNDLED_ES_ID, "es", "Español (Starter)", "lexicons/es-starter.lex"),
-            BundledPackSpec(BUNDLED_FR_ID, "fr", "Français (Starter)", "lexicons/fr-starter.lex"),
-            BundledPackSpec(BUNDLED_DE_ID, "de", "Deutsch (Starter)", "lexicons/de-starter.lex"),
-            BundledPackSpec(BUNDLED_IT_ID, "it", "Italiano (Starter)", "lexicons/it-starter.lex"),
-            BundledPackSpec(BUNDLED_PT_ID, "pt", "Português (Starter)", "lexicons/pt-starter.lex"),
-            BundledPackSpec(BUNDLED_NL_ID, "nl", "Nederlands (Starter)", "lexicons/nl-starter.lex"),
-            BundledPackSpec(BUNDLED_PL_ID, "pl", "Polski (Starter)", "lexicons/pl-starter.lex"),
-            BundledPackSpec(BUNDLED_SV_ID, "sv", "Svenska (Starter)", "lexicons/sv-starter.lex"),
-            BundledPackSpec(BUNDLED_RU_ID, "ru", "Русский (Starter)", "lexicons/ru-starter.lex"),
-            BundledPackSpec(BUNDLED_EL_ID, "el", "Ελληνικά (Starter)", "lexicons/el-starter.lex"),
-            BundledPackSpec(BUNDLED_UK_ID, "uk", "Українська (Starter)", "lexicons/uk-starter.lex"),
-            BundledPackSpec(BUNDLED_ZH_PINYIN_ID, "zh-pinyin", "普通话 · 拼音 (Starter)", "lexicons/zh-pinyin-starter.lex"),
-            BundledPackSpec(BUNDLED_ZH_HANZI_ID, "zh-hanzi", "普通话 · 汉字 (Starter)", "lexicons/zh-hanzi-starter.lex"),
-            BundledPackSpec(BUNDLED_YUE_JYUTPING_ID, "yue-jyutping", "粵語 · 粵拼 (Starter)", "lexicons/yue-jyutping-starter.lex"),
-            BundledPackSpec(BUNDLED_YUE_HANZI_ID, "yue-hanzi", "粵語 · 漢字 (Starter)", "lexicons/yue-hanzi-starter.lex")
+            BundledPackSpec(BUNDLED_ES_ID, "es", "Español (Open)", "lexicons/es-starter.lex"),
+            BundledPackSpec(BUNDLED_FR_ID, "fr", "Français (Open)", "lexicons/fr-starter.lex"),
+            BundledPackSpec(BUNDLED_DE_ID, "de", "Deutsch (Open)", "lexicons/de-starter.lex"),
+            BundledPackSpec(BUNDLED_IT_ID, "it", "Italiano (Open)", "lexicons/it-starter.lex"),
+            BundledPackSpec(BUNDLED_PT_ID, "pt", "Português (Open)", "lexicons/pt-starter.lex"),
+            BundledPackSpec(BUNDLED_NL_ID, "nl", "Nederlands (Open)", "lexicons/nl-starter.lex"),
+            BundledPackSpec(BUNDLED_PL_ID, "pl", "Polski (Open)", "lexicons/pl-starter.lex"),
+            BundledPackSpec(BUNDLED_SV_ID, "sv", "Svenska (Open)", "lexicons/sv-starter.lex"),
+            BundledPackSpec(BUNDLED_RU_ID, "ru", "Русский (Open)", "lexicons/ru-starter.lex"),
+            BundledPackSpec(BUNDLED_EL_ID, "el", "Ελληνικά (Open)", "lexicons/el-starter.lex"),
+            BundledPackSpec(BUNDLED_UK_ID, "uk", "Українська (Open)", "lexicons/uk-starter.lex"),
+            BundledPackSpec(BUNDLED_ZH_PINYIN_ID, "zh-pinyin", "普通话 · 拼音 (Open)", "lexicons/zh-pinyin-starter.lex"),
+            BundledPackSpec(BUNDLED_ZH_HANZI_ID, "zh-hanzi", "普通话 · 汉字 (Open)", "lexicons/zh-hanzi-starter.lex"),
+            BundledPackSpec(BUNDLED_YUE_JYUTPING_ID, "yue-jyutping", "粵語 · 粵拼 (Open)", "lexicons/yue-jyutping-starter.lex"),
+            BundledPackSpec(BUNDLED_YUE_HANZI_ID, "yue-hanzi", "粵語 · 漢字 (Open)", "lexicons/yue-hanzi-starter.lex")
         )
         private val BUNDLED_BY_ID = BUNDLED_SPECS.associateBy { it.id }
     }
@@ -131,9 +135,32 @@ class LexiconPackRepository(private val context: Context) {
             chain.proceed(req)
         }
         .build()
-    private val memoryCache = java.util.concurrent.ConcurrentHashMap<String, SingleLexicon>()
+    private val memoryCache: MutableMap<String, SingleLexicon> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, SingleLexicon>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SingleLexicon>?): Boolean =
+                size > MAX_LEXICONS_IN_MEMORY
+        }
+    )
     private val indexLock = Any()
     private val bundledRefCache = java.util.concurrent.ConcurrentHashMap<String, LexiconRef>()
+
+    /** Checksums of the bundled lists by asset path, so nothing has to load a whole list just to name it. */
+    private val bundledChecksums: Map<String, String> by lazy {
+        runCatching {
+            val table = JSONObject(context.assets.open(BUNDLED_CHECKSUMS_ASSET).bufferedReader().use { it.readText() })
+            table.keys().asSequence()
+                .associate { name -> "lexicons/$name" to table.getJSONObject(name).getString("sha256") }
+                .filterValues { isValidSha256Hex(it) }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun bundledRef(spec: BundledPackSpec): LexiconRef? {
+        bundledRefCache[spec.id]?.let { return it }
+        val sha = bundledChecksums[spec.assetPath]
+            ?: return runCatching { loadBundledSpec(spec).ref }.getOrNull()
+        return LexiconRef(spec.id, spec.languageCode, spec.displayName, sha, isUserImported = false)
+            .also { bundledRefCache[spec.id] = it }
+    }
 
     private fun safePackFile(packId: String): File {
         require(isValidPackId(packId)) { "Invalid lexicon pack ID" }
@@ -234,16 +261,18 @@ class LexiconPackRepository(private val context: Context) {
     }
 
     fun installedChecksums(): Map<String, String> {
-        val bundled = BUNDLED_SPECS.mapNotNull { spec ->
-            bundledRefCache[spec.id] ?: runCatching { loadBundledSpec(spec).ref }.getOrNull()
-        }
+        val bundled = BUNDLED_SPECS.mapNotNull { bundledRef(it) }
         val saved = readInstalledIndex()
         return (bundled + saved).distinctBy { it.id }.associate { it.id to it.sha256 }
     }
 
+    /**
+     * [ref] with the checksum of the list this device would use. A bundled list always reports the checksum of
+     * this app version, because rules saved before an update can still carry the checksum of the older list.
+     */
     fun resolveRefWithChecksum(ref: LexiconRef): LexiconRef {
+        BUNDLED_BY_ID[ref.id]?.let { spec -> return bundledRef(spec) ?: ref }
         if (ref.sha256.isNotBlank()) return ref
-        bundledRefCache[ref.id]?.let { return it }
         return runCatching { loadLexicon(ref.id).ref }.getOrDefault(ref)
     }
 

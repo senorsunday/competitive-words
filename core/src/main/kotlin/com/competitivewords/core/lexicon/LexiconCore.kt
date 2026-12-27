@@ -14,13 +14,85 @@ import com.competitivewords.core.tiles.LanguageRegistry
  * - Word Overrides (Added Words / Banned Words)
  * - Familiarity rank metadata for 12-level AI vocabulary scaling
  */
-class TrieNode {
-    // Small initial capacity keeps memory footprint low across 170K+ word lexicons
-    val children: MutableMap<String, TrieNode> = HashMap(2)
+class TrieNode internal constructor(symbol: String) : TrieChildren() {
+    constructor() : this("")
+
+    /** The tile that leads to this node from its parent ("" for the root). */
+    val key: String = symbol
+    val value: TrieNode get() = this
+    val children: TrieChildren get() = this
     var isTerminal: Boolean = false
     var frequencyRank: Int = Int.MAX_VALUE // Lower = more familiar word (used by easier AI levels)
     /** Lowest (most familiar) rank of any word in this node's subtree; lets easy AI levels prune whole branches. */
     var minSubtreeRank: Int = Int.MAX_VALUE
+
+    operator fun component1(): String = key
+    operator fun component2(): TrieNode = this
+}
+
+/**
+ * The next tiles from a [TrieNode], in tile order. A lexicon of 350,000 words has about 700,000 nodes, most with
+ * one child or none, so each node keeps its children in one exact-size array instead of a hash map of its own,
+ * and each child carries its own tile. The order is the same on every platform.
+ */
+abstract class TrieChildren internal constructor() : Iterable<TrieNode> {
+    private var nodes: Array<TrieNode> = NO_NODES
+
+    val size: Int get() = nodes.size
+    fun isEmpty(): Boolean = nodes.isEmpty()
+    fun isNotEmpty(): Boolean = nodes.isNotEmpty()
+
+    /** One entry per child: its tile as [TrieNode.key] and the node itself as [TrieNode.value]. */
+    val entries: List<TrieNode> get() = nodes.asList()
+    val keys: List<String> get() = nodes.map { it.key }
+
+    override fun iterator(): Iterator<TrieNode> = nodes.iterator()
+
+    operator fun get(symbol: String): TrieNode? {
+        val all = nodes
+        if (all.size > LINEAR_SEARCH_LIMIT) {
+            val index = indexOf(symbol)
+            return if (index >= 0) all[index] else null
+        }
+        for (node in all) if (node.key == symbol) return node
+        return null
+    }
+
+    internal fun getOrAdd(symbol: String): TrieNode {
+        val all = nodes
+        // Words arrive mostly in order, so the last child is the likeliest match.
+        if (all.isNotEmpty() && all[all.size - 1].key == symbol) return all[all.size - 1]
+        val index = indexOf(symbol)
+        if (index >= 0) return all[index]
+        val at = -index - 1
+        val added = TrieNode(symbol)
+        nodes = Array(all.size + 1) { i -> if (i < at) all[i] else if (i == at) added else all[i - 1] }
+        return added
+    }
+
+    /** Binary search: the child's index, or -(insertion point) - 1. */
+    private fun indexOf(symbol: String): Int {
+        var low = 0
+        var high = nodes.size - 1
+        while (low <= high) {
+            val middle = (low + high) ushr 1
+            val order = nodes[middle].key.compareTo(symbol)
+            if (order == 0) return middle
+            if (order < 0) low = middle + 1 else high = middle - 1
+        }
+        return -low - 1
+    }
+
+    private companion object {
+        val NO_NODES: Array<TrieNode> = emptyArray()
+        const val LINEAR_SEARCH_LIMIT = 8
+    }
+}
+
+/** One shared string per letter, so the nodes of a trie don't each hold their own copy. */
+internal class SymbolTable {
+    private val symbols = HashMap<Char, String>()
+    fun of(letter: Char): String = symbols.getOrPut(letter) { letter.toString() }
 }
 
 class SingleLexicon(
@@ -62,8 +134,9 @@ class SingleLexicon(
     private fun buildSingleTrie(useDigraphs: Boolean): TrieNode {
         val newRoot = TrieNode()
         val digraphs = if (useDigraphs) language.digraphs else emptyList()
+        val symbols = SymbolTable()
         for ((word, rank) in wordRanks) {
-            insertAllSegmentations(newRoot, word, rank, digraphs)
+            insertAllSegmentations(newRoot, word, rank, digraphs, symbols)
         }
         return newRoot
     }
@@ -207,7 +280,9 @@ class CompositeLexicon(
         // edge and the single-letter edges (separate C and H tiles can still spell CH).
         val trieDigraphs = if (splitDigraphs) emptyList() else activeDigraphLanguages.flatMap { it.digraphs }.distinct()
 
-        fun insertWord(word: String, rank: Int) = insertAllSegmentations(newRoot, word, rank, trieDigraphs)
+        val symbols = SymbolTable()
+
+        fun insertWord(word: String, rank: Int) = insertAllSegmentations(newRoot, word, rank, trieDigraphs, symbols)
 
         for (lex in lexicons) {
             for ((word, rank) in lex.wordRanks) {
@@ -241,7 +316,12 @@ internal object LexiconTextParser {
 
     fun parseLines(languageCode: String, lines: Sequence<String>): ParsedLexicon {
         val profile = LanguageRegistry.get(languageCode)
-        val isAsciiEnglish = profile.code == "en"
+        // Accent rules cost several library calls per letter. Plain A-Z letters and the language's own tile
+        // letters are already in their final form, so words made only of those skip the rules.
+        val plainLetters = HashSet<Char>()
+        for (symbol in profile.distribution.nonBlankSymbols) {
+            if (symbol.length == 1 && profile.normalizeWord(symbol) == symbol) plainLetters.add(symbol[0])
+        }
         val wordRanks = HashMap<String, Int>(16_384)
         val insertedOrder = ArrayList<String>(16_384)
         var unrankedSeq = 0
@@ -257,10 +337,10 @@ internal object LexiconTextParser {
             val sep = trimmed.indexOfFirst { it == ' ' || it == '\t' }
             val rawWord = if (sep < 0) trimmed else trimmed.substring(0, sep)
             if (rawWord.length > MAX_WORD_LENGTH * 2) continue
-            val word = if (isAsciiEnglish && isPlainAsciiLetters(rawWord)) {
-                rawWord.uppercase()
-            } else {
-                profile.normalizeWord(rawWord)
+            val word = when {
+                isPlainAsciiLetters(rawWord) -> rawWord.uppercase()
+                rawWord.all { it in 'A'..'Z' || it in plainLetters } -> rawWord
+                else -> profile.normalizeWord(rawWord)
             }
             if (word.length < 2 || word.length > MAX_WORD_LENGTH) continue
 
@@ -335,14 +415,20 @@ internal const val MAX_OVERRIDE_WORD_LENGTH = 100 * 4
  * Inserts [word] into the trie once per legal tile segmentation: every single-letter path plus every path
  * that uses one of [digraphs] as a single tile. With no digraphs this is the plain character path.
  */
-internal fun insertAllSegmentations(root: TrieNode, word: String, rank: Int, digraphs: List<String>) {
+internal fun insertAllSegmentations(
+    root: TrieNode,
+    word: String,
+    rank: Int,
+    digraphs: List<String>,
+    symbols: SymbolTable = SymbolTable()
+) {
     if (rank < root.minSubtreeRank) root.minSubtreeRank = rank
     val hasDigraph = digraphs.any { it.length > 1 && word.contains(it) }
     if (!hasDigraph) {
         // Plain single-letter path, inserted iteratively so arbitrarily long words can't overflow the stack.
         var node = root
         for (ch in word) {
-            node = node.children.getOrPut(ch.toString()) { TrieNode() }
+            node = node.children.getOrAdd(symbols.of(ch))
             if (rank < node.minSubtreeRank) node.minSubtreeRank = rank
         }
         node.isTerminal = true
@@ -357,8 +443,8 @@ internal fun insertAllSegmentations(root: TrieNode, word: String, rank: Int, dig
         var node = root
         var pos = 0
         while (pos < word.length) {
-            val symbol = longestFirst.firstOrNull { word.startsWith(it, pos) } ?: word.substring(pos, pos + 1)
-            node = node.children.getOrPut(symbol) { TrieNode() }
+            val symbol = longestFirst.firstOrNull { word.startsWith(it, pos) } ?: symbols.of(word[pos])
+            node = node.children.getOrAdd(symbol)
             if (rank < node.minSubtreeRank) node.minSubtreeRank = rank
             pos += symbol.length
         }
@@ -368,7 +454,7 @@ internal fun insertAllSegmentations(root: TrieNode, word: String, rank: Int, dig
     if (word.length > MAX_SEGMENTED_WORD_LENGTH) {
         var node = root
         for (ch in word) {
-            node = node.children.getOrPut(ch.toString()) { TrieNode() }
+            node = node.children.getOrAdd(symbols.of(ch))
             if (rank < node.minSubtreeRank) node.minSubtreeRank = rank
         }
         node.isTerminal = true
@@ -384,13 +470,12 @@ internal fun insertAllSegmentations(root: TrieNode, word: String, rank: Int, dig
             produced++
             return
         }
-        val single = word.substring(pos, pos + 1)
-        val child = node.children.getOrPut(single) { TrieNode() }
+        val child = node.children.getOrAdd(symbols.of(word[pos]))
         if (rank < child.minSubtreeRank) child.minSubtreeRank = rank
         walk(child, pos + 1)
         for (dg in digraphs) {
             if (dg.length > 1 && word.startsWith(dg, pos)) {
-                val dChild = node.children.getOrPut(dg) { TrieNode() }
+                val dChild = node.children.getOrAdd(dg)
                 if (rank < dChild.minSubtreeRank) dChild.minSubtreeRank = rank
                 walk(dChild, pos + dg.length)
             }

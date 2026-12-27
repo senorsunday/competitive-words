@@ -6,6 +6,7 @@ Complete verbatim license texts and mandatory redistribution notices are also pa
 
 - `app/src/main/assets/licenses/OFL-1.1.txt` — SIL Open Font License 1.1 & embedded font copyright headers
 - `app/src/main/assets/licenses/SCOWL-COPYRIGHT.txt` — ENABLE1, SCOWL, verbatim UKACD notice, 12Dicts/Moby, CC0 1.0, and Wiktionary CC BY-SA 4.0 notices
+- `app/src/main/assets/licenses/WORD-LISTS.txt` — Sources and notices of the word lists for the other 15 bundled packs (Apache 2.0, CC BY, CC0, BSD, MIT)
 - `app/src/main/assets/licenses/APACHE-2.0.txt` — Full official Apache License, Version 2.0 text and component attributions
 - `app/src/main/assets/licenses/BSD-MIT-MPL-NOTICES.txt` — BSD 2-Clause, BSD 3-Clause (including elected Meta Zstandard, Protobuf JavaLite, RE2J, CameraX libyuv), MIT, OkHttp Mozilla Public Suffix List (MPL-2.0), Google SDK Terms, and Trademark Independence Notice
 
@@ -25,10 +26,28 @@ Complete verbatim license texts and mandatory redistribution notices are also pa
   > Copyright (c) J Ross Beresford 1993-1999. All Rights Reserved. The following restriction is placed on the use of this publication: if the UK Advanced Cryptics Dictionary is used in a software package or redistributed in any form, the copyright notice must be reproduced in full.
 - **Additional SCOWL Public-Domain Inputs:** 12Dicts word lists (Alan Beale, Public Domain) and Moby Words (Grady Ward, Public Domain).
 
-### Multilingual Starter Lexicons & Built-in Offline Glossary
-- **Assets:** `app/src/main/assets/lexicons/*-starter.lex` (15 languages) and `core/src/main/kotlin/com/competitivewords/core/lexicon/WordGlossary.kt`
-- **License:** Original authored vocabulary starter lists and short educational glosses dedicated under Creative Commons Zero 1.0 Universal (CC0 1.0 Public Domain) — `https://creativecommons.org/publicdomain/zero/1.0/`.
-- **Word checks:** The Dutch, Polish, Swedish, Russian and Greek lists were checked against each language's Hunspell spelling dictionary to remove entries that are not words. The dictionaries were used only as a reference while authoring; none of their files or word lists are bundled.
+### Word Lists for the Other Languages
+- **Assets:** `app/src/main/assets/lexicons/*-starter.lex` (15 packs), built by `scripts/build-world-lexicons.py`. Full notices are in `app/src/main/assets/licenses/WORD-LISTS.txt`. All sources were modified.
+
+| Pack | Bundled sources | License |
+|---|---|---|
+| Spanish, French, Italian | Android keyboard word lists (AOSP LatinIME); Google Books Ngrams 2020 | Apache 2.0; CC BY 3.0 |
+| Portuguese, Swedish, Greek | Android keyboard word lists (AOSP LatinIME) | Apache 2.0 |
+| German | `enz/german-wordlist` | CC0 1.0 |
+| Dutch | OpenTaal word list | BSD 3-Clause (elected; also CC BY 3.0) |
+| Polish | Morfologik / PoliMorf 2.1, Copyright (c) 2016 Marcin Miłkowski | BSD 2-Clause |
+| Russian | Russian spelling dictionary, Copyright (c) 1997-2008 Alexander I. Lebedev | BSD-style |
+| Ukrainian | UA-GEC (Grammarly); Mozilla Common Voice sentences | CC BY 4.0; CC0 1.0 |
+| Mandarin (pinyin, characters) | AOSP PinyinIME dictionary; jieba, Copyright (c) 2013 Sun Junyi | Apache 2.0; MIT |
+| Cantonese (Jyutping, characters) | rime-cantonese (CanCLID) | CC BY 4.0 |
+
+- **Familiarity ranks:** German, Dutch, Polish and Russian ranks also use the AOSP LatinIME lists (Apache 2.0).
+- **Our own words:** the original starter lists and the additions in `scripts/world-lexicons/` are dedicated under CC0 1.0.
+- **Word checks:** Hunspell spelling dictionaries for Spanish, French, Italian, Portuguese, Swedish, Greek and Ukrainian were used only as a reference to remove entries that are not words. None of their files or word lists are bundled.
+
+### Built-in Offline Glossary
+- **Source:** `core/src/main/kotlin/com/competitivewords/core/lexicon/WordGlossary.kt`
+- **License:** Original short educational glosses dedicated under Creative Commons Zero 1.0 Universal (CC0 1.0 Public Domain) — `https://creativecommons.org/publicdomain/zero/1.0/`.
 
 ### Live Online Word Definitions — Wiktionary (CC BY-SA 4.0)
 - **Source:** Wikimedia REST API (`https://<lang>.wiktionary.org/api/rest_v1/page/definition/<word>`)

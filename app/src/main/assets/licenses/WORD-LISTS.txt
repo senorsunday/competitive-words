@@ -1,0 +1,220 @@
+================================================================================
+WORD LISTS FOR THE OTHER LANGUAGES: SOURCES & NOTICES
+================================================================================
+
+Assets: app/src/main/assets/lexicons/*-starter.lex and checksums.json
+Built by: scripts/build-world-lexicons.py
+
+These lists were put together for Competitive Words from the sources below.
+Every list was changed: words were normalized to the game's tiles, filtered,
+merged with words chosen by hand, and given familiarity ranks. The changes are
+not endorsed by the authors of the sources.
+
+The original starter words and the hand-chosen additions in
+scripts/world-lexicons/ are dedicated to the public domain under CC0 1.0:
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The Hunspell spelling dictionaries for Spanish, French, Italian, Portuguese,
+Swedish, Greek and Ukrainian were used only as a reference to remove entries
+that are not words. No file or word list of theirs is bundled.
+
+1. ANDROID KEYBOARD WORD LISTS (Apache License 2.0)
+--------------------------------------------------------------------------------
+Used for: Spanish, French, Italian, Portuguese, Swedish and Greek words, and
+familiarity ranks for those languages, German, Dutch, Polish and Russian.
+Source: Android Open Source Project, LatinIME dictionaries
+Copyright (C) The Android Open Source Project
+Modified for Competitive Words. The license text is in APACHE-2.0.txt.
+
+2. ANDROID PINYIN INPUT METHOD DICTIONARY (Apache License 2.0)
+--------------------------------------------------------------------------------
+Used for: Mandarin (pinyin and characters)
+Source: Android Open Source Project, PinyinIME
+Copyright (C) 2009 The Android Open Source Project
+Modified for Competitive Words. The license text is in APACHE-2.0.txt.
+
+3. GOOGLE BOOKS NGRAMS, VERSION 20200217 (CC BY 3.0)
+--------------------------------------------------------------------------------
+Used for: Spanish, French and Italian words
+Source: Google Books Ngram Viewer, https://books.google.com/ngrams
+License: Creative Commons Attribution 3.0 Unported
+https://creativecommons.org/licenses/by/3.0/
+Modified: single words were counted, filtered and normalized.
+
+4. GERMAN WORDLIST (CC0 1.0)
+--------------------------------------------------------------------------------
+Used for: German words
+Source: https://github.com/enz/german-wordlist by enz
+Dedicated to the public domain:
+https://creativecommons.org/publicdomain/zero/1.0/
+
+5. OPENTAAL WORD LIST (Revised BSD License)
+--------------------------------------------------------------------------------
+Used for: Dutch words
+Source: https://github.com/OpenTaal/opentaal-wordlist
+(c) 2020 OpenTaal (Simon Brouwer, Sander van Geloven)
+(c) 2006 - 2011 OpenTaal (Ruud Baars, Simon Brouwer)
+(c) 2001 - 2005 Simon Brouwer and others
+(c) 1996 Nederlandstalige TeX Gebruikersgroep
+
+Copyright (c) 2020, OpenTaal
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of the copyright holder nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+6. RUSSIAN SPELLING DICTIONARY (BSD-style license)
+--------------------------------------------------------------------------------
+Used for: Russian words. This is a MODIFIED version: the dictionary was expanded
+into single words, filtered and normalized for Competitive Words.
+
+* Copyright (c) 1997-2008, Alexander I. Lebedev
+
+Modifications:
+------------------------------------------------------------------
+2012-08-24: Laszlo Nemeth (nemeth at numbertext org)
+* ru_RU.aff: add TRY line for better suggestions
+  (fix fdo#35001, reported by sasha.libreoffice at gmail)
+
+Copyright:
+------------------------------------------------------------------
+* Copyright (c) 1997-2008, Alexander I. Lebedev
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+* Redistributions of source code must retain the above copyright
+  notice, this list of conditions and the following disclaimer.
+* Redistributions in binary form must reproduce the above copyright
+  notice, this list of conditions and the following disclaimer in the
+  documentation and/or other materials provided with the distribution.
+* Modified versions must be clearly marked as such.
+* The name of Alexander I. Lebedev may not be used to endorse or promote
+  products derived from this software without specific prior written
+  permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+7. MORFOLOGIK / POLIMORF POLISH DICTIONARY (BSD 2-Clause License)
+--------------------------------------------------------------------------------
+Used for: Polish words
+Source: https://github.com/morfologik/morfologik-stemming
+
+Morfologik
+
+VERSION: 2.1 PoliMorf
+BUILD:   2016-02-13 19:37:51+01:00
+GIT:     6e63b53
+
+Copyright (c) 2016, Marcin Miłkowski
+Wszelkie prawa zastrzeżone
+
+Redystrybucja i używanie, czy to w formie kodu źródłowego, czy w formie kodu 
+wykonawczego, są dozwolone pod warunkiem spełnienia poniższych warunków:
+
+1. Redystrybucja kodu źródłowego musi zawierać powyższą notę copyrightową, 
+   niniejszą listę warunków oraz poniższe oświadczenie o wyłączeniu 
+   odpowiedzialności.
+2. Redystrybucja kodu wykonawczego musi zawierać powyższą notę copyrightową, 
+   niniejszą listę warunków oraz poniższe oświadczenie o wyłączeniu 
+   odpowiedzialności w dokumentacji i/lub w innych materiałach dostarczanych 
+   wraz z kopią oprogramowania.
+
+TO OPROGRAMOWANIE JEST DOSTARCZONE PRZEZ <POSIADACZA PRAW AUTORSKICH> 
+„TAKIM, JAKIE JEST”. KAŻDA, DOROZUMIANA LUB BEZPOŚREDNIO WYRAŻONA GWARANCJA,
+NIE WYŁĄCZAJĄC DOROZUMIANEJ GWARANCJI PRZYDATNOŚCI HANDLOWEJ I PRZYDATNOŚCI
+DO OKREŚLONEGO ZASTOSOWANIA, JEST WYŁĄCZONA. W ŻADNYM WYPADKU 
+<POSIADACZE PRAW AUTORSKICH> NIE MOGĄ BYĆ ODPOWIEDZIALNI ZA JAKIEKOLWIEK 
+BEZPOŚREDNIE, POŚREDNIE, INCYDENTALNE, SPECJALNE, UBOCZNE I WTÓRNE SZKODY 
+(NIE WYŁĄCZAJĄC OBOWIĄZKU DOSTARCZENIA PRODUKTU ZASTĘPCZEGO LUB SERWISU, 
+ODPOWIEDZIALNOŚCI Z TYTUŁU UTRATY WALORÓW UŻYTKOWYCH, UTRATY DANYCH LUB 
+KORZYŚCI, A TAKŻE PRZERW W PRACY PRZEDSIĘBIORSTWA) SPOWODOWANE W JAKIKOLWIEK 
+SPOSÓB I NA PODSTAWIE ISTNIEJĄCEJ W TEORII ODPOWIEDZIALNOŚCI KONTRAKTOWEJ, 
+CAŁKOWITEJ LUB DELIKTOWEJ (WYNIKŁEJ ZARÓWNO Z NIEDBALSTWA JAK INNYCH POSTACI 
+WINY), POWSTAŁE W JAKIKOLWIEK SPOSÓB W WYNIKU UŻYWANIA LUB MAJĄCE ZWIĄZEK 
+Z UŻYWANIEM OPROGRAMOWANIA, NAWET JEŚLI O MOŻLIWOŚCI POWSTANIA TAKICH SZKÓD 
+OSTRZEŻONO.
+
+8. UA-GEC (CC BY 4.0) AND COMMON VOICE SENTENCES (CC0 1.0)
+--------------------------------------------------------------------------------
+Used for: Ukrainian words, counted from the texts
+UA-GEC: Grammatical Error Correction and Fluency Corpus for the Ukrainian
+Language, by Oleksiy Syvokon, Olena Nahorna, Pavlo Kuchmiichuk and Nastasiia
+Osidach (Grammarly)
+Source: https://github.com/grammarly/ua-gec
+License: Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+Modified: only a list of the words used in the texts is included.
+Common Voice Ukrainian sentences: Mozilla Common Voice contributors, CC0 1.0
+Source: https://github.com/common-voice/common-voice
+
+9. JIEBA (MIT License)
+--------------------------------------------------------------------------------
+Used for: Mandarin (pinyin and characters)
+Source: https://github.com/fxsjy/jieba
+
+The MIT License (MIT)
+
+Copyright (c) 2013 Sun Junyi
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+10. RIME-CANTONESE (CC BY 4.0)
+--------------------------------------------------------------------------------
+Used for: Cantonese (Jyutping and characters)
+By CanCLID, the Cantonese Computational Linguistics Infrastructure Development
+Workgroup, and contributors, https://canclid.org/
+Source: https://github.com/CanCLID/rime-cantonese-upstream and
+https://github.com/rime/rime-cantonese
+License: Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+Modified: filtered, tone numbers removed, and normalized.

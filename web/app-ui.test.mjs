@@ -200,6 +200,38 @@ function matchesSimpleSelector(node, sel) {
   return node.tagName.toLowerCase() === trimmed.toLowerCase();
 }
 
+let closePreviousPage = () => {};
+
+/**
+ * Timers for a newly opened page. Every page in this file plays on the one shared engine, so opening a page stops
+ * the timers of the page before it, as closing that tab would. Otherwise an earlier test's game clock can take the
+ * computer's turn in a later test, which then waits for that turn forever.
+ */
+function openPageTimers() {
+  closePreviousPage();
+  let open = true;
+  closePreviousPage = () => { open = false; };
+  const whileOpen = (fn) => (...args) => { if (open) fn(...args); };
+  return {
+    setTimeout: (fn, ms, ...args) => setTimeout(whileOpen(fn), ms, ...args),
+    clearTimeout,
+    setInterval: (fn, ms, ...args) => {
+      const handle = setInterval(() => (open ? fn(...args) : clearInterval(handle)), ms);
+      return handle;
+    },
+    clearInterval
+  };
+}
+
+/** Deals a rack that has a word. Quick Play deals at random, and about 1 rack in 100 has none, so no hint either. */
+function dealPlayableRack(win) {
+  const engine = win.cwWasm;
+  win.cwWasm = {
+    ...engine,
+    startMode: (config) => engine.startMode(JSON.stringify({ ...JSON.parse(config), seed: 2026 }))
+  };
+}
+
 function buildDomFromIndexHtml(searchQuery = '') {
   const byId = new Map();
   const allElements = [];
@@ -315,10 +347,7 @@ function buildDomFromIndexHtml(searchQuery = '') {
       for (const fn of windowListeners.get(ev.type) || []) fn(ev);
     },
     confirm: () => true,
-    setTimeout,
-    clearTimeout,
-    setInterval,
-    clearInterval
+    ...openPageTimers()
   };
   win.window = win;
   win.self = win;
@@ -370,6 +399,7 @@ function buildDomFromIndexHtml(searchQuery = '') {
 
 test('app.js boots onto Android-matched Home screen (4 tabs, Quick Play, AI Ladder, Resume), launches Standard match, and wires Display, Dictionary & Hint', async () => {
   const { sandbox, byId, document, localStorage, fetchedUrls } = buildDomFromIndexHtml('');
+  dealPlayableRack(sandbox.window);
   vm.runInNewContext(appJsSource, sandbox, { filename: 'app.js' });
 
   // Wait for async manifest + pre-warmed English lexicon fetch
@@ -779,7 +809,7 @@ test('Play tab wires Ruleset cards, Featured Presets, Language switch, and Speci
 });
 
 test('Match screen full turn lifecycle (Play, Recall, Swap, Pass, Overflow Menu, Bag/History tabs, Resign) updates Progress stats', async () => {
-  const { byId, document, localStorage } = await bootApp('');
+  const { byId, document, localStorage } = await bootApp('', null, dealPlayableRack);
 
   // Before finishing any game, Progress tab shows 0 matches & Quick-Start Tips
   document.querySelector('[data-home-tab="you"]').click();
@@ -975,7 +1005,7 @@ test('WASM HTML & CSS maintain legal zero-star compliance, no Classic labels, an
 });
 
 test('PR #3 UI regressions: Cancel button, staged custom dict, keyboard aiming, cursor advance, resigned winner, and 3P resign handoff', async () => {
-  const { sandbox, byId, document, localStorage } = await bootApp('');
+  const { sandbox, byId, document, localStorage } = await bootApp('', null, dealPlayableRack);
 
   // #21 & #22: Open New Match setup, stage a custom dictionary file, then click Cancel -> must close modal & NOT load dictionary
   byId.get('btn-quick-customize').click();

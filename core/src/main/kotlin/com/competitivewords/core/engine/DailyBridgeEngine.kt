@@ -178,7 +178,9 @@ object DailyBridgeEngine {
             for ((w, rank) in single.wordRanks) {
                 if (w.length in 4..6 && w.all { it.isLetter() } && (!useRankFilter || rank <= 12_000)) {
                     candidates.add(w)
-                    if (candidates.size >= 4000) break
+                    // Maps iterate in a different order on Android and web, so ranked words (already limited
+                    // by rank) are all taken; stopping early would give each platform another puzzle.
+                    if (!useRankFilter && candidates.size >= 4000) break
                 }
             }
         }
