@@ -1,0 +1,11 @@
+{
+  "name": "competitive-words-browser-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test two-player-room.test.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}
