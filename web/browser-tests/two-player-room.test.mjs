@@ -65,6 +65,15 @@ const homeScreen = (page) => visible(page, '#screen-home');
 const lobby = (page) => visible(page, '#mp-lobby-view');
 const myTurn = (page) => page.locator('#btn-pass:not([disabled])').waitFor();
 
+/**
+ * The browser's Back button, with [layers] open above Home: the match and each window count one. The app adds the
+ * history entry for a layer just after showing it. A script can press Back in between, but a person can't.
+ */
+async function pressBack(page, layers) {
+  await page.waitForFunction((n) => window.history.state?.cwDepth === n, layers);
+  await page.goBack();
+}
+
 /** The letters on the board, by square, once at least [count] are there. */
 async function boardTiles(page, count) {
   await page.waitForFunction((n) => document.querySelectorAll('#board-grid .cell.has-tile').length >= n, count);
@@ -200,11 +209,11 @@ test('Two players in Chrome join a room, finish a game, rematch and go back to t
     await page.locator('#btn-match-menu').click();
     await page.locator('#btn-display').click();
     await visible(page, '#modal-display');
-    await page.goBack();
+    await pressBack(page, 2);
     await gone(page, '#modal-display');
     await matchScreen(page);
 
-    await page.goBack();
+    await pressBack(page, 1);
     await homeScreen(page);
     await pass(host);
     await visible(page, '#home-resume-badge', /Your Turn/i);
@@ -249,7 +258,7 @@ test('Two players in Chrome join a room, finish a game, rematch and go back to t
   await step('The host takes both players back to the lobby, where Back only closes the window', async () => {
     await bannerButton(host, 'Back to Lobby').click();
     await Promise.all(players.map(({ page }) => lobby(page)));
-    await guest.page.goBack();
+    await pressBack(guest.page, 2);
     await gone(guest.page, '#mp-lobby-view');
     await gameOverText(guest);
     await bannerButton(guest, 'Room Lobby').click();
@@ -261,9 +270,10 @@ test('Two players in Chrome join a room, finish a game, rematch and go back to t
 
   await step('Back asks before it takes a player out of a live room', async () => {
     const { page } = guest;
-    await page.goBack();
+    await pressBack(page, 1);
     await homeScreen(page);
     guest.answer = false;
+    await page.waitForFunction(() => window.history.state?.cwDepth === 0);
     const asked = page.waitForEvent('dialog');
     await page.evaluate(() => { window.history.back(); });
     await asked;
@@ -275,9 +285,9 @@ test('Two players in Chrome join a room, finish a game, rematch and go back to t
     await myTurn(page);
 
     guest.answer = true;
-    await page.goBack();
+    await pressBack(page, 1);
     await homeScreen(page);
-    await page.goBack();
+    await pressBack(page, 0);
     assert.equal(page.url(), site.beforeUrl);
     await visible(host.page, '#mp-chat-list', 'Gus disconnected.');
   });
