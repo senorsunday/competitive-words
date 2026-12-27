@@ -31,7 +31,7 @@ import (
 // After a player's turn is saved in Firestore, their app posts the room's ID here with its Firebase ID
 // token. The room is read with that token, so firestore.rules decides whether the caller may see it. The
 // player who is up next is then looked up in the room itself, never taken from the request, and their
-// registered phones get a push that carries only the room's ID. Nothing is stored.
+// registered phones get a push that carries only the room's ID. Nothing is written to disk.
 
 const (
 	envServiceAccount    = "FIREBASE_SERVICE_ACCOUNT" // Service account key: the JSON file's text, or that text in base64

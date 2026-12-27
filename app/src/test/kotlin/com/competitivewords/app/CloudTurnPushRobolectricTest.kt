@@ -6,6 +6,7 @@ import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
 import androidx.work.WorkManager
 import com.competitivewords.app.data.LocalStorageRepository
 import com.competitivewords.app.firebase.CloudTurnCheckScheduler
@@ -67,6 +68,7 @@ class CloudTurnPushRobolectricTest {
     @Before
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
+        if (!WorkManager.isInitialized()) WorkManager.initialize(app, Configuration.Builder().build())
         CloudTurnNotificationManager(app).reset()
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         LocalStorageRepository(app).saveAccessibilitySettings(AccessibilitySettings(enableTurnNotifications = true))

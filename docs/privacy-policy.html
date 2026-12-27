@@ -95,6 +95,7 @@
       <li><strong>Account Profile (<code>users/{uid}</code>):</strong> Stores Firebase UID, display name, peer ID, avatar color, and timestamps so friends can recognize you in cloud rooms.</li>
       <li><strong>Optional Cloud Backup (<code>users/{uid}/backups/profile_sync</code>):</strong> Stores a JSON backup of your stats, custom rulesets, and match counts when you trigger Cloud Save.</li>
       <li><strong>Optional Cloud Rooms (<code>rooms/{roomId}</code>, <code>snapshots/latest</code>, <code>messages</code>):</strong> Stores room code, host/member UIDs and display names, turn state, match snapshot, scores summary, protocol messages, and preset quick reactions (<strong>no free-text chat</strong>).</li>
+      <li><strong>Turn Alerts (<code>users/{uid}/devices/{installationId}</code>):</strong> While you are signed in with <strong>Cloud Turn Reminders</strong> on and notifications allowed, stores this phone's Firebase installation ID and the time it was last renewed, so a turn can be announced on it. When someone plays a turn, their app sends the room's ID and their sign-in token to our server on <strong>Fly.io</strong>, which finds the next player and sends the alert through Google's <strong>Firebase Cloud Messaging</strong>. The alert holds only the room's ID. Our server writes none of this to disk; it remembers which turns it announced, by room and player ID, in memory for about an hour so nobody is alerted twice. Turning the setting off or signing out removes the phone; a phone not used for 60 days is removed the next time you use another one.</li>
       <li><strong>Security &amp; Purpose:</strong> Strictly App Functionality. Processed by Google Firebase under Google's Privacy Policy and encrypted in transit via TLS.</li>
     </ul>
 
@@ -161,7 +162,7 @@
         <tr>
           <td>Notifications (<code>POST_NOTIFICATIONS</code>, Android 13+)</td>
           <td>When starting Local Wi-Fi Web Host or enabling Cloud Turn Notifications in Settings</td>
-          <td>Show the ongoing foreground service notification while hosting and optional Cloud Room turn alerts (<code>WorkManager</code>).</td>
+          <td>Show the ongoing foreground service notification while hosting and optional Cloud Room turn alerts (Firebase Cloud Messaging and <code>WorkManager</code>).</td>
         </tr>
         <tr>
           <td>NFC &amp; USB Accessory</td>
