@@ -20,8 +20,9 @@ jobs:
   # pull_request run, so the push run skips everything else to avoid building twice.
   # Pushes to the default branch, tags, manual runs and PR runs always build.
   #
-  # A pull request also skips the jobs its files can't affect: a signaling-server-only or docs-only
-  # PR skips the Gradle jobs (about 8 minutes), and an app-only PR skips the Go and Firestore jobs.
+  # A pull request also skips the jobs its files can't affect: a docs-only PR skips the Gradle jobs
+  # (about 8 minutes), a signaling-server-only PR skips all of them but the web one (which plays a game
+  # over that server in Chrome), and an app-only PR skips the Go and Firestore jobs.
   # Every other event runs everything, and so does any PR that touches this workflow.
   pr-dedupe:
     name: Skip push builds already covered by a PR
@@ -32,6 +33,7 @@ jobs:
     outputs:
       skip: ${{ steps.check.outputs.skip }}
       gradle: ${{ steps.areas.outputs.gradle }}
+      web: ${{ steps.areas.outputs.web }}
       go: ${{ steps.areas.outputs.go }}
       rules: ${{ steps.areas.outputs.rules }}
 
@@ -64,32 +66,34 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
         run: |
-          gradle=true; go=true; rules=true
+          gradle=true; web=true; go=true; rules=true
           if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_NUMBER" ]; then
             files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" --paginate --jq '.[].filename')
             listed=$(printf '%s\n' "$files" | grep -c . || true)
             # The files API stops at 3,000 files; if the list is short of the PR's count, run everything.
             if [ "$listed" -gt 0 ] && [ "$listed" = "$PR_CHANGED_FILES" ]; then
-              gradle=false; go=false; rules=false
+              gradle=false; web=false; go=false; rules=false
               while IFS= read -r f; do
                 # Root-level Markdown (README, GLOSSARY, licenses) isn't read by any build.
                 if [[ "$f" == *.md && "$f" != */* ]]; then continue; fi
                 case "$f" in
-                  .github/workflows/android.yml) gradle=true; go=true; rules=true ;;
-                  signaling-server/*) go=true ;;
+                  .github/workflows/android.yml) gradle=true; web=true; go=true; rules=true ;;
+                  signaling-server/*) go=true; web=true ;;
+                  web/browser-tests/*|.github/actions/browser-game/*) web=true ;;
                   firestore.rules|firestore.test.js|firebase.json) rules=true ;;
                   # Nothing below feeds :core, :app or :web.
                   docs/*|.github/workflows/fly.yml|.github/workflows/pages.yml|.github/workflows/cleanup-artifacts.yml) ;;
-                  *) gradle=true ;;
+                  *) gradle=true; web=true ;;
                 esac
               done <<< "$files"
             else
               echo "::notice::Listed $listed of ${PR_CHANGED_FILES:-?} changed files; running every job."
             fi
           fi
-          echo "Gradle jobs: $gradle, Go job: $go, Firestore rules job: $rules"
+          echo "Gradle jobs: $gradle, web job: $web, Go job: $go, Firestore rules job: $rules"
           {
             echo "gradle=$gradle"
+            echo "web=$web"
             echo "go=$go"
             echo "rules=$rules"
           } >> "$GITHUB_OUTPUT"
@@ -135,7 +139,7 @@ jobs:
   wasm-web-build:
     name: Kotlin/Wasm Web Build
     needs: pr-dedupe
-    if: needs.pr-dedupe.outputs.skip != 'true' && needs.pr-dedupe.outputs.gradle == 'true'
+    if: needs.pr-dedupe.outputs.skip != 'true' && needs.pr-dedupe.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -183,6 +187,11 @@ jobs:
           test -f web/build/dist/wasmJs/productionExecutable/competitive-words-wasm.js
           ls web/build/dist/wasmJs/productionExecutable/*.wasm
           node --test web/wasm-engine.test.mjs web/app-ui.test.mjs web/multiplayer-transports.test.mjs
+
+      - name: Play a two-player game in Chrome
+        uses: ./.github/actions/browser-game
+        with:
+          site-dir: web/build/dist/wasmJs/productionExecutable
 
   build-and-test:
     name: Android Build & App Tests

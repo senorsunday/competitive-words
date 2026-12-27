@@ -1,0 +1,45 @@
+name: Play a two-player game in Chrome
+description: >-
+  Plays a two-player room in the runner's own Chrome, against a built copy of the web app and a relay built from
+  signaling-server/. Needs a checkout. Never contacts the live site or relay.
+
+inputs:
+  site-dir:
+    description: Folder with the built web app, relative to the repository root
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node.js 22
+      uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+
+    - name: Set up Go
+      uses: actions/setup-go@v7
+      with:
+        go-version-file: signaling-server/go.mod
+        cache: false
+
+    - name: Install the browser driver
+      shell: bash
+      working-directory: web/browser-tests
+      run: npm ci --no-audit --no-fund
+
+    - name: Play the game
+      shell: bash
+      working-directory: web/browser-tests
+      env:
+        CW_SITE_DIR: ${{ github.workspace }}/${{ inputs.site-dir }}
+        CW_SCREENSHOT_DIR: ${{ runner.temp }}/browser-game-screenshots
+      run: npm test
+
+    - name: Upload screenshots of both players on failure
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: browser-game-screenshots
+        path: ${{ runner.temp }}/browser-game-screenshots/
+        retention-days: 7
+        if-no-files-found: ignore
