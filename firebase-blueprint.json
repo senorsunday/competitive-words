@@ -91,6 +91,24 @@
         "updatedAt"
       ]
     },
+    "TurnAlertDevice": {
+      "title": "Turn Alert Device",
+      "description": "A phone that gets Cloud Game turn alerts through Firebase Cloud Messaging.",
+      "type": "object",
+      "properties": {
+        "platform": {
+          "type": "string",
+          "enum": ["android"],
+          "description": "Operating system of the phone."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the phone last renewed its registration."
+        }
+      },
+      "required": ["platform", "updatedAt"]
+    },
     "MultiplayerRoom": {
       "title": "MultiplayerRoom",
       "description": "Online multiplayer room lobby, async turn progress, and one-tap rematch lifecycle record.",
@@ -344,6 +362,10 @@
     "/users/{userId}/backups/{backupId}": {
       "schema": { "$ref": "#/entities/UserCloudBackup" },
       "description": "Owner-only synced progress, achievements, AI ladder, and custom ruleset backups."
+    },
+    "/users/{userId}/devices/{installationId}": {
+      "schema": { "$ref": "#/entities/TurnAlertDevice" },
+      "description": "Owner-only phones that get Cloud Game turn alerts, keyed by Firebase installation ID."
     },
     "/rooms/{roomId}": {
       "schema": { "$ref": "#/entities/MultiplayerRoom" },

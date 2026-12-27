@@ -1437,6 +1437,8 @@
     <string name="settings_delete_account_partial">Se eliminaron tus datos en la nube, pero no se pudo eliminar tu cuenta. Toca Eliminar de nuevo para terminar.</string>
     <string name="settings_privacy_title">Política de privacidad y datos</string>
     <string name="settings_privacy_desc">Detalles de privacidad sin conexión, permisos y eliminación de cuenta</string>
+    <string name="settings_crash_reports_title">Enviar informes de fallos</string>
+    <string name="settings_crash_reports_desc">Desactivado hasta que lo actives. Si la app falla, envía al desarrollador el punto del código donde falló, la versión de la app y de Android, el modelo de tu teléfono y la fecha. Nunca tu nombre, partidas, códigos de sala ni mensajes.</string>
     <string name="settings_privacy_open_web">Abrir en línea</string>
     <string name="settings_privacy_deletion_web">Página de eliminación</string>
     <string name="web_pin_toggle_title">Requerir PIN de 4 dígitos</string>

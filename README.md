@@ -34,7 +34,13 @@ The debug build is signed with a project `debug.keystore`, which is not checked 
 ./gradlew :app:assembleDebug
 ```
 
-Google Sign-In, Cloud Games and cloud backup need a real `app/google-services.json`, and Google Play Games needs real IDs in [`games-ids.xml`](docs/PLAY_GAMES_SETUP.md). A build made without them hides those features and plays as a guest.
+Google Sign-In, Cloud Games and cloud backup need a real `app/google-services.json`, and Google Play Games needs real IDs in [`games-ids.xml`](docs/PLAY_GAMES_SETUP.md). A build made without them hides those features and plays as a guest. Prompt turn alerts for Cloud Games need [one more setup step](docs/TURN_ALERTS_SETUP.md).
+
+## Crash reports
+
+Crash reports are off until a player turns on **Settings → About → Send crash reports**. The app then posts each crash to the signaling server, which writes it to its log as one line starting with `crash_report`. A report holds the exception types and code locations, the app and Android version, the phone model and the date, and no exception message, because messages can quote player data.
+
+To read them, open the `competitive-words-signaling` app on [Fly.io](https://fly.io/dashboard), choose **Search logs in Grafana** and search for `crash_report`. Fly.io currently keeps logs for 7 days. Anyone can post to the address, so treat a report as a lead rather than proof.
 
 ## Open-Source & Data Licensing
 

@@ -1893,10 +1893,8 @@
     openModal('modal-new-match');
   }
 
-  function renderHomeScreen() {
-    if (!catalog) return;
-
-    // 1. In-Progress Game Resume Card (live in-memory session OR persisted reload recovery)
+  /** The Continue card on Home: the live game in memory, or the one saved before a reload. */
+  function renderResumeCard() {
     const resumeSec = el('home-resume-section');
     const discardBtn = el('btn-home-resume-discard');
     if (resumeSec) {
@@ -1935,6 +1933,13 @@
         if (discardBtn) discardBtn.classList.add('hidden');
       }
     }
+  }
+
+  function renderHomeScreen() {
+    if (!catalog) return;
+
+    // 1. In-Progress Game Resume Card
+    renderResumeCard();
 
     // 2. Hero Quick-Play Card (ruleset, 4-band AI skill bar, summary line)
     const activePreset = findRulesetById(lastMatchConfig.preset);
@@ -2782,6 +2787,8 @@
     }
     renderSideFeeds();
     renderHistory();
+    // A room's game goes on while this player is on Home, so the Continue card has to keep up.
+    if (activeScreen === 'home') renderResumeCard();
   }
 
   function renderHeader() {

@@ -232,7 +232,7 @@ class UiCriticalJourneysRobolectricTest {
         mgr1.onMyRoomsUpdated(
             rooms = listOf(roomTurn3),
             myUid = "uid-me",
-            activeViewingMatchId = null,
+            viewedMatchIds = emptySet(),
             notificationsEnabled = true
         )
 

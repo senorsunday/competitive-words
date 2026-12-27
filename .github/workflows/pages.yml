@@ -88,6 +88,12 @@ jobs:
           test -f _site/wasm-manifest.json
           test -f _site/lexicons/manifest.json
 
+      # The deploy job needs this one, so a site that can't play a game is never published.
+      - name: Play a two-player game in Chrome on the staged site
+        uses: ./.github/actions/browser-game
+        with:
+          site-dir: _site
+
       - name: Upload site artifact
         uses: actions/upload-pages-artifact@v3
         with:

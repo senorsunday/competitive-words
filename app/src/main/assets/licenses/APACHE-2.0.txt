@@ -11,8 +11,8 @@ licensed under the Apache License, Version 2.0:
 - Material Design Icons subset (AppIcons.kt) — Copyright (c) Google LLC
 - Kotlin Standard Library, Coroutines & Serialization — Copyright (c) JetBrains
   s.r.o. and Kotlin Programming Language contributors
-- Firebase Android SDK (Auth, Firestore, Common, Components) — Copyright (c)
-  Google LLC
+- Firebase Android SDK (Auth, Firestore, Messaging, Common, Components) —
+  Copyright (c) Google LLC
 - OkHttp & Okio — Copyright (c) Square, Inc.
 - ZXing Core QR Encoder/Decoder — Copyright (c) ZXing Authors
 - gRPC Java & PerfMark — Copyright (c) The gRPC Authors / PerfMark Authors

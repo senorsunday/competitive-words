@@ -1437,6 +1437,8 @@
     <string name="settings_delete_account_partial">Τα δεδομένα cloud διαγράφηκαν, αλλά ο λογαριασμός δεν αφαιρέθηκε. Πατήστε ξανά Διαγραφή για να ολοκληρωθεί.</string>
     <string name="settings_privacy_title">Πολιτική απορρήτου &amp; δεδομένα</string>
     <string name="settings_privacy_desc">Λεπτομέρειες απορρήτου εκτός σύνδεσης, άδειες και διαγραφή λογαριασμού</string>
+    <string name="settings_crash_reports_title">Αποστολή αναφορών σφαλμάτων</string>
+    <string name="settings_crash_reports_desc">Ανενεργό μέχρι να το ενεργοποιήσεις. Αν η εφαρμογή καταρρεύσει, στέλνει στον προγραμματιστή το σημείο του σφάλματος στον κώδικα, την έκδοση της εφαρμογής και του Android, το μοντέλο του τηλεφώνου σου και την ημερομηνία. Ποτέ το όνομά σου, παρτίδες, κωδικούς δωματίων ή μηνύματα.</string>
     <string name="settings_privacy_open_web">Άνοιγμα online</string>
     <string name="settings_privacy_deletion_web">Σελίδα διαγραφής</string>
     <string name="web_pin_toggle_title">Απαίτηση 4ψήφιου PIN σύνδεσης</string>

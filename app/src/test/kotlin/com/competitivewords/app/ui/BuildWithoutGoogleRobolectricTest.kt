@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -186,7 +187,8 @@ class BuildWithoutGoogleRobolectricTest {
         assertTagsAbsent("turn_notifications_switch")
 
         showGoogle()
-        assertTagsPresent("turn_notifications_switch")
+        // On in the settings by default, but Android hasn't been asked for permission: a tap must ask.
+        composeRule.onNodeWithTag("turn_notifications_switch").assertIsOff()
         open(null)
         composeRule.onNodeWithText(app.getString(R.string.guest_account_status)).assertExists()
         open(SettingsCategory.ACCOUNT)

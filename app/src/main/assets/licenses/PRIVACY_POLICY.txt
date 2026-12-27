@@ -9,7 +9,8 @@ Competitive Words is a free, offline-first crossword board game. We do not sell,
 rent, or monetize user data. The app contains no advertisements, no in-app
 purchases, no third-party advertising trackers, and no behavioral analytics.
 Every cloud and network feature is strictly optional and used solely for App
-Functionality.
+Functionality, apart from optional crash reports, which are off unless you turn
+them on and are used only to find and fix crashes.
 
 1. DATA STORED LOCALLY ON YOUR DEVICE
 Core gameplay (Solo vs. AI, Daily Challenge, Duplicate Mode, AI Ladder,
@@ -32,6 +33,16 @@ A. Optional Google Sign-In, Cloud Rooms & Cloud Backup (Firebase Auth & Firestor
 - Optional Cloud Rooms (rooms/{roomId}, snapshots/latest, messages): room code,
   host/member UIDs and display names, turn state, match snapshot, scores summary,
   protocol messages, and preset quick reactions (no free-text chat).
+- Turn Alerts (users/{uid}/devices/{installationId}): while you are signed in
+  with Cloud Turn Reminders on and notifications allowed, this phone's Firebase
+  installation ID and the time it was last renewed. When someone plays a turn,
+  their app sends the room's ID and their sign-in token to our server on Fly.io,
+  which finds the next player and sends the alert through Google's Firebase
+  Cloud Messaging. The alert holds only the room's ID. Our server writes none of
+  this to disk; it remembers which turns it announced, by room and player ID, in
+  memory for about an hour so nobody is alerted twice. Turning the setting off
+  or signing out removes the phone; a phone not used for 60 days is removed the
+  next time you use another one.
 - Processed by Google Firebase under Google's Privacy Policy and encrypted in
   transit via TLS.
 
@@ -75,6 +86,30 @@ F. Local, Proximity & Turn-Transfer Multiplayer
   checks clipboard headers locally on app resume for turn-transfer payloads and
   never uploads clipboard contents.
 
+G. Optional Crash Reports (Off by Default)
+- Off unless you turn them on in Settings -> About -> Send crash
+  reports. Until then the app records no crash and sends no report.
+- A report contains the type of error and where in the app's code it happened
+  (class, method, file and line names), the app version, the Android version,
+  your phone's manufacturer and model, and the date.
+- It never contains your name, player ID, account, games, racks, room codes,
+  messages, keys, or the text of the error message, which is left out because it
+  could quote any of these. It has no ID that links it to you or to another
+  report.
+- A crash is saved on your device and sent the next time the app starts, over
+  HTTPS, to our own server on Fly.io
+  (https://competitive-words-signaling.fly.dev/crash), even if you use another
+  relay for your games. No crash-reporting company is involved. The server writes
+  the report to its log, without your IP address. As with any internet
+  connection, Fly.io's network edge processes your IP address to deliver the
+  request.
+- Fly.io currently deletes log entries after 7 days. The developer may keep a
+  copy of a report until the crash it describes is fixed. Because a report holds
+  nothing that identifies you, we cannot find or delete a particular person's
+  report on request.
+- Turning it off stops all sending and deletes any report still waiting on your
+  device.
+
 3. DEVICE PERMISSIONS
 Every sensitive permission is optional and requested only when you use its feature:
 - Nearby Wi-Fi / Bluetooth (NEARBY_WIFI_DEVICES, BLUETOOTH_SCAN,
@@ -98,7 +133,8 @@ not directed to children under 13.
 5. ACCOUNT & DATA DELETION
 - In-App Cloud Account Deletion: Open Settings -> Delete Account (when signed in)
   to permanently delete your Firebase Authentication account, cloud profile
-  (users/{uid}), cloud backup (users/{uid}/backups/profile_sync), hosted cloud
+  (users/{uid}), cloud backup (users/{uid}/backups/profile_sync), phones
+  registered for turn alerts (users/{uid}/devices), hosted cloud
   rooms/snapshots/messages, and non-hosted room memberships immediately.
 - Web / Email Deletion Request: Visit
   https://senorsunday.github.io/competitive-words/account-deletion.html to

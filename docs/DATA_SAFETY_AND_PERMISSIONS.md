@@ -8,9 +8,9 @@ Line-by-line reference for completing Google Play Console's **Data Safety**, **F
 
 ### Overview Questions
 - **Does your app collect or share any of the required user data types?**  
-  **`Yes`** — app data is collected only when a user optionally signs into Google / Firebase for Cloud Rooms or Cloud Backup. Separately, the **Google Play services Nearby Connections SDK** (used by the local P2P lobby, with no sign-in) may collect performance metrics and device information when the user has Google's **Usage & diagnostics** setting turned on. See *SDK collection* below.
+  **`Yes`** — account and game data is collected only when a user optionally signs into Google / Firebase for Cloud Rooms or Cloud Backup, and crash logs only when a user turns on **Settings → About → Send crash reports** (off by default). See *Crash reports* below. Separately, the **Google Play services Nearby Connections SDK** (used by the local P2P lobby, with no sign-in) may collect performance metrics and device information when the user has Google's **Usage & diagnostics** setting turned on. See *SDK collection* below.
 - **Is all of the user data collected by your app encrypted in transit?**  
-  **`Yes`** — TLS/HTTPS for Firebase Auth, Cloud Firestore, Wiktionary REST API, GitHub Pages lexicon downloads, and `wss://` Fly.io relay (plus ECDH P-256 + AES-256-GCM E2E payload encryption).
+  **`Yes`** — TLS/HTTPS for Firebase Auth, Cloud Firestore, Firebase Cloud Messaging, turn-alert requests to Fly.io, Wiktionary REST API, GitHub Pages lexicon downloads, crash reports, and `wss://` Fly.io relay (plus ECDH P-256 + AES-256-GCM E2E payload encryption).
 - **Do you provide a way for users to request that their data is deleted?**  
   **`Yes`**
   - **In-app deletion:** Available via **Settings → Delete Cloud Account & Data**.
@@ -18,8 +18,8 @@ Line-by-line reference for completing Google Play Console's **Data Safety**, **F
 - **Does your app allow users to create an account?**  
   **`Yes`** — OAuth / Google Sign-In via Jetpack Credential Manager & Firebase Authentication (optional).
 
-### Data Types Collected (Strictly Optional — App Functionality Only)
-All items below are:
+### Account Data Types Collected (Strictly Optional — App Functionality Only)
+All items in this table are:
 - **Collected:** `Yes` (optional — user chooses whether to sign in)
 - **Shared with third parties:** `No` (Firebase/Google Cloud acts as a service provider for App Functionality only; no ads/marketing sharing)
 - **Processed ephemerally:** `No` (persisted in Firestore until deleted by user)
@@ -31,8 +31,22 @@ All items below are:
 | **Personal info** | **Name** (Display Name) | `users/{uid}.displayName`, `rooms/{roomId}.hostName` / `members[].displayName` |
 | **Personal info** | **User IDs** | Firebase `uid` (`users/{uid}`, `rooms/{roomId}.memberUids`), locally generated `peerId` |
 | **App activity** | **Other actions** | Optional Cloud Backup (`users/{uid}/backups/profile_sync`: stats, custom rulesets, match counts) and active Cloud Room state (`rooms/{roomId}`, `snapshots/latest`, protocol messages, preset quick reactions) |
+| **Device or other IDs** | **Device or other IDs** | Firebase installation ID of a phone with Cloud Turn Reminders on (`users/{uid}/devices/{installationId}`), used by Firebase Cloud Messaging to deliver the alert |
 
 *(Note: If you enable **Google Play Games Services** in `games-ids.xml` before launch, Play Games also handles optional User IDs and Game Activity / Saved Games under Google Play Games Services.)*
+
+### Crash reports (opt-in, off by default)
+The app has no crash-reporting SDK. When a user turns on **Send crash reports**, `CrashReporter.kt` saves a crash on the device and posts it to the project's own Fly.io server (`signaling-server/crash_reports.go`) the next time the app starts. The server writes it to its log, which Fly.io currently keeps for 7 days.
+
+| Play Console Category | Data Type | Purpose | User control |
+| :--- | :--- | :--- | :--- |
+| **App info and performance** | **Crash logs** (exception types, code locations, app and Android version, phone manufacturer and model, date) | Analytics (Play's purpose for diagnosing and fixing crashes) | **Settings → About → Send crash reports** |
+
+- **Collected:** `Yes`
+- **Shared with third parties:** `No` (Fly.io hosts the server as a service provider)
+- **Processed ephemerally:** `No` (kept in the server log)
+- **Required or optional:** `Optional`
+- Exception messages, player names, IDs, room codes, racks and keys are never included, and the server rejects a report with any other field.
 
 ### SDK collection: Nearby Connections (local P2P lobby)
 The local P2P lobby starts Nearby advertising and discovery without any sign-in. Google documents that the Nearby Connections SDK, as part of Google Play services, collects data when usage analytics are enabled:
@@ -79,5 +93,6 @@ The local P2P lobby starts Nearby advertising and discovery without any sign-in.
 | `CAMERA` | `required="false"`, runtime prompt | Opening in-app QR scanner |
 | `RECORD_AUDIO` | `required="false"`, runtime prompt | Tapping Listen in Audio / UHF acoustic modem |
 | `POST_NOTIFICATIONS` | Runtime prompt (Android 13+) | Starting Local Wi-Fi Web Host or enabling Cloud Turn Notifications in Settings |
+| `WAKE_LOCK`, `com.google.android.c2dm.permission.RECEIVE` | Added by the Firebase Cloud Messaging SDK; no prompt | Receiving Cloud Game turn alerts |
 | `NFC` | `required="false"` | Tapping NFC phones/tags for invite or turn transfer |
 | `com.google.android.gms.permission.AD_ID` | **`tools:node="remove"`** | Explicitly excluded from merged manifest |

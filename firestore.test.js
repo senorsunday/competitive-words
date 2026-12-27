@@ -277,6 +277,39 @@ test("User cloud backups: owner read/write/list succeeds; cross-user and tampere
   );
 });
 
+test("Turn alert devices: only the owner can register, list, renew and remove a phone", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+  const devicesOf = (db, uid) => db.collection("users").doc(uid).collection("devices");
+  const device = (ts = pastTimestamp()) => ({ platform: "android", updatedAt: ts });
+  const PHONE = "cXhT0-abc_DEF123456789";
+
+  await assertSucceeds(devicesOf(aliceDb, ALICE_UID).doc(PHONE).set(device()));
+  await assertSucceeds(devicesOf(aliceDb, ALICE_UID).doc(PHONE).set(device(pastTimestamp(500))));
+  await assertSucceeds(devicesOf(aliceDb, ALICE_UID).get());
+  await assertSucceeds(devicesOf(aliceDb, ALICE_UID).where("updatedAt", "<", pastTimestamp(60000)).get());
+
+  // An opponent must not learn which phones a player has, or add their own to hear the player's turns.
+  for (const db of [bobDb, anonDb]) {
+    await assertFails(devicesOf(db, ALICE_UID).get());
+    await assertFails(devicesOf(db, ALICE_UID).doc(PHONE).get());
+    await assertFails(devicesOf(db, ALICE_UID).doc("intruder_phone").set(device()));
+    await assertFails(devicesOf(db, ALICE_UID).doc(PHONE).delete());
+  }
+
+  // Nothing but the two fields, a sane ID and a time that isn't in the future.
+  const own = devicesOf(aliceDb, ALICE_UID);
+  await assertFails(own.doc(PHONE).set({ ...device(), model: "Pixel" }));
+  await assertFails(own.doc(PHONE).set({ platform: "android" }));
+  await assertFails(own.doc(PHONE).set({ ...device(), platform: "ios" }));
+  await assertFails(own.doc(PHONE).set(device(futureTimestamp())));
+  await assertFails(own.doc("has space").set(device()));
+  await assertFails(own.doc("a".repeat(129)).set(device()));
+
+  await assertSucceeds(own.doc(PHONE).delete());
+});
+
 // --- 3. MULTIPLAYER ROOM LIFECYCLE + ASYNC TURN PROGRESS + ONE-TAP CLOUD REMATCH ---
 
 test("Room lifecycle: create, join, start, async turn updates, finish, rematch, and invalid transitions", async () => {

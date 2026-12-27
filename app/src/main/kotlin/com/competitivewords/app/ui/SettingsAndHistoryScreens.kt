@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.competitivewords.app.CompetitiveWordsApplication
 import com.competitivewords.app.R
 import com.competitivewords.app.data.MatchHistoryEntry
 import com.competitivewords.app.ui.theme.AccessibilitySettings
@@ -194,9 +195,14 @@ fun ProfileAndSettingsScreen(
                     val isSignedIn = uiState.authenticatedUid.isNotBlank()
                     val cloudAccountAvailable = LocalCloudAccountAvailable.current
                     val notifContext = LocalContext.current
+                    // The switch shows on only when alerts can appear, so a first tap asks Android for permission.
+                    var notificationsAllowed by remember {
+                        mutableStateOf(CloudTurnNotificationManager.hasNotificationPermission(notifContext))
+                    }
                     val notifPermissionLauncher = rememberLauncherForActivityResult(
                         ActivityResultContracts.RequestPermission()
                     ) { granted ->
+                        notificationsAllowed = granted
                         viewModel.updateAccessibilitySettings(a11y.copy(enableTurnNotifications = granted))
                     }
                     if (showKeyboardShortcutsDialog) {
@@ -1513,7 +1519,7 @@ fun ProfileAndSettingsScreen(
                                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
                             ) {
                                 Switch(
-                                    checked = a11y.enableTurnNotifications,
+                                    checked = a11y.enableTurnNotifications && notificationsAllowed,
                                     onCheckedChange = { enable ->
                                         if (enable &&
                                             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -1925,6 +1931,31 @@ fun ProfileAndSettingsScreen(
                                     )
                                 }
                                 Icon(AppIcons.ChevronRight, contentDescription = tr(R.string.settings_privacy_title))
+                            }
+                        }
+
+                        (context.applicationContext as? CompetitiveWordsApplication)?.crashReporter?.let { crashReporter ->
+                            val crashReportsOn by crashReporter.enabled.collectAsState()
+                            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(tr(R.string.settings_crash_reports_title), fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            tr(R.string.settings_crash_reports_desc),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = crashReportsOn,
+                                        onCheckedChange = { crashReporter.setEnabled(it) },
+                                        modifier = Modifier.testTag("settings_crash_reports_switch")
+                                    )
+                                }
                             }
                         }
 

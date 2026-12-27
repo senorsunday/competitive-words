@@ -7,6 +7,11 @@ primary_region = "iad"
 [build]
   dockerfile = "Dockerfile"
 
+# Turn alerts for Cloud Games stay off until the FIREBASE_SERVICE_ACCOUNT secret is set (docs/TURN_ALERTS_SETUP.md).
+[env]
+  # The Firestore database in firebase.json.
+  FIRESTORE_DATABASE_ID = "ai-studio-android-competit-9218f544-763d-475d-9c56-e37008b00c9c"
+
 [http_service]
   internal_port = 8080
   force_https = true

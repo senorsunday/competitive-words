@@ -265,7 +265,7 @@ class RobolectricEdgeCasesTest {
         mgr.onMyRoomsUpdated(
             rooms = listOf(activeRoom, finishedRoom, opponentTurnRoom),
             myUid = "uid-me",
-            activeViewingMatchId = "match-edge-1",
+            viewedMatchIds = setOf("match-edge-1"),
             notificationsEnabled = true
         )
         val prefs = context.getSharedPreferences("cloud_turn_notif_watermarks", Context.MODE_PRIVATE)
@@ -275,7 +275,7 @@ class RobolectricEdgeCasesTest {
         mgr.onMyRoomsUpdated(
             rooms = listOf(activeRoom.copy(turnNumber = 3)),
             myUid = "uid-me",
-            activeViewingMatchId = null,
+            viewedMatchIds = emptySet(),
             notificationsEnabled = false
         )
         assertEquals(3, prefs.getInt("turn_room-edge-1:match-edge-1", -1))
@@ -294,7 +294,7 @@ class RobolectricEdgeCasesTest {
         mgr.onMyRoomsUpdated(
             rooms = listOf(activeRoom.copy(turnNumber = 4)),
             myUid = "uid-me",
-            activeViewingMatchId = "match-edge-1",
+            viewedMatchIds = setOf("match-edge-1"),
             notificationsEnabled = true
         )
         assertEquals("Viewed match must not notify", 0, shadowNm.allNotifications.size)
@@ -302,14 +302,14 @@ class RobolectricEdgeCasesTest {
         mgr.onMyRoomsUpdated(
             rooms = listOf(finishedRoom.copy(turnNumber = 10)),
             myUid = "uid-me",
-            activeViewingMatchId = null,
+            viewedMatchIds = emptySet(),
             notificationsEnabled = true
         )
         assertEquals("Finished room must not notify", 0, shadowNm.allNotifications.size)
         mgr.onMyRoomsUpdated(
             rooms = listOf(opponentTurnRoom.copy(turnNumber = 6)),
             myUid = "uid-me",
-            activeViewingMatchId = null,
+            viewedMatchIds = emptySet(),
             notificationsEnabled = true
         )
         assertEquals("Opponent's turn must not notify", 0, shadowNm.allNotifications.size)
@@ -318,7 +318,7 @@ class RobolectricEdgeCasesTest {
         mgr.onMyRoomsUpdated(
             rooms = listOf(activeRoom.copy(turnNumber = 5)),
             myUid = "uid-me",
-            activeViewingMatchId = null,
+            viewedMatchIds = emptySet(),
             notificationsEnabled = true
         )
         assertEquals(1, shadowNm.allNotifications.size)
