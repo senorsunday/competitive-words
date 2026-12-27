@@ -1437,6 +1437,8 @@
     <string name="settings_delete_account_partial">Облачные данные удалены, но аккаунт удалить не удалось. Нажмите «Удалить» ещё раз, чтобы завершить.</string>
     <string name="settings_privacy_title">Политика конфиденциальности и данные</string>
     <string name="settings_privacy_desc">Офлайн-конфиденциальность, разрешения и удаление аккаунта</string>
+    <string name="settings_crash_reports_title">Отправлять отчёты о сбоях</string>
+    <string name="settings_crash_reports_desc">Выключено, пока вы не включите. При сбое разработчик получает место ошибки в коде, версии приложения и Android, модель телефона и дату. Имя, партии, коды комнат и сообщения не отправляются никогда.</string>
     <string name="settings_privacy_open_web">Открыть онлайн</string>
     <string name="settings_privacy_deletion_web">Страница удаления</string>
     <string name="web_pin_toggle_title">Требовать 4-значный PIN-код</string>

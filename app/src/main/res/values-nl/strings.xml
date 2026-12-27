@@ -1437,6 +1437,8 @@
     <string name="settings_delete_account_partial">Je clouddata is verwijderd, maar je account kon niet worden verwijderd. Tik opnieuw op Verwijderen om te voltooien.</string>
     <string name="settings_privacy_title">Privacybeleid &amp; gegevens</string>
     <string name="settings_privacy_desc">Offline privacydetails, machtigingen en accountverwijdering</string>
+    <string name="settings_crash_reports_title">Crashrapporten versturen</string>
+    <string name="settings_crash_reports_desc">Uit totdat je het aanzet. Als de app crasht, krijgt de ontwikkelaar de plek van de fout in de code, de app- en Android-versie, je telefoonmodel en de datum. Nooit je naam, potjes, kamercodes of berichten.</string>
     <string name="settings_privacy_open_web">Online openen</string>
     <string name="settings_privacy_deletion_web">Verwijderpagina</string>
     <string name="web_pin_toggle_title">4-cijferige deelname-PIN vereisen</string>

@@ -1437,6 +1437,8 @@
     <string name="settings_delete_account_partial">I dati cloud sono stati eliminati, ma non è stato possibile rimuovere l\'account. Tocca di nuovo Elimina per completare.</string>
     <string name="settings_privacy_title">Privacy e dati</string>
     <string name="settings_privacy_desc">Dettagli sulla privacy offline, permessi ed eliminazione account</string>
+    <string name="settings_crash_reports_title">Invia segnalazioni di arresto anomalo</string>
+    <string name="settings_crash_reports_desc">Disattivato finché non lo attivi. Se l\'app si blocca, invia allo sviluppatore il punto del codice in cui si è verificato l\'errore, la versione dell\'app e di Android, il modello del telefono e la data. Mai il tuo nome, le partite, i codici stanza o i messaggi.</string>
     <string name="settings_privacy_open_web">Apri online</string>
     <string name="settings_privacy_deletion_web">Pagina eliminazione</string>
     <string name="web_pin_toggle_title">Richiedi PIN di 4 cifre</string>

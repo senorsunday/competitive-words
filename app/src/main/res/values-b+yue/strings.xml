@@ -1437,6 +1437,8 @@
     <string name="settings_delete_account_partial">你嘅雲端資料已經刪除，但帳戶未能移除。請再撳「刪除」完成。</string>
     <string name="settings_privacy_title">私隱政策同資料</string>
     <string name="settings_privacy_desc">離線優先私隱詳情、權限同埋帳戶刪除</string>
+    <string name="settings_crash_reports_title">傳送當機報告</string>
+    <string name="settings_crash_reports_desc">預設關閉，由你決定開唔開。程式當機嗰陣，會將程式碼出錯嘅位置、程式同 Android 版本、手機型號同埋日期傳送俾開發者。絕對唔會包括你個名、對局、房間碼或者訊息。</string>
     <string name="settings_privacy_open_web">網上開啟</string>
     <string name="settings_privacy_deletion_web">刪除頁面</string>
     <string name="web_pin_toggle_title">需要 4 位數加入 PIN 碼</string>

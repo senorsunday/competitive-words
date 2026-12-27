@@ -1437,6 +1437,8 @@
     <string name="settings_delete_account_partial">Хмарні дані видалено, але акаунт не вдалося видалити. Натисніть «Видалити» ще раз, щоб завершити.</string>
     <string name="settings_privacy_title">Політика конфіденційності та дані</string>
     <string name="settings_privacy_desc">Офлайн-приватність, дозволи та видалення акаунта</string>
+    <string name="settings_crash_reports_title">Надсилати звіти про збої</string>
+    <string name="settings_crash_reports_desc">Вимкнено, доки ви не ввімкнете. У разі збою розробник отримує місце помилки в коді, версії застосунку й Android, модель телефону та дату. Ім’я, партії, коди кімнат і повідомлення не надсилаються ніколи.</string>
     <string name="settings_privacy_open_web">Відкрити онлайн</string>
     <string name="settings_privacy_deletion_web">Сторінка видалення</string>
     <string name="web_pin_toggle_title">Вимагати 4-значний PIN-код</string>

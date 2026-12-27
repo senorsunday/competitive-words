@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.competitivewords.app.CompetitiveWordsApplication
 import com.competitivewords.app.R
 import com.competitivewords.app.data.MatchHistoryEntry
 import com.competitivewords.app.ui.theme.AccessibilitySettings
@@ -1925,6 +1926,31 @@ fun ProfileAndSettingsScreen(
                                     )
                                 }
                                 Icon(AppIcons.ChevronRight, contentDescription = tr(R.string.settings_privacy_title))
+                            }
+                        }
+
+                        (context.applicationContext as? CompetitiveWordsApplication)?.crashReporter?.let { crashReporter ->
+                            val crashReportsOn by crashReporter.enabled.collectAsState()
+                            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(tr(R.string.settings_crash_reports_title), fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            tr(R.string.settings_crash_reports_desc),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = crashReportsOn,
+                                        onCheckedChange = { crashReporter.setEnabled(it) },
+                                        modifier = Modifier.testTag("settings_crash_reports_switch")
+                                    )
+                                }
                             }
                         }
 

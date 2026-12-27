@@ -1437,6 +1437,8 @@
     <string name="settings_delete_account_partial">Deine Cloud-Daten wurden gelöscht, aber dein Konto konnte nicht entfernt werden. Tippe erneut auf Löschen, um den Vorgang abzuschließen.</string>
     <string name="settings_privacy_title">Datenschutz &amp; Daten</string>
     <string name="settings_privacy_desc">Offline-Datenschutzinfos, Berechtigungen und Kontolöschung</string>
+    <string name="settings_crash_reports_title">Absturzberichte senden</string>
+    <string name="settings_crash_reports_desc">Aus, bis du es einschaltest. Stürzt die App ab, erfährt der Entwickler die Fehlerstelle im Code, App- und Android-Version, dein Handymodell und das Datum. Nie deinen Namen, Partien, Raumcodes oder Nachrichten.</string>
     <string name="settings_privacy_open_web">Online öffnen</string>
     <string name="settings_privacy_deletion_web">Löschseite</string>
     <string name="web_pin_toggle_title">4-stellige Beitritts-PIN erfordern</string>
