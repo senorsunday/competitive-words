@@ -6,7 +6,7 @@ Step-by-step release checklist for submitting `Competitive Words` (`com.competit
 
 ## 1. Completed In-App Prerequisites (Already Wired in Codebase)
 
-- [x] **In-app "Delete Cloud Account & Data" flow:** Implemented in `Settings` (next to `Sign Out` when signed in), with confirmation dialog, proactive Credential Manager re-authentication, full Firestore cleanup (`users/{uid}`, `users/{uid}/backups/profile_sync`, hosted rooms + `snapshots` + `messages`, and non-hosted room departures), and `Firebase.auth.currentUser?.delete()`.
+- [x] **In-app "Delete Cloud Account & Data" flow:** Implemented in `Settings` (next to `Sign Out` when signed in), with confirmation dialog, proactive Credential Manager re-authentication, full Firestore cleanup (`users/{uid}`, `users/{uid}/backups/profile_sync`, `users/{uid}/devices`, hosted rooms + `snapshots` + `messages`, and non-hosted room departures), and `Firebase.auth.currentUser?.delete()`.
 - [x] **Firestore Security Rules updated & tested:** `firestore.rules` permits owner deletion of `users/{uid}` and `users/{uid}/backups/*`, host cleanup of `FINISHED` rooms/snapshots/messages, and non-host self-removal (`Action 6`), verified in `firestore.test.js`.
 - [x] **In-app Privacy Policy viewer & links:** Accessible offline & online from **Settings → Privacy Policy & Data** and directly on the Sign-In screen (`AuthScreen`).
 - [x] **In-app Open-Source, Lexicon & Wiktionary CC BY-SA 4.0 Attributions:** Available in **Settings → Open-Source Licenses & Credits**.
@@ -37,6 +37,7 @@ Step-by-step release checklist for submitting `Competitive Words` (`com.competit
 - [ ] **Add Play App Signing SHA-1 & SHA-256 to Firebase:**
   - Copy your **Play App Signing** SHA-1 and SHA-256 fingerprints from **Play Console → Setup → App signing** into Firebase Console so Google Sign-In works on Play Store builds (not only debug builds).
 - [ ] **Deploy latest `firestore.rules` to production Firebase project** before public release.
+- [ ] **Turn on prompt turn alerts** (optional): follow `docs/TURN_ALERTS_SETUP.md`. Without it, alerts come from the 15-minute check.
 
 ---
 

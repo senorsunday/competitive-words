@@ -10,7 +10,7 @@ Line-by-line reference for completing Google Play Console's **Data Safety**, **F
 - **Does your app collect or share any of the required user data types?**  
   **`Yes`** — account and game data is collected only when a user optionally signs into Google / Firebase for Cloud Rooms or Cloud Backup, and crash logs only when a user turns on **Settings → About → Send crash reports** (off by default). See *Crash reports* below. Separately, the **Google Play services Nearby Connections SDK** (used by the local P2P lobby, with no sign-in) may collect performance metrics and device information when the user has Google's **Usage & diagnostics** setting turned on. See *SDK collection* below.
 - **Is all of the user data collected by your app encrypted in transit?**  
-  **`Yes`** — TLS/HTTPS for Firebase Auth, Cloud Firestore, Wiktionary REST API, GitHub Pages lexicon downloads, crash reports, and `wss://` Fly.io relay (plus ECDH P-256 + AES-256-GCM E2E payload encryption).
+  **`Yes`** — TLS/HTTPS for Firebase Auth, Cloud Firestore, Firebase Cloud Messaging, turn-alert requests to Fly.io, Wiktionary REST API, GitHub Pages lexicon downloads, crash reports, and `wss://` Fly.io relay (plus ECDH P-256 + AES-256-GCM E2E payload encryption).
 - **Do you provide a way for users to request that their data is deleted?**  
   **`Yes`**
   - **In-app deletion:** Available via **Settings → Delete Cloud Account & Data**.
@@ -31,6 +31,7 @@ All items in this table are:
 | **Personal info** | **Name** (Display Name) | `users/{uid}.displayName`, `rooms/{roomId}.hostName` / `members[].displayName` |
 | **Personal info** | **User IDs** | Firebase `uid` (`users/{uid}`, `rooms/{roomId}.memberUids`), locally generated `peerId` |
 | **App activity** | **Other actions** | Optional Cloud Backup (`users/{uid}/backups/profile_sync`: stats, custom rulesets, match counts) and active Cloud Room state (`rooms/{roomId}`, `snapshots/latest`, protocol messages, preset quick reactions) |
+| **Device or other IDs** | **Device or other IDs** | Firebase installation ID of a phone with Cloud Turn Reminders on (`users/{uid}/devices/{installationId}`), used by Firebase Cloud Messaging to deliver the alert |
 
 *(Note: If you enable **Google Play Games Services** in `games-ids.xml` before launch, Play Games also handles optional User IDs and Game Activity / Saved Games under Google Play Games Services.)*
 
@@ -92,5 +93,6 @@ The local P2P lobby starts Nearby advertising and discovery without any sign-in.
 | `CAMERA` | `required="false"`, runtime prompt | Opening in-app QR scanner |
 | `RECORD_AUDIO` | `required="false"`, runtime prompt | Tapping Listen in Audio / UHF acoustic modem |
 | `POST_NOTIFICATIONS` | Runtime prompt (Android 13+) | Starting Local Wi-Fi Web Host or enabling Cloud Turn Notifications in Settings |
+| `WAKE_LOCK`, `com.google.android.c2dm.permission.RECEIVE` | Added by the Firebase Cloud Messaging SDK; no prompt | Receiving Cloud Game turn alerts |
 | `NFC` | `required="false"` | Tapping NFC phones/tags for invite or turn transfer |
 | `com.google.android.gms.permission.AD_ID` | **`tools:node="remove"`** | Explicitly excluded from merged manifest |

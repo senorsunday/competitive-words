@@ -19,7 +19,10 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.tasks.await
 import java.security.SecureRandom
 
-class FirestoreMultiplayerRepository(context: Context) : RoomTransportBackend {
+class FirestoreMultiplayerRepository(
+    context: Context,
+    private val turnAlerts: TurnAlertSender = TurnAlertSender.shared
+) : RoomTransportBackend {
 
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance(
         context.getString(R.string.firestore_database_id)
@@ -131,6 +134,7 @@ class FirestoreMultiplayerRepository(context: Context) : RoomTransportBackend {
      *  - Hosted rooms (`rooms/{roomId}`) plus their `snapshots` and `messages` subcollections
      *  - Non-hosted room memberships and own sent messages in finished/departed rooms
      *  - Cloud backup (`users/{uid}/backups/profile_sync`)
+     *  - Phones registered for turn alerts (`users/{uid}/devices`)
      *  - Cloud user profile (`users/{uid}`)
      */
     suspend fun deleteAllUserCloudData(): Result<Unit> {
@@ -275,7 +279,13 @@ class FirestoreMultiplayerRepository(context: Context) : RoomTransportBackend {
                 backupDoc.reference.delete().await()
             }
 
-            // 3. Delete user profile document
+            // 3. Delete the phones registered for turn alerts
+            currentPath = "users/$uid/devices"
+            for (deviceDoc in devicesOf(uid).get().await().documents) {
+                deviceDoc.reference.delete().await()
+            }
+
+            // 4. Delete user profile document
             currentPath = "users/$uid"
             db.collection("users").document(uid).delete().await()
 
@@ -284,6 +294,46 @@ class FirestoreMultiplayerRepository(context: Context) : RoomTransportBackend {
             throw e
         } catch (e: Exception) {
             FirestoreErrorHandler.logFirestoreError(e, OperationType.DELETE, currentPath)
+            Result.failure(e)
+        }
+    }
+
+    // ---- Phones that get turn alerts (/users/{uid}/devices/{installationId}) ----
+
+    private fun devicesOf(uid: String) = db.collection("users").document(uid).collection("devices")
+
+    /**
+     * Registers this phone for the signed-in user's turn alerts under its Firebase installation ID, and
+     * drops phones that have not renewed theirs for [STALE_DEVICE_DAYS] days (an old phone, a reinstall).
+     */
+    suspend fun saveTurnAlertDevice(installationId: String): Result<Unit> {
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        return try {
+            devicesOf(uid).document(installationId).set(FirestorePayloadBuilders.buildTurnAlertDeviceMap()).await()
+            val staleBefore = java.util.Date(
+                System.currentTimeMillis() - java.util.concurrent.TimeUnit.DAYS.toMillis(STALE_DEVICE_DAYS)
+            )
+            for (stale in devicesOf(uid).whereLessThan("updatedAt", staleBefore).get().await().documents) {
+                if (stale.id != installationId) stale.reference.delete().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.WRITE, "users/$uid/devices")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun removeTurnAlertDevice(installationId: String): Result<Unit> {
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        return try {
+            devicesOf(uid).document(installationId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.DELETE, "users/$uid/devices")
             Result.failure(e)
         }
     }
@@ -629,6 +679,7 @@ class FirestoreMultiplayerRepository(context: Context) : RoomTransportBackend {
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            turnAlerts.turnSaved(roomId, matchId, 0, activeTurnUid)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -695,6 +746,7 @@ class FirestoreMultiplayerRepository(context: Context) : RoomTransportBackend {
                     )
                 )
             }.await()
+            turnAlerts.turnSaved(roomId, matchId, 0, activeTurnUid)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -781,6 +833,7 @@ class FirestoreMultiplayerRepository(context: Context) : RoomTransportBackend {
                     )
                 )
             }.await()
+            if (!finished) turnAlerts.turnSaved(roomId, matchId, roomRevision, turnUid)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1096,6 +1149,7 @@ class FirestoreMultiplayerRepository(context: Context) : RoomTransportBackend {
     companion object {
         private const val MAX_CHILD_CLEANUP_PASSES = 5
         private const val ROOM_POLL_PAGE_SIZE = 50
+        private const val STALE_DEVICE_DAYS = 60L
         private const val ROOM_OBSERVER_MAX_RETRIES = 5L
         private const val MAX_ROOM_POLL_PAGES = 20
         /** Matches isPlausibleRevisionStep in firestore.rules: the most a room counter may grow per write. */

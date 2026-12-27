@@ -15,7 +15,7 @@ Because Competitive Words offers optional **Google Sign-In via Firebase Authenti
 1. Open **Competitive Words** and go to **Settings**.
 2. In the top Account card, tap **Delete Cloud Account & Data**.
 3. Confirm in the dialog (Google may ask you to re-verify your sign-in if your session is older than a few minutes).
-4. The app immediately deletes your Cloud Firestore profile, cloud backup, hosted rooms (including snapshots and messages), your membership and own messages in joined rooms, and your Firebase Authentication account, then signs you out cleanly.
+4. The app immediately deletes your Cloud Firestore profile, cloud backup, phones registered for turn alerts, hosted rooms (including snapshots and messages), your membership and own messages in joined rooms, and your Firebase Authentication account, then signs you out cleanly.
 
 ### Option B — Web / Email Deletion Request (No App Required)
 1. Send an email to **`[PRIVACY_CONTACT_EMAIL]`** with the subject line:  
@@ -45,6 +45,7 @@ When you delete your cloud account in-app (immediate) or via verified email requ
 | **Firebase Authentication** | Your Firebase user account record (`uid`, linked Google sign-in provider metadata) | **0 days** (permanently deleted) |
 | **Cloud Firestore — Profile** | `users/{uid}` (`displayName`, `peerId`, `avatarColorHex`, timestamps) | **0 days** (permanently deleted) |
 | **Cloud Firestore — Cloud Backup** | `users/{uid}/backups/profile_sync` (stats, custom rulesets, match counts JSON) | **0 days** (permanently deleted) |
+| **Cloud Firestore — Turn Alerts** | `users/{uid}/devices` (Firebase installation ID of each phone that gets turn alerts, last renewal time) | **0 days** (permanently deleted) |
 | **Cloud Firestore — Cloud Rooms** | All `rooms/{roomId}` you host (plus `snapshots/*` and `messages/*` subcollections), plus your membership entry and own sent messages in rooms hosted by others | **0 days** (permanently deleted) |
 | **Fly.io Signaling Relay** | None stored persistently — rooms exist in RAM only and expire automatically after 60 minutes of inactivity | **0 days** (ephemeral RAM only) |
 

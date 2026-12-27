@@ -143,6 +143,8 @@ type SignalingServer struct {
 	activeConns map[*wsConn]struct{}
 	handlers    sync.WaitGroup
 	draining    bool
+
+	turnAlerts *turnAlerter // Cloud Game turn alerts; nil while no Firebase service account is configured
 }
 
 func NewSignalingServer(roomTTL time.Duration) *SignalingServer {
@@ -264,6 +266,7 @@ func (s *SignalingServer) Shutdown(ctx context.Context) error {
 func (s *SignalingServer) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", boundedHTTPHandler(s.handleHealth))
+	mux.HandleFunc("/turn-alert", boundedHTTPHandler(s.handleTurnAlert))
 	mux.HandleFunc("/ws", s.handleWS)
 	mux.HandleFunc("/crash", s.handleCrashReport)
 	return mux
@@ -321,6 +324,7 @@ func (s *SignalingServer) handleHealth(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"status":      "ok",
 		"activeRooms": count,
+		"turnAlerts":  s.turnAlerts != nil,
 	})
 }
 
@@ -345,6 +349,9 @@ func (s *SignalingServer) PruneRateLimiters() {
 	now := s.nowFunc()
 	s.upgradeLimiter.Prune(now)
 	s.createLimiter.Prune(now)
+	if s.turnAlerts != nil {
+		s.turnAlerts.prune()
+	}
 	s.crashIPLimiter.Prune(now)
 	s.crashTotalLimiter.Prune(now)
 }

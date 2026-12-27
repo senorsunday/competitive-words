@@ -81,7 +81,7 @@
       <li>Open <strong>Competitive Words</strong> and go to <strong>Settings</strong>.</li>
       <li>In the Account card at the top, tap <strong>Delete Cloud Account &amp; Data</strong>.</li>
       <li>Confirm deletion (Google may ask you to re-verify your sign-in if your session is older than a few minutes).</li>
-      <li>Your Firebase Authentication account, cloud profile, cloud backup, hosted cloud rooms/snapshots/messages, and non-hosted room memberships are deleted immediately.</li>
+      <li>Your Firebase Authentication account, cloud profile, cloud backup, phones registered for turn alerts, hosted cloud rooms/snapshots/messages, and non-hosted room memberships are deleted immediately.</li>
     </ol>
 
     <h3>Option B — Web / Email Deletion Request (No App Required)</h3>
@@ -122,6 +122,11 @@
         <tr>
           <td><strong>Cloud Firestore — Cloud Backup</strong></td>
           <td><code>users/{uid}/backups/profile_sync</code> (stats, custom rulesets, match counts JSON)</td>
+          <td><strong>0 days</strong> (permanently deleted)</td>
+        </tr>
+        <tr>
+          <td><strong>Cloud Firestore — Turn Alerts</strong></td>
+          <td><code>users/{uid}/devices</code> (Firebase installation ID of each phone that gets turn alerts, last renewal time)</td>
           <td><strong>0 days</strong> (permanently deleted)</td>
         </tr>
         <tr>
