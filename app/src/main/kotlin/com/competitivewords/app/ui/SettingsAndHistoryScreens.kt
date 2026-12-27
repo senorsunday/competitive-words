@@ -194,9 +194,14 @@ fun ProfileAndSettingsScreen(
                     val isSignedIn = uiState.authenticatedUid.isNotBlank()
                     val cloudAccountAvailable = LocalCloudAccountAvailable.current
                     val notifContext = LocalContext.current
+                    // The switch shows on only when alerts can appear, so a first tap asks Android for permission.
+                    var notificationsAllowed by remember {
+                        mutableStateOf(CloudTurnNotificationManager.hasNotificationPermission(notifContext))
+                    }
                     val notifPermissionLauncher = rememberLauncherForActivityResult(
                         ActivityResultContracts.RequestPermission()
                     ) { granted ->
+                        notificationsAllowed = granted
                         viewModel.updateAccessibilitySettings(a11y.copy(enableTurnNotifications = granted))
                     }
                     if (showKeyboardShortcutsDialog) {
@@ -1513,7 +1518,7 @@ fun ProfileAndSettingsScreen(
                                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
                             ) {
                                 Switch(
-                                    checked = a11y.enableTurnNotifications,
+                                    checked = a11y.enableTurnNotifications && notificationsAllowed,
                                     onCheckedChange = { enable ->
                                         if (enable &&
                                             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

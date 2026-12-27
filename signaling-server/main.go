@@ -17,6 +17,7 @@ func main() {
 	}
 
 	sigServer := NewSignalingServer(DefaultRoomTTL)
+	sigServer.turnAlerts = newTurnAlerterFromEnv()
 	httpServer := &http.Server{
 		Addr:              ":" + port,
 		Handler:           sigServer.Handler(),

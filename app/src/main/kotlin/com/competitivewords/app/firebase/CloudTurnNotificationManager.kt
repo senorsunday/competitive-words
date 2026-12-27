@@ -66,7 +66,7 @@ class CloudTurnNotificationManager(private val context: Context) {
     fun onMyRoomsUpdated(
         rooms: List<MultiplayerRoomDoc>,
         myUid: String,
-        activeViewingMatchId: String?,
+        viewedMatchIds: Set<String>,
         notificationsEnabled: Boolean
     ) {
         if (myUid.isBlank()) return
@@ -84,18 +84,19 @@ class CloudTurnNotificationManager(private val context: Context) {
         processRoomsAndNotify(
             rooms = rooms,
             myUid = myUid,
-            activeViewingMatchId = activeViewingMatchId
+            viewedMatchIds = viewedMatchIds
         )
     }
 
     /**
-     * Called by [CloudTurnCheckWorker] while the app is backgrounded or closed.
+     * Called by [CloudTurnCheckWorker] and [CloudTurnPush], which may run with the app open or closed.
      * Compares against persisted SharedPreferences watermarks to alert on newly arrived turns.
      */
     fun onBackgroundRoomsFetched(
         rooms: List<MultiplayerRoomDoc>,
         myUid: String,
-        notificationsEnabled: Boolean
+        notificationsEnabled: Boolean,
+        viewedMatchIds: Set<String> = MatchOnScreen.viewedMatchIds()
     ) {
         if (myUid.isBlank()) return
         if (!notificationsEnabled || !hasNotificationPermission(context)) {
@@ -105,14 +106,14 @@ class CloudTurnNotificationManager(private val context: Context) {
         processRoomsAndNotify(
             rooms = rooms,
             myUid = myUid,
-            activeViewingMatchId = null
+            viewedMatchIds = viewedMatchIds
         )
     }
 
     private fun processRoomsAndNotify(
         rooms: List<MultiplayerRoomDoc>,
         myUid: String,
-        activeViewingMatchId: String?
+        viewedMatchIds: Set<String>
     ) {
         ensureChannel()
         synchronized(watermarkLock) {
@@ -128,7 +129,7 @@ class CloudTurnNotificationManager(private val context: Context) {
                 val safeRoomCode = sanitizeNotificationText(room.roomCode, 16)
                 if (room.status == RoomStatus.IN_PROGRESS &&
                     room.activeTurnUid == myUid &&
-                    room.matchId != activeViewingMatchId &&
+                    room.matchId !in viewedMatchIds &&
                     (prevTurn == null || room.turnNumber > prevTurn)
                 ) {
                     val opponentNames = room.members

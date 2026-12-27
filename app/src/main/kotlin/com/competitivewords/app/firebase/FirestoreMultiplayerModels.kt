@@ -284,6 +284,11 @@ object FirestorePayloadBuilders {
         "updatedAt" to FieldValue.serverTimestamp()
     ).filterValues { it != null }.mapValues { it.value!! }
 
+    fun buildTurnAlertDeviceMap(): Map<String, Any> = mapOf(
+        "platform" to "android",
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+
     fun buildRoomCreateMap(
         roomCode: String,
         hostUid: String,

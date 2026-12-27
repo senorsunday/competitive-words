@@ -14,11 +14,13 @@ import com.competitivewords.app.R
 import com.competitivewords.app.data.*
 import com.competitivewords.app.firebase.CloudTurnCheckScheduler
 import com.competitivewords.app.firebase.CloudTurnNotificationManager
+import com.competitivewords.app.firebase.CloudTurnPush
 import com.competitivewords.app.firebase.FirebasePeerTransport
 import com.competitivewords.app.firebase.FirestoreMultiplayerRepository
 import com.competitivewords.app.firebase.FreeForAllSessionCodec
 import com.competitivewords.app.firebase.GrowingBoardSessionCodec
 import com.competitivewords.app.firebase.ItemModeSessionCodec
+import com.competitivewords.app.firebase.MatchOnScreen
 import com.competitivewords.app.firebase.MultiplayerRoomDoc
 import com.competitivewords.app.firebase.QuickReactionId
 import com.competitivewords.app.firebase.RoomReactionEvent
@@ -337,6 +339,11 @@ class AppViewModel(
         scope = viewModelScope
     )
     private val turnNotificationManager = CloudTurnNotificationManager(application)
+    /** Whether this phone is registered for turn alerts; null until cloud services start. */
+    private var turnPushWanted: Boolean? = null
+    private val openMatchIds: () -> Set<String> = {
+        gamesOnScreen().let { setOfNotNull(it.standard, it.item, it.growing) }
+    }
     private val soloModesCoordinator = SoloModesCoordinator(lexiconRepo)
     private val webHostCoordinator = WebHostLifecycleCoordinator(application)
     private val practiceAndBackup = PracticeAndBackupCoordinator(application, storage, lexiconRepo)
@@ -669,6 +676,8 @@ class AppViewModel(
                 getApplication(),
                 enabled = _uiState.value.accessibilitySettings.enableTurnNotifications
             )
+            MatchOnScreen.track(openMatchIds)
+            syncTurnPush()
             firebaseCoordinator.startAccountObservers(
                 profile = _uiState.value.profile,
                 onMyRoomsChanged = { rooms ->
@@ -676,7 +685,7 @@ class AppViewModel(
                     turnNotificationManager.onMyRoomsUpdated(
                         rooms = rooms,
                         myUid = authenticatedUid,
-                        activeViewingMatchId = current.activeMatch?.matchId,
+                        viewedMatchIds = MatchOnScreen.viewedMatchIds(),
                         notificationsEnabled = current.accessibilitySettings.enableTurnNotifications
                     )
                     _uiState.value = current.copy(myFirebaseRooms = rooms)
@@ -696,6 +705,16 @@ class AppViewModel(
                 }
             )
         }
+    }
+
+    /** Registers this phone for turn alerts, or removes it, when the setting or Android's permission changed. */
+    private fun syncTurnPush() {
+        if (!firebaseCoordinator.isEnabled) return
+        val wanted = _uiState.value.accessibilitySettings.enableTurnNotifications &&
+            CloudTurnNotificationManager.hasNotificationPermission(getApplication())
+        if (wanted == turnPushWanted) return
+        turnPushWanted = wanted
+        CloudTurnPush.sync(getApplication(), wanted)
     }
 
     private fun reloadLocalProgressIntoUiState(statusMessageOverride: String? = null) {
@@ -1035,6 +1054,7 @@ class AppViewModel(
             lobbySeats = nextSeats,
             aiCommentary = if (settings.enableAiMessages) _uiState.value.aiCommentary else null
         )
+        syncTurnPush()
         if (prev.themePreference != settings.themePreference ||
             prev.boardTheme != settings.boardTheme ||
             prev.tileTheme != settings.tileTheme ||
@@ -2922,6 +2942,7 @@ class AppViewModel(
 
     suspend fun deleteCloudAccountData(): Result<Unit> {
         prepareForSignOut()
+        CloudTurnPush.forgetThisPhone(getApplication())
         val repo = firestoreRepo
             ?: return Result.failure(IllegalStateException("Not signed in."))
         val result = repo.deleteAllUserCloudData()
@@ -12438,6 +12459,7 @@ class AppViewModel(
     }
 
     override fun onCleared() {
+        MatchOnScreen.stopTracking(openMatchIds)
         clockTickerJob?.cancel()
         stopObservingFfaOpenRooms()
         detachOnlineFfaListeners()

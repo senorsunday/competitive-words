@@ -93,6 +93,15 @@ service cloud.firestore {
         && isValidTimestamp(data.updatedAt);
     }
 
+    // A phone that gets turn alerts, stored under its Firebase installation ID. Only its owner and the
+    // alert server's service account can read it.
+    function isValidTurnAlertDevice(data) {
+      return data.keys().hasOnly(['platform', 'updatedAt'])
+        && data.keys().hasAll(['platform', 'updatedAt'])
+        && data.platform == 'android'
+        && isValidTimestamp(data.updatedAt);
+    }
+
     // Sync revisions never go backwards, and one write moves them at most 50,000 (about fifty
     // Growing Board turns at 1,000 each, enough to catch up after missed writes). Without the step
     // bound one member write could pin the counter near the ceiling and block every later turn.
@@ -206,6 +215,15 @@ service cloud.firestore {
           && isValidId(userId)
           && isValidId(backupId)
           && isValidUserBackup(request.resource.data, userId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /devices/{installationId} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(installationId)
+          && isValidTurnAlertDevice(request.resource.data);
         allow delete: if isOwner(userId);
       }
     }

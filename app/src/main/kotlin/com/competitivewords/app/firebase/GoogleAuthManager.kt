@@ -283,6 +283,8 @@ object GoogleAuthManager {
      */
     suspend fun signOut(context: Context) {
         withContext(NonCancellable) {
+            // Before the sign-out itself: only the signed-in user may remove their phone.
+            CloudTurnPush.forgetThisPhone(context)
             runCatching {
                 CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
             }.onFailure { err ->
