@@ -506,7 +506,7 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 			// and room_created is queued in this socket's outbox. Anything the old room queued earlier is
 			// delivered first, and nothing from it can follow. A failed create keeps the old membership.
 			s.mu.Lock()
-			code, hostToken, createErr := s.createRoomLocked(peerID, conn)
+			code, hostToken, createErr := s.createRoomLocked(peerID, env.Room, env.HostToken, conn)
 			var leftNotify []*wsConn
 			if createErr != "" {
 				s.enqueueLocked(conn, SignalEnvelope{Type: "error", Error: createErr})
@@ -629,11 +629,15 @@ func containsControlRune(s string) bool {
 func (s *SignalingServer) createRoom(peerID string, conn *wsConn) (string, string, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.createRoomLocked(peerID, conn)
+	return s.createRoomLocked(peerID, "", "", conn)
 }
 
 // createRoomLocked is createRoom for a caller that holds s.mu.
-func (s *SignalingServer) createRoomLocked(peerID string, conn *wsConn) (string, string, string) {
+//
+// Rooms live in memory, so a restart, or a moment with nobody connected, ends them. A host that comes back asks
+// for its old code and shows the token it was given with it, and gets the room under that code again when the
+// code is free. The guests, who only know the code, can then find it.
+func (s *SignalingServer) createRoomLocked(peerID, wantedCode, wantedToken string, conn *wsConn) (string, string, string) {
 	now := s.nowFunc()
 	if s.maxRooms > 0 && len(s.rooms) >= s.maxRooms {
 		for code, rm := range s.rooms {
@@ -646,6 +650,20 @@ func (s *SignalingServer) createRoomLocked(peerID string, conn *wsConn) (string,
 		}
 		if len(s.rooms) >= s.maxRooms {
 			return "", "", "server at capacity (try again shortly)"
+		}
+	}
+	wantedCode = strings.ToUpper(strings.TrimSpace(wantedCode))
+	wantedToken = strings.TrimSpace(wantedToken)
+	if isValidRoomCode(wantedCode) && isValidHostToken(wantedToken) {
+		if _, exists := s.rooms[wantedCode]; !exists {
+			s.rooms[wantedCode] = &room{
+				code:       wantedCode,
+				hostID:     peerID,
+				hostToken:  wantedToken,
+				peers:      map[string]*wsConn{peerID: conn},
+				lastActive: now,
+			}
+			return wantedCode, wantedToken, ""
 		}
 	}
 	hostToken, err := generateHostToken()
@@ -669,6 +687,22 @@ func (s *SignalingServer) createRoomLocked(peerID string, conn *wsConn) (string,
 		}
 	}
 	return "", "", "could not allocate room code"
+}
+
+// hostElsewhereError tells a connection that its host seat moved to a newer one, so it must not try to come back.
+const hostElsewhereError = "host connected from another page"
+
+// provesHost reports whether peerID is the room's host and token is the secret only that host was given.
+func (rm *room) provesHost(peerID, token string) bool {
+	provided := strings.TrimSpace(token)
+	return rm.hostID != "" && peerID == rm.hostID && provided != "" &&
+		subtle.ConstantTimeCompare([]byte(provided), []byte(rm.hostToken)) == 1
+}
+
+// isValidHostToken accepts what generateHostToken makes: 32 bytes in hex.
+func isValidHostToken(token string) bool {
+	raw, err := hex.DecodeString(token)
+	return err == nil && len(raw) == 32
 }
 
 func isValidRoomCode(code string) bool {
@@ -708,13 +742,27 @@ func (s *SignalingServer) joinRoomLocked(code, peerID, hostToken string, conn *w
 	_, rejoin := rm.peers[peerID]
 	if existing, already := rm.peers[peerID]; already {
 		if existing != conn {
-			return nil, "", nil, "peerId already active in room"
+			if !rm.provesHost(peerID, hostToken) {
+				return nil, "", nil, "peerId already active in room"
+			}
+			// The host is back before its old connection was noticed to be dead. The new one takes its place,
+			// and the others hear that the host left and joined, so that they agree on keys again.
+			s.enqueueLocked(existing, SignalEnvelope{Type: "error", Room: code, Error: hostElsewhereError})
+			s.removePeerLocked(code, peerID, existing)
+			go func() {
+				// Writing to a dead connection can block until it times out, so not under s.mu.
+				s.flush(existing)
+				_ = existing.Close()
+			}()
+			if _, open := s.rooms[code]; !open {
+				s.rooms[code] = rm // removePeerLocked drops a room that nobody is left in
+			}
+			rejoin = false
 		}
 	} else {
 		// Reclaiming a vacated host slot requires the original creator's secret hostToken
 		if rm.hostID != "" && peerID == rm.hostID {
-			provided := strings.TrimSpace(hostToken)
-			if provided == "" || subtle.ConstantTimeCompare([]byte(provided), []byte(rm.hostToken)) != 1 {
+			if !rm.provesHost(peerID, hostToken) {
 				return nil, "", nil, "host reclaim requires valid hostToken"
 			}
 		}
@@ -790,9 +838,10 @@ func (s *SignalingServer) removePeerLocked(code, peerID string, conn *wsConn) []
 	if !exists {
 		return nil
 	}
-	if current, ok := rm.peers[peerID]; ok && current == conn {
-		delete(rm.peers, peerID)
+	if current, ok := rm.peers[peerID]; !ok || current != conn {
+		return nil // A newer connection has taken this peer's place, so nobody left
 	}
+	delete(rm.peers, peerID)
 	remaining := make([]*wsConn, 0, len(rm.peers))
 	for _, c := range rm.peers {
 		remaining = append(remaining, c)

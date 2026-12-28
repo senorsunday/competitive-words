@@ -520,3 +520,89 @@ func TestSignalingHostIDAndLanOrigins(t *testing.T) {
 
 
 
+
+func TestReturningHostTakesOverItsDeadConnection(t *testing.T) {
+	srv := NewSignalingServer(5 * time.Minute)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	addr := strings.TrimPrefix(ts.URL, "http://")
+	dial := func() *wsConn {
+		conn, err := dialWebSocket(addr, "/ws")
+		if err != nil {
+			t.Fatalf("dial: %v", err)
+		}
+		return conn
+	}
+
+	oldHost := dial()
+	defer oldHost.Close()
+	mustSend(t, oldHost, SignalEnvelope{Type: "create_room", PeerID: "host-peer"})
+	created := mustRead(t, oldHost)
+	guest := dial()
+	defer guest.Close()
+	mustSend(t, guest, SignalEnvelope{Type: "join_room", Room: created.Room, PeerID: "guest-peer"})
+	_ = mustRead(t, guest)
+	_ = mustRead(t, oldHost) // peer_joined
+
+	// Without the token the seat stays with the connection that has it.
+	newHost := dial()
+	defer newHost.Close()
+	mustSend(t, newHost, SignalEnvelope{Type: "join_room", Room: created.Room, PeerID: "host-peer", HostToken: strings.Repeat("0", 64)})
+	if got := mustRead(t, newHost); got.Type != "error" || !strings.Contains(got.Error, "already active") {
+		t.Fatalf("expected the wrong token to be refused, got %+v", got)
+	}
+
+	mustSend(t, newHost, SignalEnvelope{Type: "join_room", Room: created.Room, PeerID: "host-peer", HostToken: created.HostToken})
+	if got := mustRead(t, newHost); got.Type != "room_joined" || got.HostID != "host-peer" || len(got.Peers) != 2 {
+		t.Fatalf("expected the host to be back in its room, got %+v", got)
+	}
+	if got := mustRead(t, oldHost); got.Type != "error" || got.Error != hostElsewhereError {
+		t.Fatalf("expected the old connection to hear why it ends, got %+v", got)
+	}
+	// The guest hears exactly one departure and one arrival, also after the old connection has gone.
+	for _, want := range []string{"peer_left", "peer_joined"} {
+		if got := mustRead(t, guest); got.Type != want || got.PeerID != "host-peer" {
+			t.Fatalf("expected %s for the host, got %+v", want, got)
+		}
+	}
+	_ = oldHost.Close()
+	time.Sleep(50 * time.Millisecond)
+	mustSend(t, newHost, SignalEnvelope{Type: "relay", Target: "guest-peer", Payload: json.RawMessage(`{"n":1}`)})
+	if got := mustRead(t, guest); got.Type != "relay" {
+		t.Fatalf("expected the relayed message next, got %+v", got)
+	}
+}
+
+func TestHostGetsItsRoomCodeBackAfterARestart(t *testing.T) {
+	token := strings.Repeat("ab", 32)
+	srv := NewSignalingServer(5 * time.Minute) // Knows no rooms, like a server that has just restarted
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	addr := strings.TrimPrefix(ts.URL, "http://")
+	send := func(env SignalEnvelope) SignalEnvelope {
+		conn, err := dialWebSocket(addr, "/ws")
+		if err != nil {
+			t.Fatalf("dial: %v", err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		mustSend(t, conn, env)
+		return mustRead(t, conn)
+	}
+
+	if got := send(SignalEnvelope{Type: "create_room", PeerID: "host-peer", Room: "K7M9PQ", HostToken: token}); got.Type != "room_created" || got.Room != "K7M9PQ" || got.HostToken != token {
+		t.Fatalf("expected the old code and token, got %+v", got)
+	}
+	if got := send(SignalEnvelope{Type: "join_room", Room: "K7M9PQ", PeerID: "guest-peer"}); got.Type != "room_joined" || got.HostID != "host-peer" {
+		t.Fatalf("expected a guest to find the room again, got %+v", got)
+	}
+	// A code in use, or a claim without a proper token, gets a fresh room instead.
+	for _, claim := range []SignalEnvelope{
+		{Type: "create_room", PeerID: "other", Room: "K7M9PQ", HostToken: strings.Repeat("cd", 32)},
+		{Type: "create_room", PeerID: "other", Room: "ZZZZZZ", HostToken: "short"},
+		{Type: "create_room", PeerID: "other", Room: "ZZZZZZ"},
+	} {
+		if got := send(claim); got.Type != "room_created" || got.Room == claim.Room || got.HostToken == claim.HostToken || len(got.HostToken) != 64 {
+			t.Fatalf("expected a fresh room for %+v, got %+v", claim, got)
+		}
+	}
+}

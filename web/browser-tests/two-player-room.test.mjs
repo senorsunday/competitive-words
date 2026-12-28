@@ -38,11 +38,23 @@ function useFixedSeeds() {
   });
 }
 
+/** Keeps the page's connections where a test can end them, as a network does. */
+function keepSockets() {
+  window.testSockets = [];
+  window.WebSocket = class extends window.WebSocket {
+    constructor(...args) {
+      super(...args);
+      window.testSockets.push(this);
+    }
+  };
+}
+
 /** One person at their own browser: separate storage, and [device] for the screen size. */
 async function openPlayer(name, device) {
   const context = await browser.newContext({ ...device, permissions: ['clipboard-read', 'clipboard-write'] });
   context.setDefaultTimeout(WAIT_MS);
   await context.addInitScript(useFixedSeeds);
+  await context.addInitScript(keepSockets);
   const page = await context.newPage();
   const player = { name, page, problems: [], sockets: [], questions: [], answer: true };
   page.on('pageerror', (err) => player.problems.push(String(err.stack || err)));
@@ -202,6 +214,49 @@ test('Two players in Chrome join a room, finish a game, rematch and go back to t
       assert.match(cards[0], new RegExp(`Hanna[^]*\\b${hostScore}\\b`));
       assert.match(cards[1], new RegExp(`Gus[^]*\\b${guestScore}\\b`));
     }
+  });
+
+  await step('A lost connection comes back by itself and the game goes on', async () => {
+    const { page } = guest;
+    const sockets = guest.sockets.length;
+    await page.context().setOffline(true);
+    await page.evaluate(() => window.testSockets.forEach((socket) => socket.close()));
+    await visible(page, '#mp-status-pill', 'Reconnecting');
+    await visible(page, '#preview-text', 'Connection lost');
+    await page.context().setOffline(false);
+    await visible(page, '#mp-status-pill', 'Seat 2');
+    assert.ok(guest.sockets.length > sockets);
+    await pass(host);
+    await pass(guest);
+    await myTurn(host.page);
+  });
+
+  await step('The host reloads the page and the same game goes on for both', async () => {
+    const { page } = host;
+    const code = await page.locator('#mp-panel-code').innerText();
+    const before = await boardTiles(page, 1);
+    const { rack, seats } = await engineState(host, 0);
+    await page.reload();
+    assert.equal(host.questions.pop(), 'beforeunload');
+    await matchScreen(page);
+    await visible(page, '#mp-status-pill', `Room ${code} · Host`);
+    assert.deepEqual(await boardTiles(page, 1), before);
+    const after = await engineState(host, 0);
+    assert.deepEqual(after.rack, rack);
+    assert.deepEqual(after.seats.map((s) => s.score), seats.map((s) => s.score));
+    await visible(guest.page, '#mp-status-pill', 'Seat 2');
+    const { tileCount } = await playSuggestedWord(host, host, 0);
+    assert.deepEqual(await boardTiles(guest.page, tileCount), await boardTiles(page, tileCount));
+  });
+
+  await step('A guest who reloads the page is back in their seat', async () => {
+    const { page } = guest;
+    await page.reload();
+    assert.equal(guest.questions.pop(), 'beforeunload');
+    await matchScreen(page);
+    await visible(page, '#mp-status-pill', 'Seat 2');
+    const { tileCount } = await playSuggestedWord(guest, host, 1);
+    assert.deepEqual(await boardTiles(host.page, tileCount), await boardTiles(page, tileCount));
   });
 
   await step('Back closes the open window, then goes Home, and the game goes on without the player', async () => {
