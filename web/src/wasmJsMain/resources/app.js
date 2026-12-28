@@ -3490,6 +3490,7 @@
     'Colored squares multiply a letter (2L, 3L) or the whole word (2W, 3W). No word to play? Press ⇄ to swap tiles. The most points wins!'
   ];
   let lessonMatchId = null;
+  let lessonHeight = 0; // The tallest tip so far in this game
 
   function hasSeenLesson() {
     try {
@@ -3523,7 +3524,10 @@
     const isFirstSoloGame = matchState.modeFamily === 'STANDARD' && !(mp && mp.isActive()) &&
       seats.filter((s) => s.kind === 'HUMAN').length === 1 && seats.length > 1 &&
       matchState.challengePolicy === 'NONE' && matchState.board.startZone.length > 0;
-    if (isFirstSoloGame) lessonMatchId = matchState.matchId;
+    if (isFirstSoloGame) {
+      lessonMatchId = matchState.matchId;
+      lessonHeight = 0;
+    }
   }
 
   function renderLesson() {
@@ -3547,6 +3551,9 @@
     el('btn-lesson-skip').textContent = isLast ? 'Got it' : 'Skip';
     el('btn-lesson-skip').setAttribute('aria-label', isLast ? 'Got it, close the lesson' : 'Skip the lesson');
     card.classList.remove('hidden');
+    // On a phone there is room for the tip or the message line. From the second tile on, the points matter more.
+    card.classList.toggle('gives-way', draftPlacements.length > 1);
+    lessonHeight = Math.max(lessonHeight, card.offsetHeight || 0);
   }
 
   function renderBanners() {
@@ -3717,7 +3724,8 @@
     // The message line counts as one line and the swap bar as absent: both come and go while a player places
     // tiles, and the board must not jump under their finger.
     const dock = outerHeight(el('rack-dock')) - outerHeight(el('swap-banner'));
-    const previewLine = 40;
+    // In the first game a tip stands there instead. Its tallest one counts, for the same reason.
+    const previewLine = Math.max(40, lessonMatchId !== null ? lessonHeight : 0);
     const gaps = 6 * (around.length + 4);
     return window.innerHeight - outerHeight(topbar) - around.reduce((sum, h) => sum + h, 0) - chrome - previewLine - dock - gaps;
   }
@@ -8524,7 +8532,10 @@
       syncDisplayModalUi();
       openModal('modal-display');
     });
-    el('btn-lesson-skip')?.addEventListener('click', endLesson);
+    el('btn-lesson-skip')?.addEventListener('click', () => {
+      endLesson();
+      layoutBoardView();
+    });
     el('btn-how-to-play')?.addEventListener('click', () => {
       closeMatchOverflowMenu();
       openModal('modal-how-to-play');

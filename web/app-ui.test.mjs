@@ -3154,12 +3154,15 @@ test('A first game shows a lesson that one tap skips for good, and that playing 
     player.byId.get('btn-hint').click();
     assert.equal(await waitForCondition(() => !player.byId.get('btn-play').disabled, 200), true);
     assert.equal(player.step(), after);
+    // On a phone the tip now makes way for the word's points, and comes back once the word is played.
+    assert.equal(player.byId.get('lesson-card').classList.contains('gives-way'), true);
     if (before === 'Tip 4 of 4') assert.equal(player.byId.get('btn-lesson-skip').textContent, 'Got it');
     const mine = () => JSON.parse(globalThis.cwWasm.getState()).state;
     const turn = mine().turnNumber;
     player.byId.get('btn-play').click();
     assert.equal(await waitForCondition(() => mine().turnNumber >= turn + 2 && !mine().activeIsAi &&
       !player.byId.get('btn-pass').disabled, 400), true, `${before}: the computer answers`);
+    if (player.shown()) assert.equal(player.byId.get('lesson-card').classList.contains('gives-way'), false);
   }
   assert.equal(player.shown(), false, 'Three words in, the lesson is over');
   assert.equal(player.localStorage.getItem('cw-first-lesson'), 'done');

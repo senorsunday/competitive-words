@@ -114,6 +114,35 @@ test('With hardly any room the board opens zoomed in, and the rack and Play stay
   outcome.passed = true;
 });
 
+for (const [name, viewport] of [
+  ['A phone', { width: 390, height: 664 }],
+  ['A phone on its side', { width: 844, height: 390 }]
+]) {
+  test(`${name}: a first game's tips take turns with the message line, and the board stays as it is`, { timeout: 60000 }, async (t) => {
+    const { page, problems, outcome } = await startGame(t, viewport);
+    const shows = async () => [await page.locator('#lesson-card').isVisible(), await page.locator('#preview-bar').isVisible()];
+    const start = await layout(page);
+    t.diagnostic(JSON.stringify(start));
+    assert.deepEqual(await shows(), [true, false], 'The tip stands in for the message line');
+
+    await page.locator('#btn-hint').tap();
+    await page.waitForFunction(() => !document.getElementById('btn-play').disabled);
+    assert.deepEqual(await shows(), [false, true], 'A word on the board shows its points');
+    const placed = await layout(page);
+    assert.equal(placed.cell, start.cell, 'The board did not change size');
+    assert.ok(placed.play.bottom <= placed.window.height);
+
+    await page.locator('#btn-recall').tap();
+    assert.deepEqual(await shows(), [true, false], 'The tip is back');
+    await page.locator('#btn-lesson-skip').tap();
+    assert.deepEqual(await shows(), [false, true], 'Skip leaves the message line');
+    const after = await layout(page);
+    assert.ok(after.cell >= start.cell && after.play.bottom <= after.window.height);
+    assert.deepEqual(problems, []);
+    outcome.passed = true;
+  });
+}
+
 test('Two fingers zoom the board and nothing else, and one finger moves it', { timeout: 60000 }, async (t) => {
   const { page, problems, outcome } = await startGame(t, { width: 390, height: 664 });
   const start = await layout(page);
