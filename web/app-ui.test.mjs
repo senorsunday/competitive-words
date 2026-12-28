@@ -3181,3 +3181,84 @@ test('A first game shows a lesson that one tap skips for good, and that playing 
   await regular.newGame();
   assert.equal(regular.shown(), false);
 });
+
+const UI_LANGUAGE_DIR = 'web/src/wasmJsMain/resources/i18n';
+const readUiLanguage = (file) => JSON.parse(fs.readFileSync(`${UI_LANGUAGE_DIR}/${file}`, 'utf8'));
+const placeholders = (text) => (text.match(/\{\w\}/g) || []).sort().join('');
+
+// Names, codes and examples that read the same in every language.
+const SAME_IN_EVERY_LANGUAGE = new Set([
+  'GitHub', 'Aa', 'Ctrl', 'Backspace', 'Space', 'Atkinson Hyperlegible', '15×15 Flat Standard (EN)', 'English • No Clock',
+  'Dir: →', 'e.g. K7M9PQ', 'e.g. QI, ZA', 'e.g. ZYX, QUZ', 'Board ASCII / Ruleset JSON',
+  'Board ASCII pattern or Ruleset JSON', 'Loading bundled lexicon manifest…',
+  'Paste an Android ASCII board grid (., 2L, 3L, 4L, 2W, 3W, X, ◎) or Ruleset JSON…',
+  'Host WebRTC invite code', 'Guest WebRTC reply code', 'Your WebRTC reply code',
+  'Shared Kotlin engine & Material 3 design tokens · 100% in-browser WebAssembly.'
+]);
+
+test('The 13 language files hold the same texts, each with the same placeholders', () => {
+  const files = fs.readdirSync(UI_LANGUAGE_DIR).sort();
+  assert.deepEqual(files, ['de', 'el', 'es', 'fr', 'it', 'nl', 'pl', 'pt', 'ru', 'sv', 'uk', 'yue', 'zh'].map((l) => `${l}.json`));
+  const keys = Object.keys(readUiLanguage('es.json'));
+  for (const file of files) {
+    const dict = readUiLanguage(file);
+    assert.deepEqual(Object.keys(dict), keys, file);
+    for (const [english, text] of Object.entries(dict)) {
+      assert.ok(text.trim(), `${file}: ${english}`);
+      assert.equal(placeholders(text), placeholders(english), `${file}: ${english} -> ${text}`);
+    }
+  }
+});
+
+test('Every text on the page and in the game catalog has a translation', async () => {
+  const { sandbox } = await bootApp('');
+  const { translate, setDictionary, missing } = sandbox.window.cwUiLanguage;
+  const decode = (text) => text.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+    .replace(/\s+/g, ' ').trim();
+  const html = indexHtml.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style)[\s\S]*?<\/\1>/g, '');
+  const texts = [
+    ...Array.from(html.matchAll(/>([^<>]+)</g), (m) => m[1]),
+    ...Array.from(html.matchAll(/(?:aria-label|title|placeholder|alt)="([^"]*)"/g), (m) => m[1])
+  ];
+  const collect = (value, key) => {
+    if (typeof value === 'string') {
+      if (/^(title|shortTitle|description|welcomeMessage|name|label|summary)$/.test(key)) texts.push(value);
+    } else if (value && typeof value === 'object') {
+      for (const [k, v] of Object.entries(value)) collect(v, Array.isArray(value) ? key : k);
+    }
+  };
+  const { languages, ...catalog } = JSON.parse(globalThis.cwWasm.init(1));
+  collect(catalog, '');
+  const wanted = [...new Set(texts.map(decode))].filter((text) => /[a-z]{2}/.test(text) && !SAME_IN_EVERY_LANGUAGE.has(text));
+  assert.ok(wanted.length > 600, `Found only ${wanted.length} texts`);
+
+  setDictionary(readUiLanguage('es.json'));
+  for (const text of wanted) translate(text);
+  assert.deepEqual(Array.from(missing()), [], 'Add these to every file in resources/i18n');
+});
+
+test('Messages the game builds are translated around their names, words and numbers', async () => {
+  const { sandbox } = await bootApp('');
+  const { translate, setDictionary, pick } = sandbox.window.cwUiLanguage;
+  assert.equal(translate('Turn 7'), 'Turn 7', 'English needs no file');
+
+  setDictionary(readUiLanguage('es.json'));
+  for (const [english, spanish] of [
+    ['Turn 7', 'Turno 7'],
+    [' ✓ Won · 120 pts ', ' ✓ Ganada · 120 pts '],
+    ['Hanna: Played QUIZ, ZA for +42 pts.', 'Hanna: Jugó QUIZ, ZA por +42 pts.'],
+    ['Waiting for Hanna’s turn…', 'Esperando el turno de Hanna…'],
+    ['Finished — Hanna wins (52 pts). Match ended by player', 'Terminada: Gana Hanna (52 pts). Partida terminada por el jugador'],
+    ['A1, triple word, start zone, tile K (5 pts)', 'A1, palabra triple, zona de inicio, ficha K (5 pts)'],
+    ['Shifty Board: Row 3 shifts right in 2 turns.', 'Tablero Cambiante: Fila 3 se mueve a la derecha en 2 turnos.'],
+    ['Room K7M9PQ · Host', 'Sala K7M9PQ · Anfitrión'],
+    ['PASS', 'PASS'] // a word on the board, not the button
+  ]) assert.equal(translate(english), spanish);
+
+  assert.equal(pick('auto', ['es-MX', 'en']), 'es');
+  assert.equal(pick('auto', ['ja', 'pt-BR']), 'pt');
+  assert.equal(pick('auto', ['zh-Hant-HK']), 'yue');
+  assert.equal(pick('auto', ['zh-CN']), 'zh');
+  assert.equal(pick('auto', ['ja']), 'en');
+  assert.equal(pick('de', ['es']), 'de');
+});

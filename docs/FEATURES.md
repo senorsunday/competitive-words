@@ -100,6 +100,7 @@ Competitive Words supports **6 multiplayer & sharing workflows** spanning cloud 
 
 - **14 Full UI Languages (672 localized strings × 14 locales, CI-verified)**:
   English (`en`), Spanish (`es`), French (`fr`), German (`de`), Italian (`it`), Portuguese (`pt`), Dutch (`nl`), Polish (`pl`), Swedish (`sv`), Greek (`el`), Russian (`ru`), Ukrainian (`uk`), Mandarin Chinese (`zh`), and Cantonese (`yue`).
+- **The Same 14 Languages in the Browser**: The browser game follows the browser's language, and **App Language** in Display & Accessibility changes it at once. Each language is one file in `web/src/wasmJsMain/resources/i18n/`, and the tests name any page text without a translation. Dictionary and board words are separate from this setting.
 - **16 Bundled Lexicon Packs** (`app/src/main/assets/lexicons/`):
   - Full public-domain **ENABLE1 English** lexicon (`en-open.lex`)
   - Full open-license lexicons, with familiarity ranks for the AI levels, for **German, Spanish, French, Italian, Portuguese, Dutch, Polish, Swedish, Greek, Russian, Ukrainian**
