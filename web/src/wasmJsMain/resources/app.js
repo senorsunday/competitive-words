@@ -884,10 +884,6 @@
     // A word in capitals may be a word played on the board, so only texts with small letters are matched loosely.
     const folded = /[a-z]/.test(text) ? uiFolded.get(text.toLowerCase()) : undefined;
     if (folded !== undefined) return folded;
-    if (/[^.]\.$/.test(text)) {
-      const sentence = findTranslation(text.slice(0, -1), depth + 1);
-      if (sentence !== null) return sentence + (/^(zh|yue)$/.test(uiLanguage) ? '。' : '.');
-    }
 
     // Marks around a text, such as "✓ Won" or "play word ·", stay as they are.
     const marked = /^([^\p{L}\p{N}"'({[]+\s)?(.*?)(\s?[·:])?$/su.exec(text);
@@ -904,25 +900,32 @@
         return findTranslation(match[at + 1], depth + 1) ?? match[at + 1];
       });
     }
-    for (const separator of [' · ', ' • ', ', ']) {
-      if (!text.includes(separator)) continue;
+    // Two texts side by side, where either may have a translation.
+    const inTwo = (match) => {
+      const left = match && findTranslation(match[1], depth + 1);
+      const right = match && findTranslation(match[3], depth + 1);
+      if ((left ?? right ?? null) === null) return null;
+      return `${left ?? match[1]}${match[2]}${right ?? match[3]}${match[4]}`;
+    };
+    const inParts = (separator) => {
       const parts = text.split(separator);
-      const found = parts.map((part) => findTranslation(part, depth + 1));
-      if (found.some((part) => part !== null)) return parts.map((part, i) => found[i] ?? part).join(separator);
-    }
-    const sized = /^(\d+×\d+ )(.+)$/s.exec(text);
-    if (sized) {
-      const rest = findTranslation(sized[2], depth + 1);
-      if (rest !== null) return sized[1] + rest;
-    }
-    // "Name (detail)" and "Name: message", where either side may have a translation.
-    const pair = /^([^:]{1,60})(: )(.+)()$/s.exec(text) || /^(.+)( \()([^()]+)(\))$/s.exec(text);
-    if (pair) {
-      const left = findTranslation(pair[1], depth + 1);
-      const right = findTranslation(pair[3], depth + 1);
-      if (left !== null || right !== null) return `${left ?? pair[1]}${pair[2]}${right ?? pair[3]}${pair[4]}`;
-    }
-    return null;
+      const found = parts.map((part) => (parts.length > 1 ? findTranslation(part, depth + 1) : null));
+      return found.some((part) => part !== null) ? parts.map((part, i) => found[i] ?? part).join(separator) : null;
+    };
+    return inParts(' · ') ?? inParts(' • ')
+      ?? inTwo(/^([^:]{1,60})(: )(.+)()$/s.exec(text)) // "Hanna: Passed turn."
+      ?? inParts(', ')
+      ?? inTwo(/^(\d+×\d+)( )(.+)()$/s.exec(text)) // "11×11 Medium"
+      ?? inTwo(/^(.+)( \()([^()]+)(\))$/s.exec(text)) // "Standard (Custom)"
+      ?? withoutLastMark(text, depth);
+  }
+
+  /** "Match started." and "Match started!" are translated as "Match started", with the mark put back. */
+  function withoutLastMark(text, depth) {
+    const [, core, mark] = /^(.*[^.!])([.!])$/s.exec(text) || [];
+    const found = core ? findTranslation(core, depth + 1) : null;
+    if (found === null) return null;
+    return found + (/^(zh|yue)$/.test(uiLanguage) ? { '.': '。', '!': '！' }[mark] : mark);
   }
 
   function translate(text) {
@@ -3985,7 +3988,7 @@
       const where = s.kind === 'RING'
         ? `Ring (${s.ringSize}×${s.ringSize})`
         : `${s.axis === 'HORIZONTAL' ? 'Row' : 'Column'} ${s.index + 1}`;
-      const dir = s.direction.toLowerCase();
+      const dir = s.direction.toLowerCase().replace('_', '');
       const turns = s.turnsUntil === 1 ? 'after this turn' : `in ${s.turnsUntil} turns`;
       shiftyBanner.textContent = `Shifty Board: ${where} shifts ${dir} ${turns}.`;
       shiftyBanner.classList.remove('hidden');
@@ -5460,6 +5463,7 @@
       const who = document.createElement('span');
       who.className = 'muted';
       who.textContent = `#${item.turnNumber} ${item.playerName}: `;
+      who.setAttribute('translate', 'no');
       const what = document.createElement('span');
       what.className = 'history-words';
       if (item.action === 'PLAY' || item.action === 'PEEL') {
