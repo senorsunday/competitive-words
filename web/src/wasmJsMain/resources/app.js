@@ -451,9 +451,9 @@
   // guests when they are the host. True means go ahead.
   function confirmLeavingRoom() {
     if (!mp?.isActive()) return true;
-    return window.confirm(mp.isHost()
+    return window.confirm(translate(mp.isHost()
       ? 'This closes your room and ends the game for everyone in it. Continue?'
-      : 'This takes you out of the room you are in. Continue?');
+      : 'This takes you out of the room you are in. Continue?'));
   }
 
   // Asks before starting [gameMode] throws away an unfinished game. The browser keeps one saved game, so a
@@ -462,15 +462,15 @@
     const willBeSaved = isPersistableMode(gameMode) && !customDictFile;
     const replaced = activeMatchJournal || savedActiveMatch;
     if (willBeSaved && journalHasProgress(replaced)) {
-      return window.confirm(
+      return window.confirm(translate(
         `Starting a new game replaces your unfinished game (${replaced.summary?.title || 'Saved Match'}, turn ${replaced.summary?.turnNumber || 1}). Continue?`
-      );
+      ));
     }
     const losesUnsavedGame = !activeMatchJournal && !mp?.isActive() && !hasLostHostedMatch() &&
       matchState?.status === 'IN_PROGRESS' && matchState.modeFamily !== 'RACK_PRACTICE' &&
       (matchState.seats || []).some((seat) => Number(seat.score) !== 0);
     if (losesUnsavedGame) {
-      return window.confirm('This game can’t be saved, so starting another one ends it. Continue?');
+      return window.confirm(translate('This game can’t be saved, so starting another one ends it. Continue?'));
     }
     return true;
   }
@@ -650,7 +650,7 @@
       const btn = document.querySelector(`[data-quick-launch="${key}"]`);
       if (!btn) continue;
       if (!btn.dataset.baseLabel) {
-        btn.dataset.baseLabel = (btn.textContent || '').trim();
+        btn.dataset.baseLabel = englishText(btn).trim();
       }
       const rec = today[key];
       const baseLabel = btn.dataset.baseLabel;
@@ -820,6 +820,242 @@
     const btn = el('btn-match-menu');
     if (menu) menu.classList.add('hidden');
     if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+
+  // ---- App language ----
+  // The page and the engine write English. For another language this swaps each English text on the page for its
+  // translation in i18n/<code>.json, whose keys are the English texts. {0} {1} in a key stand for any words and
+  // {n} {m} {k} for numbers. A text without a translation stays English.
+  const UI_LANGUAGES = [
+    ['en', 'English'], ['es', 'Español'], ['fr', 'Français'], ['de', 'Deutsch'], ['it', 'Italiano'],
+    ['pt', 'Português'], ['nl', 'Nederlands'], ['pl', 'Polski'], ['sv', 'Svenska'], ['el', 'Ελληνικά'],
+    ['ru', 'Русский'], ['uk', 'Українська'], ['zh', '简体中文'], ['yue', '粵語']
+  ];
+  const UI_LANGUAGE_KEY = 'cw-ui-language';
+  const TRANSLATED_ATTRIBUTES = ['aria-label', 'title', 'placeholder', 'alt'];
+  let uiLanguage = 'en';
+  let uiLanguageEpoch = 0;
+  let uiExact = null;
+  let uiFolded = new Map(); // The same texts in lower case, for a heading and a label that differ only in capitals
+  let uiPatterns = [];
+  let uiObserver = null;
+  const uiCache = new Map();
+  // English texts that had no translation, kept so the tests can name them.
+  const uiMissing = new Set();
+  const uiOriginals = new WeakMap(); // Text node or element -> what was written there in English, and what we put there
+
+  function pickUiLanguage(wanted, browserLanguages) {
+    const known = UI_LANGUAGES.map(([code]) => code);
+    if (known.includes(wanted)) return wanted;
+    for (const tag of browserLanguages || []) {
+      const lower = String(tag || '').toLowerCase();
+      if (/^(yue|zh-(.*-)?(hk|mo))\b/.test(lower)) return 'yue';
+      const base = lower.split('-')[0];
+      if (known.includes(base)) return base;
+    }
+    return 'en';
+  }
+
+  function setUiDictionary(dict) {
+    uiExact = dict ? new Map(Object.entries(dict)) : null;
+    uiFolded = new Map(Object.entries(dict || {}).map(([key, value]) => [key.toLowerCase(), value]));
+    uiPatterns = [];
+    uiCache.clear();
+    uiMissing.clear();
+    for (const [key, value] of Object.entries(dict || {})) {
+      if (!/\{\w\}/.test(key)) continue;
+      const names = [];
+      const source = key.split(/(\{\w\})/).map((part) => {
+        const name = /^\{(\w)\}$/.exec(part)?.[1];
+        if (!name) return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        names.push(name);
+        return /\d/.test(name) ? '(.+?)' : '([\\d.,/:+−×%-]+(?: / \\d+)?)';
+      }).join('');
+      uiPatterns.push({ regex: new RegExp(`^${source}$`, 's'), names, value, weight: key.replace(/\{\w\}/g, '').length });
+    }
+    uiPatterns.sort((a, b) => b.weight - a.weight);
+  }
+
+  /** The translation of [text], or null when there is none for any part of it. */
+  function findTranslation(text, depth = 0) {
+    const exact = uiExact.get(text);
+    if (exact !== undefined) return exact;
+    if (depth > 4 || !/[A-Za-z]{2}/.test(text)) return null;
+    // A word in capitals may be a word played on the board, so only texts with small letters are matched loosely.
+    const folded = /[a-z]/.test(text) ? uiFolded.get(text.toLowerCase()) : undefined;
+    if (folded !== undefined) return folded;
+    if (/[^.]\.$/.test(text)) {
+      const sentence = findTranslation(text.slice(0, -1), depth + 1);
+      if (sentence !== null) return sentence + (/^(zh|yue)$/.test(uiLanguage) ? '。' : '.');
+    }
+
+    // Marks around a text, such as "✓ Won" or "play word ·", stay as they are.
+    const marked = /^([^\p{L}\p{N}"'({[]+\s)?(.*?)(\s?[·:])?$/su.exec(text);
+    if (marked && (marked[1] || marked[3])) {
+      const inner = findTranslation(marked[2], depth + 1);
+      if (inner !== null) return `${marked[1] || ''}${inner}${marked[3] || ''}`;
+    }
+    for (const { regex, names, value } of uiPatterns) {
+      const match = regex.exec(text);
+      if (!match) continue;
+      return value.replace(/\{(\w)\}/g, (whole, name) => {
+        const at = names.indexOf(name);
+        if (at < 0) return whole;
+        return findTranslation(match[at + 1], depth + 1) ?? match[at + 1];
+      });
+    }
+    for (const separator of [' · ', ' • ', ', ']) {
+      if (!text.includes(separator)) continue;
+      const parts = text.split(separator);
+      const found = parts.map((part) => findTranslation(part, depth + 1));
+      if (found.some((part) => part !== null)) return parts.map((part, i) => found[i] ?? part).join(separator);
+    }
+    const sized = /^(\d+×\d+ )(.+)$/s.exec(text);
+    if (sized) {
+      const rest = findTranslation(sized[2], depth + 1);
+      if (rest !== null) return sized[1] + rest;
+    }
+    // "Name (detail)" and "Name: message", where either side may have a translation.
+    const pair = /^([^:]{1,60})(: )(.+)()$/s.exec(text) || /^(.+)( \()([^()]+)(\))$/s.exec(text);
+    if (pair) {
+      const left = findTranslation(pair[1], depth + 1);
+      const right = findTranslation(pair[3], depth + 1);
+      if (left !== null || right !== null) return `${left ?? pair[1]}${pair[2]}${right ?? pair[3]}${pair[4]}`;
+    }
+    return null;
+  }
+
+  function translate(text) {
+    if (!uiExact || !text) return text;
+    let result = uiCache.get(text);
+    if (result === undefined) {
+      const [, before, core, after] = /^(\s*)(.*?)(\s*)$/s.exec(text);
+      const words = core.replace(/\s+/g, ' ');
+      const found = words ? findTranslation(words) : null;
+      if (found === null && /[a-z]{3}/.test(words)) uiMissing.add(words);
+      result = found === null ? text : before + found + after;
+      if (uiCache.size > 4000) uiCache.clear();
+      uiCache.set(text, result);
+    }
+    return result;
+  }
+
+  /** What the page last wrote in English where [current] now stands. */
+  function englishAt(node, slot, current) {
+    const saved = uiOriginals.get(node)?.[slot];
+    return saved && saved.shown === current ? saved.english : current;
+  }
+
+  function translateSlot(node, slot, current, write) {
+    const english = englishAt(node, slot, current);
+    const shown = translate(english);
+    if (shown !== current) write(shown);
+    if (shown === english) return;
+    const saved = uiOriginals.get(node) || {};
+    saved[slot] = { english, shown };
+    uiOriginals.set(node, saved);
+  }
+
+  function keepsOwnLanguage(element) {
+    return Boolean(element?.closest?.('[translate="no"], script, style, textarea'));
+  }
+
+  function translateElementAttributes(element) {
+    for (const name of TRANSLATED_ATTRIBUTES) {
+      const value = element.getAttribute(name);
+      if (value) translateSlot(element, name, value, (shown) => element.setAttribute(name, shown));
+    }
+  }
+
+  function translateTree(root) {
+    if (root.nodeType === 3) {
+      if (!keepsOwnLanguage(root.parentElement)) {
+        translateSlot(root, 'text', root.data, (shown) => { root.data = shown; });
+      }
+      return;
+    }
+    if (root.nodeType !== 1 || keepsOwnLanguage(root)) return;
+    translateElementAttributes(root);
+    for (let child = root.firstChild; child; child = child.nextSibling) translateTree(child);
+  }
+
+  function onPageChanged(changes) {
+    for (const change of changes) {
+      if (change.type === 'childList') {
+        for (const node of change.addedNodes) if (node.isConnected) translateTree(node);
+      } else if (change.type === 'characterData') {
+        translateTree(change.target);
+      } else if (!keepsOwnLanguage(change.target)) {
+        translateElementAttributes(change.target);
+      }
+    }
+    // Forget the changes made just now by the translation itself.
+    uiObserver?.takeRecords();
+  }
+
+  /** The English text of [node], for code that reads a label back from the page. */
+  function englishText(node) {
+    if (!uiExact) return node.textContent || '';
+    return Array.from(node.childNodes || [], (child) =>
+      (child.nodeType === 3 ? englishAt(child, 'text', child.data) : englishText(child))).join('');
+  }
+
+  function englishAttribute(node, name) {
+    const value = node?.getAttribute?.(name) ?? null;
+    return value === null ? null : englishAt(node, name, value);
+  }
+
+  function savedUiLanguage() {
+    try { return localStorage.getItem(UI_LANGUAGE_KEY) || 'auto'; } catch { return 'auto'; }
+  }
+
+  async function applyUiLanguage(wanted = savedUiLanguage()) {
+    const epoch = ++uiLanguageEpoch;
+    const languages = typeof navigator === 'undefined' ? [] : (navigator.languages || [navigator.language]);
+    let code = pickUiLanguage(wanted, languages);
+    let dict = null;
+    if (code !== 'en') {
+      try {
+        const res = await fetch(`./i18n/${code}.json`);
+        if (!res.ok) throw new Error(String(res.status));
+        dict = await res.json();
+      } catch {
+        // The game still works in English, for example on a page hosted by an older app.
+        code = 'en';
+      }
+      if (epoch !== uiLanguageEpoch) return;
+    }
+    if (code === uiLanguage) return;
+    uiLanguage = code;
+    setUiDictionary(dict);
+    document.documentElement.setAttribute('lang', code);
+    uiObserver?.disconnect();
+    uiObserver = null;
+    translateTree(document.documentElement);
+    if (dict) {
+      uiObserver = new MutationObserver(onPageChanged);
+      uiObserver.observe(document.documentElement, {
+        childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: TRANSLATED_ATTRIBUTES
+      });
+    }
+  }
+
+  function bindUiLanguageSetting() {
+    const select = el('display-ui-language');
+    if (!select) return;
+    for (const [code, name] of UI_LANGUAGES) {
+      const option = document.createElement('option');
+      option.value = code;
+      option.textContent = name;
+      option.setAttribute('lang', code);
+      option.setAttribute('translate', 'no');
+      select.appendChild(option);
+    }
+    select.value = savedUiLanguage();
+    select.addEventListener('change', () => {
+      try { localStorage.setItem(UI_LANGUAGE_KEY, select.value); } catch {}
+      applyUiLanguage(select.value);
+    });
   }
 
   function announceToScreenReader(message) {
@@ -3734,7 +3970,7 @@
     const isLast = step === LESSON_STEPS.length - 1;
     el('lesson-step').textContent = `Tip ${step + 1} of ${LESSON_STEPS.length}`;
     // Written only when it changes, so a screen reader says each tip once.
-    if (el('lesson-text').textContent !== LESSON_STEPS[step]) el('lesson-text').textContent = LESSON_STEPS[step];
+    if (englishText(el('lesson-text')) !== LESSON_STEPS[step]) el('lesson-text').textContent = LESSON_STEPS[step];
     el('btn-lesson-skip').textContent = isLast ? 'Got it' : 'Skip';
     el('btn-lesson-skip').setAttribute('aria-label', isLast ? 'Got it, close the lesson' : 'Skip the lesson');
     card.classList.remove('hidden');
@@ -4401,7 +4637,7 @@
             : 'control';
     const restoreWordKey = restoreFocusKind === 'word' ? (activeEl.dataset?.wordKey || null) : null;
     const restoreNudgeKey = restoreFocusKind === 'nudge' ? (activeEl.dataset?.nudgeKey || null) : null;
-    const restoreAriaLabel = stageHadFocus ? (activeEl.getAttribute?.('aria-label') || null) : null;
+    const restoreAriaLabel = stageHadFocus ? englishAttribute(activeEl, 'aria-label') : null;
 
     stage.style.gridTemplateColumns = '';
     stage.textContent = '';
@@ -4740,7 +4976,7 @@
           .find((b) => b.dataset?.nudgeKey === restoreNudgeKey) || null;
       } else if (restoreFocusKind === 'control' && restoreAriaLabel) {
         targetToFocus = Array.from(stage.querySelectorAll('button'))
-          .find((b) => b.getAttribute?.('aria-label') === restoreAriaLabel) || null;
+          .find((b) => englishAttribute(b, 'aria-label') === restoreAriaLabel) || null;
       }
       if (!targetToFocus) {
         const fx = gridlockSelectedCoord ? gridlockSelectedCoord.x : 0;
@@ -6458,6 +6694,8 @@
     const list = el('mp-chat-list');
     if (!list) return;
     const row = document.createElement('div');
+    // What players write to each other stays as they wrote it.
+    if (!entry.system && entry.sender !== 'Room') row.setAttribute('translate', 'no');
     const strong = document.createElement('strong');
     strong.textContent = `${entry.sender}: `;
     const span = document.createElement('span');
@@ -6597,7 +6835,7 @@
       await navigator.clipboard.writeText(text);
       showReactionToast(`✓ Copied ${label}`);
     } catch {
-      window.prompt(`Copy ${label}:`, text);
+      window.prompt(translate(`Copy ${label}:`), text);
     }
   }
 
@@ -8495,7 +8733,7 @@
     });
     el('btn-home-resume-discard')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
-      if (!window.confirm('Delete this saved game? You can’t get it back.')) return;
+      if (!window.confirm(translate('Delete this saved game? You can’t get it back.'))) return;
       savedMatchError = '';
       clearSavedActiveMatch();
       renderHomeScreen();
@@ -8860,7 +9098,7 @@
     el('btn-resign').addEventListener('click', () => {
       closeMatchOverflowMenu();
       if (!canHumanAct()) return;
-      if (!window.confirm('End / resign the current match?')) return;
+      if (!window.confirm(translate('End / resign the current match?'))) return;
       dispatchAction({ type: 'RESIGN' });
     });
 
@@ -9316,6 +9554,7 @@
     loadDisplayPrefs();
     initMultiplayer();
     bindUiEvents();
+    bindUiLanguageSetting();
     initBrowserHistory();
     catalog = callJson(wasm.init, Date.now());
     populateDisplayModal();
@@ -9330,6 +9569,13 @@
     if (!await returnToRoomAfterReload()) checkInviteUrlParams();
   }
 
+  window.cwUiLanguage = {
+    translate,
+    setDictionary: setUiDictionary,
+    pick: pickUiLanguage,
+    missing: () => Array.from(uiMissing)
+  };
+  applyUiLanguage();
   if (window.cwWasm) {
     boot(window.cwWasm);
   } else {
