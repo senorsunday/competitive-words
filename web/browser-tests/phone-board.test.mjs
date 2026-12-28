@@ -24,9 +24,10 @@ async function startGame(t, viewport, launch = (page) => page.locator('#btn-quic
   context.setDefaultTimeout(15000);
   const page = await context.newPage();
   const problems = [];
+  const outcome = { passed: false };
   page.on('pageerror', (err) => problems.push(String(err.stack || err)));
   t.after(async () => {
-    if (!t.passed) await saveScreenshot(page, `phone ${viewport.width}x${viewport.height}`);
+    if (!outcome.passed) await saveScreenshot(page, `phone ${viewport.width}x${viewport.height}`);
     await context.close();
   });
   await page.goto(site.url);
@@ -34,7 +35,7 @@ async function startGame(t, viewport, launch = (page) => page.locator('#btn-quic
   await launch(page);
   await page.waitForFunction(() => document.querySelectorAll('#board-grid .cell').length > 0
     && document.querySelectorAll('#rack-row .rack-tile').length > 0);
-  return { page, problems };
+  return { page, problems, outcome };
 }
 
 const box = (page, selector) => page.locator(selector).first().evaluate((node) => {
@@ -80,11 +81,11 @@ async function pinch(page, from, to) {
 for (const [name, viewport] of [
   ['A tall phone', { width: 390, height: 740 }],
   ['A phone with the browser bars showing', { width: 390, height: 664 }],
-  ['A small phone', { width: 360, height: 560 }],
+  ['A small phone', { width: 360, height: 640 }],
   ['A phone on its side', { width: 844, height: 390 }]
 ]) {
   test(`${name}: the whole board, the rack and Play are on one screen`, { timeout: 60000 }, async (t) => {
-    const { page, problems } = await startGame(t, viewport);
+    const { page, problems, outcome } = await startGame(t, viewport);
     const at = await layout(page);
     t.diagnostic(JSON.stringify(at));
     assert.equal(at.pageScroll, 0);
@@ -99,12 +100,22 @@ for (const [name, viewport] of [
     assert.equal(new Set(tiles.map(([top]) => Math.round(top))).size, 1, 'The rack is one row');
     assert.ok(tiles.every(([, width]) => width >= 32), `Rack tiles are ${tiles[0][1]}px wide`);
     assert.deepEqual(problems, []);
-    t.passed = true;
+    outcome.passed = true;
   });
 }
 
+test('With hardly any room the board opens zoomed in, and the rack and Play stay on screen', { timeout: 60000 }, async (t) => {
+  const { page, problems, outcome } = await startGame(t, { width: 360, height: 540 });
+  const at = await layout(page);
+  t.diagnostic(JSON.stringify(at));
+  assert.ok(at.cell >= 20, `Squares are ${at.cell}px`);
+  assert.ok(at.view.bottom <= at.rack.top && at.play.bottom <= at.window.height);
+  assert.deepEqual(problems, []);
+  outcome.passed = true;
+});
+
 test('Two fingers zoom the board and nothing else, and one finger moves it', { timeout: 60000 }, async (t) => {
-  const { page, problems } = await startGame(t, { width: 390, height: 664 });
+  const { page, problems, outcome } = await startGame(t, { width: 390, height: 664 });
   const start = await layout(page);
   await pinch(page, 80, 200);
   const zoomed = await layout(page);
@@ -134,11 +145,11 @@ test('Two fingers zoom the board and nothing else, and one finger moves it', { t
   assert.equal(out.cell, start.cell, 'Pinching in shows the whole board again');
   assert.equal(out.pageScale, 1);
   assert.deepEqual(problems, []);
-  t.passed = true;
+  outcome.passed = true;
 });
 
 test('The zoom buttons work, and a large board opens zoomed in on the start', { timeout: 60000 }, async (t) => {
-  const { page, problems } = await startGame(t, { width: 390, height: 664 });
+  const { page, problems, outcome } = await startGame(t, { width: 390, height: 664 });
   const start = await layout(page);
   assert.equal(await page.locator('#btn-zoom-out').isDisabled(), true);
   await page.locator('#btn-zoom-in').tap();
@@ -162,5 +173,5 @@ test('The zoom buttons work, and a large board opens zoomed in on the start', { 
   assert.ok(center.left >= big.view.left && center.right <= big.view.right && center.top >= big.view.top && center.bottom <= big.view.bottom,
     'The start is in view');
   assert.deepEqual(problems, []);
-  t.passed = true;
+  outcome.passed = true;
 });
