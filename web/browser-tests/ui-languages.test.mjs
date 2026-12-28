@@ -68,8 +68,9 @@ test('A Spanish browser gets the game in Spanish, from Home to a finished turn',
   assert.match(await text(page, '#modal-how-to-play'), /Coloca fichas en una línea/);
   await page.keyboard.press('Escape');
 
-  // Names of the word lists' languages stay in their own language, with the English name beside it.
-  const left = (await page.evaluate(() => window.cwUiLanguage.missing())).filter((m) => !/\((Spanish|French|German|Italian|Portuguese|Dutch|Polish|Swedish|Russian|Greek|Ukrainian|Mandarin|Cantonese)/.test(m) && m !== 'English');
+  // Names stay as they are: languages in their own language with the English name beside it, a font, a ready-made board.
+  const names = [/\((Spanish|French|German|Italian|Portuguese|Dutch|Polish|Swedish|Russian|Greek|Ukrainian|Mandarin|Cantonese)/, /^English$/, /^Atkinson Hyperlegible$/, /^\d+×\d+ .+ \([A-Z]{2}\)$/];
+  const left = (await page.evaluate(() => window.cwUiLanguage.missing())).filter((m) => !names.some((name) => name.test(m)));
   assert.deepEqual(left, [], 'English texts without a translation');
   assert.deepEqual(problems, []);
   outcome.passed = true;
