@@ -860,3 +860,218 @@ test('A quiet player keeps sending the relay a sign of life until they leave', a
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(keepalives(), count);
 });
+
+// The relay as a room sees it (signaling-server/server.go), with sockets a test can cut.
+class FakeRelay {
+  constructor() {
+    this.rooms = new Map(); // code -> { hostId, hostToken, peers: Map<peerId, socket> }
+    this.sockets = new Set();
+    this.isDown = false;
+    this.codes = 0;
+  }
+  factory() {
+    return () => {
+      const socket = { readyState: 0, code: null, peerId: null, isMute: false };
+      socket.close = () => this.drop(socket, false);
+      socket.send = (raw) => { if (socket.readyState === 1 && !socket.isMute) queueMicrotask(() => this.receive(socket, JSON.parse(raw))); };
+      queueMicrotask(() => {
+        if (this.isDown) {
+          this.drop(socket, true);
+          return;
+        }
+        socket.readyState = 1;
+        this.sockets.add(socket);
+        socket.onopen?.();
+      });
+      return socket;
+    };
+  }
+  deliver(socket, env) {
+    queueMicrotask(() => { if (socket.readyState === 1 && !socket.isMute) socket.onmessage?.({ data: JSON.stringify(env) }); });
+  }
+  receive(socket, env) {
+    if (socket.readyState !== 1) return;
+    if (env.type === 'create_room') {
+      const keeps = env.room && env.hostToken && !this.rooms.has(env.room);
+      const code = keeps ? env.room : `ROOM${10 + this.codes++}`;
+      const hostToken = keeps ? env.hostToken : `token-${code}`;
+      this.rooms.set(code, { hostId: env.peerId, hostToken, peers: new Map([[env.peerId, socket]]) });
+      Object.assign(socket, { code, peerId: env.peerId });
+      this.deliver(socket, { type: 'room_created', room: code, hostId: env.peerId, hostToken });
+    } else if (env.type === 'join_room') {
+      const room = this.rooms.get(env.room);
+      if (!room) return this.deliver(socket, { type: 'error', error: 'room not found' });
+      const current = room.peers.get(env.peerId);
+      const provesHost = env.peerId === room.hostId && env.hostToken === room.hostToken;
+      if (current && current !== socket) {
+        if (!provesHost) return this.deliver(socket, { type: 'error', error: 'peerId already active in room' });
+        this.deliver(current, { type: 'error', error: 'host connected from another page' });
+        this.leave(current);
+      } else if (!current && env.peerId === room.hostId && !provesHost) {
+        return this.deliver(socket, { type: 'error', error: 'host reclaim requires valid hostToken' });
+      }
+      if (current !== socket) for (const other of room.peers.values()) this.deliver(other, { type: 'peer_joined', peerId: env.peerId });
+      room.peers.set(env.peerId, socket);
+      this.rooms.set(env.room, room);
+      Object.assign(socket, { code: env.room, peerId: env.peerId });
+      this.deliver(socket, { type: 'room_joined', room: env.room, peerId: env.peerId, hostId: room.hostId, peers: [...room.peers.keys()] });
+    } else if (env.type === 'relay') {
+      const target = this.rooms.get(socket.code)?.peers.get(env.target);
+      if (target) this.deliver(target, { ...env, peerId: socket.peerId });
+    }
+    return undefined;
+  }
+  leave(socket) {
+    const room = this.rooms.get(socket.code);
+    if (room?.peers.get(socket.peerId) !== socket) return;
+    room.peers.delete(socket.peerId);
+    for (const other of room.peers.values()) this.deliver(other, { type: 'peer_left', peerId: socket.peerId });
+    if (room.peers.size === 0) this.rooms.delete(socket.code);
+  }
+  /** Ends a connection. [tellPlayer] is what a real socket does when the network, not the page, ends it. */
+  drop(socket, tellPlayer = true) {
+    if (socket.readyState === 3) return;
+    socket.readyState = 3;
+    this.sockets.delete(socket);
+    this.leave(socket);
+    if (tellPlayer) queueMicrotask(() => socket.onclose?.());
+  }
+  restart() {
+    this.rooms.clear();
+    for (const socket of [...this.sockets]) this.drop(socket);
+  }
+}
+
+async function startRelayRoom() {
+  const relay = new FakeRelay();
+  const quick = { webSocketFactory: relay.factory(), reconnectDelaysMs: [0, 10], rejoinTimeoutMs: 200, hostAwayLobbyMs: 300 };
+  const table = { turn: 0 };
+  const hostOptions = {
+    ...quick,
+    onHostStartMatch: async () => ({ ok: true }),
+    onHostGetSeatState: (seat) => ({ seat, turn: table.turn }),
+    onHostSeatAction: async () => { table.turn++; return { ok: true }; }
+  };
+  const host = new CwMultiplayerManager(hostOptions);
+  const { roomCode } = await host.hostRoom({ displayName: 'Hanna' });
+  const seen = { started: [], states: [], errors: [], lobbies: 0 };
+  const guest = new CwMultiplayerManager({
+    ...quick,
+    onMatchStarted: (m) => seen.started.push(m),
+    onStateSync: (state) => seen.states.push(state),
+    onBackToLobby: () => { seen.lobbies++; },
+    onError: (e) => seen.errors.push(e)
+  });
+  await guest.joinRoom({ roomCode, displayName: 'Gus' });
+  const isEncrypted = (h = host) => guest.peerKeys.has(guest.hostPeerId) && h.peerKeys.has(guest.peerId) && guest.safetyCode === h.safetyCode;
+  assert.equal(await waitFor(() => isEncrypted()), true);
+  /** Both can play on: the guest's next move reaches the host, and the result comes back encrypted. */
+  const assertPlaysOn = async (h = host) => {
+    assert.equal(await waitFor(() => !guest.isWaitingForConnection() && !h.isWaitingForConnection() && isEncrypted(h)), true);
+    const turn = table.turn;
+    assert.deepEqual(await guest.sendGuestAction({ type: 'PASS' }), { ok: true });
+    assert.equal(await waitFor(() => seen.states.at(-1)?.turn === turn + 1), true, 'The move comes back');
+    assert.equal(guest.status, 'IN_MATCH');
+  };
+  return { relay, host, hostOptions, guest, seen, table, roomCode, assertPlaysOn };
+}
+
+test('A dropped connection comes back by itself, for the guest, the host and both after a relay restart', async () => {
+  const { relay, host, guest, seen, table, roomCode, assertPlaysOn } = await startRelayRoom();
+  await host.startMatch();
+  assert.equal(await waitFor(() => seen.started.length === 1), true);
+  await assertPlaysOn();
+
+  // The guest's connection drops, and the first tries fail too.
+  relay.isDown = true;
+  relay.drop(guest.ws);
+  assert.equal(await waitFor(() => guest.reconnecting && guest.reconnectTries > 2), true);
+  assert.equal(guest.status, 'IN_MATCH', 'The match stays on screen');
+  assert.equal((await guest.sendGuestAction({ type: 'PASS' })).ok, false, 'A move is refused, not lost');
+  relay.isDown = false;
+  await assertPlaysOn();
+  assert.equal(guest.mySeatIndex, 1);
+
+  // The host's connection drops. The guest waits for them.
+  relay.isDown = true;
+  relay.drop(host.ws);
+  assert.equal(await waitFor(() => guest.hostAway), true);
+  assert.equal(guest.status, 'IN_MATCH');
+  table.turn++; // The host can play on alone, and the guest hears about it afterwards
+  relay.isDown = false;
+  assert.equal(await waitFor(() => seen.states.at(-1)?.turn === table.turn), true);
+  await assertPlaysOn();
+  assert.equal(host.roomCode, roomCode);
+
+  // The relay restarts and forgets every room.
+  relay.restart();
+  await new Promise((r) => setTimeout(r, 0)); // Both pages hear that their connection closed
+  await assertPlaysOn();
+  assert.equal(host.roomCode, roomCode);
+  assert.equal(guest.roomCode, roomCode);
+
+  // A connection that died without a word is found out when the page is looked at again.
+  const [deadSocket, goodSocket] = [guest.ws, host.ws];
+  deadSocket.isMute = true;
+  host.checkConnection();
+  guest.checkConnection();
+  assert.equal(await waitFor(() => guest.ws && guest.ws !== deadSocket), true);
+  await assertPlaysOn();
+  assert.equal(host.ws, goodSocket, 'A healthy connection stays');
+  assert.deepEqual(seen.errors, []);
+  assert.equal(seen.lobbies, 0);
+  host.leaveRoom();
+  guest.leaveRoom();
+});
+
+test('A host who reloads the page gets the room and its match back, and the old page stops', async () => {
+  const { host, hostOptions, guest, seen, roomCode, assertPlaysOn } = await startRelayRoom();
+  await host.startMatch();
+  assert.equal(await waitFor(() => seen.started.length === 1), true);
+  const saved = JSON.parse(JSON.stringify(host.getHostSnapshot()));
+  assert.equal(guest.getHostSnapshot(), null);
+
+  // The new page opens before the relay has noticed that the old one is gone.
+  const errors = [];
+  host.callbacks.onError = (e) => errors.push(e);
+  const reloaded = new CwMultiplayerManager(hostOptions);
+  await reloaded.resumeHosting(saved, true);
+  await assertPlaysOn(reloaded);
+  assert.equal(reloaded.roomCode, roomCode);
+  assert.equal(await waitFor(() => host.status === 'DISCONNECTED'), true);
+  assert.match(errors.join(), /another page/);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(host.status, 'DISCONNECTED', 'The two pages do not fight over the room');
+
+  // Back again, but without the match: everyone meets in the lobby.
+  const again = new CwMultiplayerManager(hostOptions);
+  await again.resumeHosting(JSON.parse(JSON.stringify(reloaded.getHostSnapshot())), false);
+  assert.equal(await waitFor(() => guest.status === 'LOBBY' && seen.lobbies === 1), true);
+  assert.equal(await waitFor(() => again.getLobbyView().seats.length === 2), true);
+  again.leaveRoom();
+  assert.equal(await waitFor(() => guest.status === 'DISCONNECTED'), true, 'Leaving on purpose closes the room at once');
+  assert.match(seen.errors.at(-1), /host left/i);
+});
+
+test('A lobby closes when its host stays away, and a missed match ends in the lobby', async () => {
+  const { relay, host, guest, seen } = await startRelayRoom();
+  await guest.toggleReady();
+  await host.startMatch();
+  assert.equal(await waitFor(() => seen.started.length === 1), true);
+  // The host goes back to the lobby while the guest is away.
+  relay.isDown = true;
+  relay.drop(guest.ws);
+  assert.equal(await waitFor(() => host.humanPeers.some((p) => !p.connected)), true);
+  await host.returnToLobby();
+  relay.isDown = false;
+  assert.equal(await waitFor(() => guest.status === 'LOBBY' && !guest.reconnecting && host.getLobbyView().seats.length === 2), true);
+  assert.equal(seen.lobbies, 1);
+
+  relay.isDown = true;
+  relay.drop(host.ws);
+  assert.equal(await waitFor(() => guest.hostAway), true);
+  assert.equal(guest.status, 'LOBBY', 'It waits a while first');
+  assert.equal(await waitFor(() => guest.status === 'DISCONNECTED'), true);
+  assert.match(seen.errors.at(-1), /host left/i);
+  host.leaveRoom();
+});

@@ -16,6 +16,7 @@
   let matchIsHosted = false;
   // True while matchState is a match of the multiplayer room this browser is in, as host or guest.
   let matchIsFromRoom = false;
+  let roomWaitShown = '';
   let draftPlacements = []; // [{ x, y, tileId, blank }]
   let peelSelectedCoords = []; // [{ x, y }] for DAILY_BOARD_CLEAR
   let selectedRackTileId = null;
@@ -108,10 +109,15 @@
   const STORAGE_PINNED_RULESETS = 'cw-pinned-rulesets';
   const STORAGE_ACTIVE_MATCH = 'cw-active-match';
   const STORAGE_ROOM_SEAT = 'cw-room-seat';
+  const STORAGE_HOSTED_ROOM = 'cw-hosted-room';
+  const STORAGE_ROOM_TAB = 'cw-room-tab';
+  const HOSTED_ROOM_MAX_AGE_MS = 60 * 60 * 1000; // As long as the relay keeps a quiet room
   const STORAGE_DAILY_PROGRESS = 'cw-daily-progress';
   let customRulesets = [];
   let pinnedRulesetIds = new Set();
   let activeMatchJournal = null;
+  // The same record for a match that this browser hosts in a room. It is kept with the room, not as the saved game.
+  let hostedMatchJournal = null;
   let savedActiveMatch = null;
   let savedMatchError = '';
   let dailyProgressByDate = {};
@@ -231,16 +237,18 @@
 
   // Records one replayable step of the current match. AI choices travel with the step that made them.
   function journalStep(step, res) {
-    if (!activeMatchJournal) return;
+    const journal = activeMatchJournal || hostedMatchJournal;
+    if (!journal) return;
     const decisions = Array.isArray(res?.decisions) ? res.decisions : [];
-    activeMatchJournal.actions.push(decisions.length ? { ...step, decisions } : step);
+    journal.actions.push(decisions.length ? { ...step, decisions } : step);
   }
 
   let unsavedTickMs = 0;
 
   function journalTick(deltaMs, res) {
-    if (!activeMatchJournal) return;
-    const actions = activeMatchJournal.actions;
+    const journal = activeMatchJournal || hostedMatchJournal;
+    if (!journal) return;
+    const actions = journal.actions;
     const last = actions[actions.length - 1];
     if (last?.kind === 'TICK' && last.deltaMs === deltaMs) {
       last.count += 1;
@@ -251,7 +259,170 @@
     // Clocks tick up to four times a second; storing every few seconds (and on leaving the page) is enough.
     unsavedTickMs += deltaMs;
     if (unsavedTickMs >= 5000 || res?.state?.status === 'FINISHED') {
-      updateActiveMatchJournalSummary(res.state);
+      if (activeMatchJournal) {
+        updateActiveMatchJournalSummary(res.state);
+      } else {
+        unsavedTickMs = 0;
+        saveHostedRoom();
+      }
+    }
+  }
+
+  // ---- Coming back to a room after a reload ----
+  // This tab remembers which room it is in. The host's browser also keeps the room and its match, because
+  // nobody else has them.
+
+  function readJson(storage, key) {
+    try {
+      return JSON.parse(storage.getItem(key) || 'null');
+    } catch {
+      return null;
+    }
+  }
+
+  function saveHostedRoom() {
+    const room = mp?.getHostSnapshot?.();
+    if (!room) return;
+    try {
+      localStorage.setItem(STORAGE_HOSTED_ROOM, JSON.stringify({ savedAt: Date.now(), room, journal: hostedMatchJournal }));
+    } catch {}
+  }
+
+  function loadHostedRoom() {
+    const saved = readJson(localStorage, STORAGE_HOSTED_ROOM);
+    const isUsable = saved?.room?.roomCode && saved.room.hostToken && Array.isArray(saved.room.humanPeers) &&
+      Date.now() - Number(saved.savedAt) < HOSTED_ROOM_MAX_AGE_MS;
+    return isUsable ? saved : null;
+  }
+
+  function rememberRoomInTab() {
+    if (!mp?.isActive() || mp.transportMode !== 'RELAY') return;
+    try {
+      window.sessionStorage.setItem(STORAGE_ROOM_TAB, JSON.stringify({
+        role: mp.role, roomCode: mp.roomCode, displayName: mp.displayName, relayUrl: mp.relayUrl
+      }));
+    } catch {}
+    saveHostedRoom();
+  }
+
+  /** This tab is done with its room. [alsoHosted] is false while another page of this browser has the room open. */
+  function forgetRoom(alsoHosted) {
+    hostedMatchJournal = null;
+    try {
+      window.sessionStorage.removeItem(STORAGE_ROOM_TAB);
+    } catch {}
+    if (!alsoHosted) return;
+    try {
+      localStorage.removeItem(STORAGE_HOSTED_ROOM);
+    } catch {}
+  }
+
+  /** After a reload, puts this tab back into the room it was in. */
+  async function returnToRoomAfterReload() {
+    let tab = null;
+    try {
+      tab = readJson(window.sessionStorage, STORAGE_ROOM_TAB);
+    } catch {}
+    if (!tab?.roomCode || !mp) return false;
+    if (tab.role === 'HOST') {
+      const saved = loadHostedRoom();
+      if (saved?.room.roomCode !== tab.roomCode) return false;
+      await reopenHostedRoom(saved);
+      return true;
+    }
+    try {
+      await mp.joinRoom({ roomCode: tab.roomCode, displayName: tab.displayName, relayUrl: tab.relayUrl });
+      if (mp.status === 'LOBBY') openRoomLobby();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function showBoardLoading(message) {
+    el('board-loading')?.classList.remove('hidden');
+    el('board-grid')?.classList.add('hidden');
+    el('gridlock-stage')?.classList.add('hidden');
+    el('practice-stage')?.classList.add('hidden');
+    el('board-frame')?.classList.remove('hidden');
+    setLoadingMessage(message);
+  }
+
+  /** Starts [saved] again in the engine and plays every recorded step. Returns the state it leads to. */
+  async function replaySavedMatch(saved) {
+    const cfg = savedMatchConfig(saved);
+    forgetCustomDictionaries();
+    const lang = cfg.language || 'en';
+    if (normalizeModeId(cfg.gameMode) !== 'THEME_MODE') {
+      await ensureLanguageLoaded(lang);
+      if (normalizeModeId(cfg.gameMode) === 'STANDARD' && cfg.preset === 'BILINGUAL_EN_ES' && (lang === 'en' || lang === 'es')) {
+        await ensureLanguageLoaded(lang === 'en' ? 'es' : 'en');
+      }
+      if (cfg.customRuleset) {
+        try {
+          const parsedCustom = typeof cfg.customRuleset === 'string' ? JSON.parse(cfg.customRuleset) : cfg.customRuleset;
+          const extraLangs = Array.isArray(parsedCustom?.languageCodes) ? parsedCustom.languageCodes : [];
+          for (const extra of extraLangs) {
+            if (extra && extra !== lang) await ensureLanguageLoaded(extra);
+          }
+        } catch {}
+      }
+    }
+
+    const startRes = callJson(wasm.startMode, JSON.stringify(cfg));
+    if (!startRes.ok) {
+      throw new Error(startRes.error || 'Could not restore saved game');
+    }
+    let restoredState = startRes.state;
+    for (const step of (saved.actions || [])) {
+      const stepRes = callJson(wasm.replayStep, JSON.stringify(step));
+      if (!stepRes.ok) {
+        throw new Error(stepRes.error || 'Saved game step could not be replayed');
+      }
+    }
+    const finalStateRes = callJson(wasm.getState);
+    if (finalStateRes.ok && finalStateRes.state) {
+      restoredState = finalStateRes.state;
+    }
+    return restoredState;
+  }
+
+  /** Brings back a room this browser hosted, with its match when that can be replayed. */
+  async function reopenHostedRoom(saved) {
+    let state = null;
+    if (saved.room.status === 'IN_MATCH' && saved.journal?.config) {
+      setActiveScreen('match');
+      showBoardLoading('Reopening your room…');
+      try {
+        state = await replaySavedMatch(saved.journal);
+      } catch {}
+      el('board-loading')?.classList.add('hidden');
+    }
+    activeMatchJournal = null;
+    hostedMatchJournal = state ? { ...saved.journal, actions: [...saved.journal.actions] } : null;
+    matchIsHosted = false;
+    if (state) {
+      matchState = state;
+      matchIsFromRoom = true;
+      activeCustomDictFile = null;
+      activeMatchConfig = { ...(saved.journal.activeMatchConfig || saved.journal.config) };
+      // Its result, if it has one, was counted before the reload.
+      lastRecordedFinishKey = state.status === 'FINISHED' ? finishKey(state) : null;
+      clearTransientTurnUi();
+    }
+    await mp.resumeHosting(saved.room, Boolean(state));
+    if (state) {
+      const hostState = callJson(wasm.getStateForSeat, 0);
+      if (hostState.ok) matchState = hostState.state;
+      renderAll();
+      maybeRunAiTurn();
+      ensureTickerRunning();
+    } else {
+      setActiveScreen('home');
+      openRoomLobby();
+      if (saved.room.status === 'IN_MATCH') {
+        appendChatMessage({ sender: 'Room', text: 'The room is back, but its game could not be restored. Start a new one when everyone is here.' });
+      }
     }
   }
 
@@ -1894,7 +2065,20 @@
   }
 
   /** The Continue card on Home: the live game in memory, or the one saved before a reload. */
+  /** Offers the room this browser hosted when its tab was closed, or its connection never came back. */
+  function renderHostedRoomCard() {
+    const card = el('home-room-card');
+    if (!card) return;
+    const saved = mp?.isActive() ? null : loadHostedRoom();
+    card.classList.toggle('hidden', !saved);
+    if (!saved) return;
+    el('home-room-title').textContent = `Your room ${saved.room.roomCode}`;
+    const players = saved.room.humanPeers.filter((p) => !p.isHost).map((p) => p.displayName);
+    el('home-room-sub').textContent = players.length ? `With ${players.join(', ')}` : 'Nobody had joined yet';
+  }
+
   function renderResumeCard() {
+    renderHostedRoomCard();
     const resumeSec = el('home-resume-section');
     const discardBtn = el('btn-home-resume-discard');
     if (resumeSec) {
@@ -2226,9 +2410,13 @@
     }
   }
 
+  function finishKey(state) {
+    return `${state.rulesetName}|${state.turnNumber}|${(state.seats || []).map((s) => s.score).join(',')}`;
+  }
+
   function recordFinishedMatchStats(state) {
     if (!state || state.status !== 'FINISHED') return;
-    const key = `${state.rulesetName}|${state.turnNumber}|${(state.seats || []).map((s) => s.score).join(',')}`;
+    const key = finishKey(state);
     if (lastRecordedFinishKey === key) return;
     lastRecordedFinishKey = key;
 
@@ -2661,6 +2849,9 @@
         // This match can't be saved, so keep the earlier saved game for later.
         activeMatchJournal = null;
       }
+      hostedMatchJournal = isMultiplayerHostStart && isPersistableMode(normalizedConfig.gameMode)
+        ? { version: 1, config: payload, activeMatchConfig: { ...activeMatchConfig }, actions: [] }
+        : null;
 
       el('board-loading').classList.add('hidden');
       setCommentary(null, defaultModeWelcome(matchState));
@@ -4756,8 +4947,13 @@
     populateHistoryListElement(el('modal-history-list'));
   }
 
+  // A guest's moves go to the host, so they have to wait while either of them is reconnecting.
+  function isWaitingForRoom() {
+    return isLiveMultiplayerGuest() && Boolean(mp.isWaitingForConnection?.());
+  }
+
   function canHumanAct() {
-    if (!matchState || matchState.status !== 'IN_PROGRESS' || aiBusy || hasLostHostedMatch()) return false;
+    if (!matchState || matchState.status !== 'IN_PROGRESS' || aiBusy || hasLostHostedMatch() || isWaitingForRoom()) return false;
     if (matchState.special?.awaitingDraftPick) return false;
     if (matchState.simultaneousPlay) return true;
     if (mp && mp.isActive() && mp.status === 'IN_MATCH') {
@@ -5212,6 +5408,12 @@
       textEl.textContent = 'You are no longer connected to this match.';
       return;
     }
+    if (isWaitingForRoom()) {
+      textEl.textContent = mp.hostAway
+        ? 'The host lost their connection. The game goes on when they are back.'
+        : 'Connection lost. Taking you back to the game…';
+      return;
+    }
     if (matchState.modeFamily === 'DAILY_BOARD_CLEAR') {
       if (!peelSelectedCoords.length) {
         textEl.textContent = 'Click tiles on the board forming a valid horizontal or vertical word to peel them.';
@@ -5409,6 +5611,8 @@
     }
 
     if (isLiveMultiplayerHost()) {
+      journalStep({ kind: 'ACTION', seatIndex: seatIdx, action: actionObj }, res);
+      saveHostedRoom();
       draftPlacements = [];
       swapMode = false;
       giftMode = false;
@@ -5540,6 +5744,8 @@
           msg = res.rationale || `${res.speaker}: ${appliedAction}`;
         }
         if (isLiveMultiplayerHost()) {
+          journalStep({ kind: 'AI_TURN', budgetMs: 1100 }, res);
+          saveHostedRoom();
           await mp.broadcastAllSeatStates(msg);
         } else {
           const aiSeat = matchState?.activeSeatIndex;
@@ -5796,7 +6002,11 @@
     mp = new window.CwMultiplayerManager({
       seatTokenStore,
       onStatusChange: (st) => {
+        rememberRoomInTab();
         if (st.status === 'DISCONNECTED') {
+          roomWaitShown = '';
+          // After a connection that never came back, the room may still be there to return to.
+          if (st.detail !== 'Disconnected from room.') forgetRoom(st.role === 'HOST' || st.detail === 'Left room');
           const boardWasRooms = matchIsFromRoom;
           matchIsFromRoom = false;
           if (matchIsHosted) handleLostHostedMatch(st.roomCode);
@@ -5814,7 +6024,18 @@
             : st.transportMode === 'LOCAL_TAB'
               ? 'Local Tabs'
               : 'Live WebSocket Relay';
-          pill.textContent = `Room ${st.roomCode || '…'} · ${roleLbl}`;
+          const waiting = st.reconnecting ? 'Reconnecting…' : st.hostAway ? 'Waiting for the host…' : '';
+          pill.textContent = `Room ${st.roomCode || '…'} · ${waiting || roleLbl}`;
+          pill.classList.toggle('is-waiting', Boolean(waiting));
+          if (waiting !== roomWaitShown) {
+            // The buttons and the hint below the board follow the connection too.
+            roomWaitShown = waiting;
+            if (st.detail) announceToScreenReader(st.detail);
+            if (matchState && matchIsFromRoom) {
+              updateActionButtons();
+              refreshPreview();
+            }
+          }
           pill.classList.remove('hidden');
           sidePanel.classList.remove('hidden');
           el('mp-panel-code').textContent = st.roomCode || '';
@@ -5830,6 +6051,7 @@
       },
       onLobbyUpdate: () => {
         renderMultiplayerModal();
+        saveHostedRoom();
       },
       onHostStartMatch: async (fullConfig) => {
         return await startModeSession(fullConfig, true);
@@ -5840,6 +6062,10 @@
       },
       onHostSeatAction: async (seatIndex, actionObj) => {
         const res = callJson(wasm.applySeatAction, seatIndex, JSON.stringify(actionObj));
+        if (res.ok) {
+          journalStep({ kind: 'ACTION', seatIndex, action: actionObj }, res);
+          saveHostedRoom();
+        }
         return res;
       },
       onMatchStarted: ({ state }) => {
@@ -5859,6 +6085,8 @@
         }
       },
       onBackToLobby: () => {
+        hostedMatchJournal = null;
+        saveHostedRoom();
         // The finished board stays behind the lobby, with a button that reopens it.
         if (matchState?.status === 'FINISHED') renderAll();
         openRoomLobby();
@@ -7879,49 +8107,11 @@
       if (!confirmLeavingRoom()) return false;
       try {
         setActiveScreen('match');
-        el('board-loading')?.classList.remove('hidden');
-        el('board-grid')?.classList.add('hidden');
-        el('gridlock-stage')?.classList.add('hidden');
-        el('practice-stage')?.classList.add('hidden');
-        el('board-frame')?.classList.remove('hidden');
-        setLoadingMessage('Restoring saved game…');
-
+        showBoardLoading('Restoring saved game…');
         const cfg = savedMatchConfig(saved);
-        forgetCustomDictionaries();
-        const lang = cfg.language || 'en';
-        if (normalizeModeId(cfg.gameMode) !== 'THEME_MODE') {
-          await ensureLanguageLoaded(lang);
-          if (normalizeModeId(cfg.gameMode) === 'STANDARD' && cfg.preset === 'BILINGUAL_EN_ES' && (lang === 'en' || lang === 'es')) {
-            await ensureLanguageLoaded(lang === 'en' ? 'es' : 'en');
-          }
-          if (cfg.customRuleset) {
-            try {
-              const parsedCustom = typeof cfg.customRuleset === 'string' ? JSON.parse(cfg.customRuleset) : cfg.customRuleset;
-              const extraLangs = Array.isArray(parsedCustom?.languageCodes) ? parsedCustom.languageCodes : [];
-              for (const extra of extraLangs) {
-                if (extra && extra !== lang) await ensureLanguageLoaded(extra);
-              }
-            } catch {}
-          }
-        }
-
-        const startRes = callJson(wasm.startMode, JSON.stringify(cfg));
-        if (!startRes.ok) {
-          throw new Error(startRes.error || 'Could not restore saved game');
-        }
-        let restoredState = startRes.state;
-        for (const step of (saved.actions || [])) {
-          const stepRes = callJson(wasm.replayStep, JSON.stringify(step));
-          if (!stepRes.ok) {
-            throw new Error(stepRes.error || 'Saved game step could not be replayed');
-          }
-        }
-        const finalStateRes = callJson(wasm.getState);
-        if (finalStateRes.ok && finalStateRes.state) {
-          restoredState = finalStateRes.state;
-        }
-
+        const restoredState = await replaySavedMatch(saved);
         if (mp && mp.isActive()) mp.leaveRoom();
+        hostedMatchJournal = null;
         stopTicker();
         savedMatchError = '';
         activeCustomDictFile = null;
@@ -7980,7 +8170,13 @@
     });
     window.addEventListener?.('pagehide', () => {
       if (activeMatchJournal && unsavedTickMs > 0) updateActiveMatchJournalSummary(matchState);
+      else if (hostedMatchJournal) saveHostedRoom();
     });
+    // A phone that was asleep or in another app comes back with a connection that may be dead.
+    document.addEventListener?.('visibilitychange', () => {
+      if (document.visibilityState === 'visible') mp?.checkConnection?.();
+    });
+    window.addEventListener?.('online', () => mp?.checkConnection?.());
     // Closing the page ends a live room, and the guests lose the game when the host does it.
     window.addEventListener?.('beforeunload', (ev) => {
       if (!mp?.isActive()) return;
@@ -8690,6 +8886,15 @@
         el('mp-error-box').classList.remove('hidden');
       }
     });
+    el('btn-home-room-reopen')?.addEventListener('click', () => {
+      const saved = loadHostedRoom();
+      if (saved) reopenHostedRoom(saved);
+      else renderHostedRoomCard();
+    });
+    el('btn-home-room-close')?.addEventListener('click', () => {
+      forgetRoom(true);
+      renderHostedRoomCard();
+    });
     el('btn-mp-leave').addEventListener('click', () => {
       mp.leaveRoom();
       closeModal('modal-multiplayer');
@@ -8811,7 +9016,7 @@
     await loadManifestCatalog();
     // Pre-warm default lexicon so 1-tap Quick Play and Word Lookup are instant
     await ensureLanguageLoaded(lastMatchConfig.language || 'en').catch(() => {});
-    checkInviteUrlParams();
+    if (!await returnToRoomAfterReload()) checkInviteUrlParams();
   }
 
   if (window.cwWasm) {

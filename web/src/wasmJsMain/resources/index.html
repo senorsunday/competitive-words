@@ -103,6 +103,18 @@
             <span class="launcher-chevron" aria-hidden="true">›</span>
           </button>
 
+          <!-- A room this browser hosted and lost, for example because its tab was closed -->
+          <div id="home-room-card" class="m3-card m3-card-tonal room-card hidden">
+            <div class="resume-card-copy">
+              <div id="home-room-title" class="resume-title">Your room</div>
+              <div id="home-room-sub" class="resume-scores"></div>
+            </div>
+            <div class="resume-card-actions">
+              <button id="btn-home-room-close" type="button" class="btn btn-outlined btn-sm">Close room</button>
+              <button id="btn-home-room-reopen" type="button" class="btn btn-tonal btn-sm">Reopen</button>
+            </div>
+          </div>
+
           <div id="home-resume-section" class="home-section hidden">
             <div class="section-header-row">
               <h2 class="section-title">Continue</h2>

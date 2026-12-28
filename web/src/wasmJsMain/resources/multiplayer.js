@@ -251,6 +251,14 @@
     });
   }
 
+  // Waits between tries to get back into a room. The last one repeats, so a player has about ten minutes.
+  const RECONNECT_DELAYS_MS = [0, 1000, 2000, 4000, 8000, 10000];
+  const MAX_RECONNECT_TRIES = 60;
+  const REJOIN_TIMEOUT_MS = 8000;
+  const HOST_AWAY_LOBBY_MS = 120000;
+  // The relay's word for: this seat now belongs to another page of the same host.
+  const HOST_ELSEWHERE_ERROR = 'host connected from another page';
+
   function subtleCrypto() {
     if (typeof crypto !== 'undefined' && crypto && crypto.subtle) return crypto.subtle;
     return null;
@@ -275,6 +283,9 @@
       this.iceGatherTimeoutMs = typeof options.iceGatherTimeoutMs === 'number' ? options.iceGatherTimeoutMs : 4500;
       this.enableEncryption = options.enableEncryption !== false;
       this.relayKeepaliveMs = typeof options.relayKeepaliveMs === 'number' ? options.relayKeepaliveMs : RELAY_KEEPALIVE_MS;
+      this.reconnectDelaysMs = options.reconnectDelaysMs || RECONNECT_DELAYS_MS;
+      this.rejoinTimeoutMs = options.rejoinTimeoutMs || REJOIN_TIMEOUT_MS;
+      this.hostAwayLobbyMs = options.hostAwayLobbyMs || HOST_AWAY_LOBBY_MS;
       // Remembers a guest's seat token per room, so a page reload can still take the seat back.
       this.seatTokenStore = options.seatTokenStore || new Map();
       this.callbacks = {
@@ -350,6 +361,20 @@
       this.localChannel = null;
       this.localJoinTimer = null;
       this.keepaliveTimer = null;
+
+      // Coming back after a dropped connection (relay rooms only)
+      this.reconnecting = false; // This player's own connection is down and being restored
+      this.reconnectTries = 0;
+      this.reconnectTimer = null;
+      this.probeTimer = null;
+      this.hostAway = false; // Guest only: the host's connection is down
+      this.hostAwayTimer = null;
+      this.reclaimTimer = null;
+    }
+
+    /** True while moves can't reach the room: this player or the room's host is reconnecting. */
+    isWaitingForConnection() {
+      return this.isActive() && (this.reconnecting || this.hostAway);
     }
 
     isActive() {
@@ -516,6 +541,8 @@
         safetyCode: this.safetyCode,
         encrypted: enc.encrypted,
         encryptionStatus: enc.encryptionStatus,
+        reconnecting: this.reconnecting,
+        hostAway: this.hostAway,
         detail
       });
     }
@@ -1244,9 +1271,229 @@
           if (this._activeAttempt === attempt) this._activeAttempt = null;
           settleFail(new Error('WebSocket closed before joining room'));
           attempt.active = false;
-          this.setStatus('DISCONNECTED', wasActive ? 'Disconnected from room.' : '');
+          if (wasActive) this.beginReconnect();
+          else this.setStatus('DISCONNECTED', '');
         };
       });
+    }
+
+    // ---- Coming back after a dropped connection ----
+    // The match stays on screen while the player's browser tries to get back into the room. The host shows the
+    // relay its secret token and keeps its code; a guest joins again and shows the host its seat token.
+
+    beginReconnect() {
+      if (this.reconnecting) return;
+      this.reconnecting = true;
+      this.reconnectTries = 0;
+      this.stopWaitingForHost();
+      clearTimeout(this.probeTimer);
+      this.probeTimer = null;
+      this.setStatus(this.status, 'Connection lost. Reconnecting…');
+      this.scheduleReconnect();
+    }
+
+    scheduleReconnect() {
+      clearTimeout(this.reconnectTimer);
+      if (this.reconnectTries >= MAX_RECONNECT_TRIES) {
+        this.leaveRoomSilentlyKeepingCode();
+        return;
+      }
+      const delay = this.reconnectDelaysMs[Math.min(this.reconnectTries, this.reconnectDelaysMs.length - 1)];
+      this.reconnectTries++;
+      this.reconnectTimer = setTimeout(() => this.tryReconnect(), delay);
+      this.reconnectTimer.unref?.();
+    }
+
+    /** Ends the room for this player, who can still see the code to try by hand. */
+    leaveRoomSilentlyKeepingCode() {
+      const { roomCode } = this;
+      this.leaveRoom(true);
+      this.roomCode = roomCode;
+      this.setStatus('DISCONNECTED', 'Disconnected from room.');
+    }
+
+    /** One try. Any failure, an error from the relay included, leads to the next one. */
+    tryReconnect() {
+      clearTimeout(this.reconnectTimer);
+      if (!this.reconnecting) return;
+      this.dropSocket();
+      const attempt = { id: this._connectSeq, active: true, settled: true, socket: null };
+      this._activeAttempt = attempt;
+      const fail = () => {
+        if (!attempt.active) return;
+        attempt.active = false;
+        clearTimeout(attempt.timer);
+        this.dropSocket();
+        this.scheduleReconnect();
+      };
+      attempt.fail = fail;
+      let socket;
+      try {
+        socket = this.webSocketFactory(this.relayUrl);
+      } catch {
+        fail();
+        return;
+      }
+      attempt.socket = socket;
+      this.ws = socket;
+      attempt.timer = setTimeout(fail, this.rejoinTimeoutMs);
+      attempt.timer.unref?.();
+      socket.onopen = () => {
+        if (!attempt.active || this.ws !== socket) return;
+        // The relay may still hold a guest's dead connection, and its ID with it, so a guest gets a new ID.
+        if (this.role === 'GUEST') this.peerId = randomId('web');
+        this.sendJoin();
+      };
+      socket.onmessage = (event) => {
+        if (attempt.active && this.ws === socket) this.handleRawMessage(event.data, attempt);
+      };
+      socket.onerror = () => {};
+      socket.onclose = () => {
+        if (!attempt.active || this.ws !== socket) return;
+        if (this.reconnecting) {
+          fail();
+          return;
+        }
+        attempt.active = false;
+        this.stopRelayKeepalive();
+        this.ws = null;
+        if (this._activeAttempt === attempt) this._activeAttempt = null;
+        this.beginReconnect();
+      };
+    }
+
+    sendJoin() {
+      this.sendEnvelope({
+        type: 'join_room',
+        room: this.roomCode,
+        peerId: this.peerId,
+        ...(this.role === 'HOST' ? { hostToken: this.hostToken } : {})
+      });
+    }
+
+    dropSocket() {
+      const socket = this.ws;
+      this.ws = null;
+      this.stopRelayKeepalive();
+      if (!socket) return;
+      socket.onopen = null;
+      socket.onmessage = null;
+      socket.onerror = null;
+      socket.onclose = null;
+      try {
+        socket.close();
+      } catch {}
+    }
+
+    /** Back in the room: [peers] are the IDs the relay has in it now. */
+    async finishReconnect(attempt, peers) {
+      clearTimeout(attempt?.timer);
+      this.reconnecting = false;
+      this.reconnectTries = 0;
+      this.startRelayKeepalive(this.ws);
+      this.peerKeys.clear();
+      this.protectedPeers.clear();
+      if (this.role === 'HOST') {
+        this.hostPeerId = this.peerId;
+        // Each guest says hello again and is connected from then on.
+        for (const p of this.humanPeers) p.connected = p.isHost;
+        if (this.status === 'LOBBY') {
+          this.humanPeers = this.humanPeers.filter((p) => p.isHost || peers.includes(p.peerId));
+        }
+        this.setStatus(this.status, 'Connected again');
+        await this.broadcastLobbyState();
+        return;
+      }
+      if (!peers.includes(this.hostPeerId)) {
+        this.startWaitingForHost();
+        return;
+      }
+      this.setStatus(this.status, 'Connected again');
+      await this.sendHello();
+    }
+
+    /**
+     * Looks whether the connection still works, for a page that was in the background or a device that was
+     * offline: its socket can look open long after the relay is gone. Joining the room one is in only makes the
+     * relay answer.
+     */
+    checkConnection() {
+      if (this.transportMode !== TRANSPORT_MODES.RELAY || !this.isActive()) return;
+      if (this.reconnecting) {
+        // No need to sit out the wait: something just changed. An open try goes on.
+        if (!this._activeAttempt?.active) {
+          this.reconnectTries = 0;
+          this.tryReconnect();
+        }
+        return;
+      }
+      if (this.probeTimer || !this.ws || this.ws.readyState !== 1) return;
+      this.sendJoin();
+      this.probeTimer = setTimeout(() => {
+        this.probeTimer = null;
+        if (this._activeAttempt) this._activeAttempt.active = false;
+        this._activeAttempt = null;
+        this.dropSocket();
+        this.beginReconnect();
+      }, this.rejoinTimeoutMs);
+      this.probeTimer.unref?.();
+    }
+
+    startWaitingForHost() {
+      this.hostAway = true;
+      clearTimeout(this.hostAwayTimer);
+      this.setStatus(this.status, 'The host lost their connection. Waiting for them…');
+      // A match waits as long as the player likes. A lobby has nothing to wait for if the host doesn't return.
+      if (this.status !== 'LOBBY') return;
+      this.hostAwayTimer = setTimeout(() => this.closeAfterHostLeft(), this.hostAwayLobbyMs);
+      this.hostAwayTimer.unref?.();
+    }
+
+    stopWaitingForHost() {
+      clearTimeout(this.hostAwayTimer);
+      this.hostAwayTimer = null;
+      this.hostAway = false;
+    }
+
+    closeAfterHostLeft() {
+      this.leaveRoom(true);
+      this.setStatus('DISCONNECTED', 'Host closed the room');
+      this.callbacks.onError('The host left, so this room is closed.');
+    }
+
+    /** What the host's page needs to open this room again after a reload. */
+    getHostSnapshot() {
+      if (this.role !== 'HOST' || !this.isActive() || this.transportMode !== TRANSPORT_MODES.RELAY || !this.hostToken) {
+        return null;
+      }
+      return {
+        roomCode: this.roomCode,
+        hostToken: this.hostToken,
+        peerId: this.peerId,
+        displayName: this.displayName,
+        relayUrl: this.relayUrl,
+        status: this.status,
+        matchConfig: this.matchConfig,
+        aiFillCount: this.aiFillCount,
+        humanPeers: this.humanPeers,
+        matchSeats: this.matchSeats
+      };
+    }
+
+    /** Opens a room from [snapshot] again. [inMatch] says whether the page has the match back as well. */
+    async resumeHosting(snapshot, inMatch) {
+      this.leaveRoom(true);
+      const opSeq = ++this._connectSeq;
+      this.role = 'HOST';
+      for (const key of ['roomCode', 'hostToken', 'peerId', 'displayName', 'relayUrl', 'aiFillCount']) this[key] = snapshot[key];
+      this.hostPeerId = this.peerId;
+      this.matchConfig = { ...this.matchConfig, ...snapshot.matchConfig };
+      this.humanPeers = snapshot.humanPeers.map((p) => ({ ...p, connected: Boolean(p.isHost) }));
+      this.matchSeats = inMatch ? snapshot.matchSeats : [];
+      await this.initCryptoKeys();
+      if (opSeq !== this._connectSeq) return;
+      this.status = inMatch ? 'IN_MATCH' : 'LOBBY';
+      this.beginReconnect();
     }
 
     sendHello() {
@@ -1362,6 +1609,15 @@
 
       switch (env.type) {
         case 'room_created': {
+          if (this.reconnecting) {
+            // The relay had forgotten the room, for example in a restart. It normally gives the old code back.
+            const moved = env.room !== this.roomCode;
+            this.roomCode = env.room;
+            this.hostToken = env.hostToken || null;
+            await this.finishReconnect(attempt, []);
+            if (moved) this.callbacks.onError(`This room has a new code: ${env.room}. Send your friends the new invite link.`);
+            break;
+          }
           this.roomCode = env.room;
           this.hostToken = env.hostToken || null;
           this.hostPeerId = env.hostId || this.peerId;
@@ -1371,6 +1627,16 @@
           break;
         }
         case 'room_joined': {
+          if (this.probeTimer) {
+            clearTimeout(this.probeTimer); // The answer to checkConnection()
+            this.probeTimer = null;
+            break;
+          }
+          if (this.reconnecting) {
+            if (env.hostId) this.hostPeerId = env.hostId;
+            await this.finishReconnect(attempt, Array.isArray(env.peers) ? env.peers : []);
+            break;
+          }
           this.roomCode = env.room || this.roomCode;
           const peers = Array.isArray(env.peers) ? env.peers : [];
           const explicitHost = typeof env.hostId === 'string' && env.hostId.trim() ? env.hostId.trim() : null;
@@ -1389,6 +1655,7 @@
             break;
           }
           this.setStatus('LOBBY', `Joined room ${this.roomCode}`);
+          if (peers.length > 0 && !peers.includes(this.hostPeerId)) this.startWaitingForHost();
           // Send hello directly to the authoritative host (plaintext so host can receive our ECDH public key)
           await this.sendHello();
           if (attempt && !attempt.active) return;
@@ -1408,6 +1675,13 @@
               this.setStatus(this.status, 'Player connected');
               await this.broadcastLobbyState();
             }
+          } else if (this.role === 'GUEST' && env.peerId === this.hostPeerId && !this.reconnecting) {
+            // The host is back, on a new connection, so both sides need new keys.
+            this.peerKeys.delete(this.hostPeerId);
+            this.protectedPeers.delete(this.hostPeerId);
+            this.stopWaitingForHost();
+            this.setStatus(this.status, 'The host is back');
+            await this.sendHello();
           }
           break;
         }
@@ -1433,11 +1707,12 @@
                 system: true
               });
             }
+          } else if (leftId === this.hostPeerId && this.transportMode === TRANSPORT_MODES.RELAY) {
+            // A host who leaves on purpose says so first (room_closed). This one may be back in a moment.
+            this.startWaitingForHost();
           } else if (leftId === this.hostPeerId && this.status === 'LOBBY') {
             // The host's browser runs every match, so a lobby without its host can't start another one.
-            this.leaveRoom(true);
-            this.setStatus('DISCONNECTED', 'Host closed the room');
-            this.callbacks.onError('The host left, so this room is closed.');
+            this.closeAfterHostLeft();
           } else if (leftId === this.hostPeerId) {
             this.setStatus(this.status, 'Host disconnected');
             this.callbacks.onError('Host disconnected from the room.');
@@ -1468,6 +1743,21 @@
         }
         case 'error': {
           const msg = env.error || 'Relay server returned an error.';
+          if (msg === HOST_ELSEWHERE_ERROR) {
+            this.leaveRoom(true);
+            this.setStatus('DISCONNECTED', 'This room is open on another page.');
+            this.callbacks.onError('You opened this room on another page, so this one has stopped.');
+            break;
+          }
+          if (this.probeTimer) break; // checkConnection() decides by itself
+          if (this.reconnecting) {
+            if (this.role === 'HOST' && this.hostToken && /room (not found|expired)/i.test(msg)) {
+              this.sendEnvelope({ type: 'create_room', room: this.roomCode, peerId: this.peerId, hostToken: this.hostToken });
+            } else {
+              attempt?.fail?.();
+            }
+            break;
+          }
           this.callbacks.onError(msg);
           if (attempt?.settleFail) attempt.settleFail(new Error(msg));
           break;
@@ -1611,9 +1901,16 @@
           this.setStatus(this.status, `Connected to ${msg.hostName || 'Host'}`);
           // Sent only now, so the token travels encrypted.
           const seatToken = this.seatTokenStore.get(this.roomCode);
+          if (this.status === 'IN_MATCH') this.awaitSeat();
           if (seatToken) {
             await this.sendRelay(this.hostPeerId, { kind: 'reclaim_seat', seatToken });
+          } else if (this.guestReady) {
+            await this.sendRelay(this.hostPeerId, { kind: 'set_ready', ready: true });
           }
+          break;
+        }
+        case 'room_closed': {
+          this.closeAfterHostLeft();
           break;
         }
         case 'lobby_state': {
@@ -1633,6 +1930,7 @@
         case 'match_started': {
           this.mySeatIndex = typeof msg.seatIndex === 'number' ? msg.seatIndex : this.mySeatIndex;
           this.matchConfig = { ...this.matchConfig, ...(msg.matchConfig || {}) };
+          clearTimeout(this.reclaimTimer);
           if (msg.seatToken) this.seatTokenStore.set(this.roomCode, msg.seatToken);
           this.setStatus('IN_MATCH', 'Live match started');
           this.callbacks.onMatchStarted({
@@ -1648,6 +1946,7 @@
         }
         case 'back_to_lobby': {
           if (this.status !== 'IN_MATCH') return;
+          clearTimeout(this.reclaimTimer);
           this.guestReady = false;
           this.setStatus('LOBBY', 'Back in the lobby');
           this.callbacks.onBackToLobby();
@@ -1686,6 +1985,18 @@
           break;
         }
       }
+    }
+
+    /** After reconnecting mid-match: without the match back soon, it is over and the room is in its lobby. */
+    awaitSeat() {
+      clearTimeout(this.reclaimTimer);
+      this.reclaimTimer = setTimeout(() => {
+        if (this.status !== 'IN_MATCH' || this.isWaitingForConnection()) return;
+        this.guestReady = false;
+        this.setStatus('LOBBY', 'Back in the lobby');
+        this.callbacks.onBackToLobby();
+      }, this.rejoinTimeoutMs);
+      this.reclaimTimer.unref?.();
     }
 
     buildProjectedSeats() {
@@ -1828,10 +2139,20 @@
      * guest, so it also takes over from an old connection that the relay hasn't noticed is gone.
      */
     async reclaimSeat(fromPeerId, seatToken) {
-      if (this.status !== 'IN_MATCH' || !seatToken) return;
-      const seat = this.matchSeats.find((s) => s.seatToken === seatToken);
+      if (!seatToken) return;
+      const seat = this.status === 'IN_MATCH' ? this.matchSeats.find((s) => s.seatToken === seatToken) : null;
       const peer = this.humanPeers.find((p) => p.peerId === fromPeerId);
-      if (!seat || !peer || seat.peerId === fromPeerId) return;
+      if (!seat) {
+        // The match they left is over. A guest who already waits in the lobby ignores this.
+        if (peer) await this.sendRelay(fromPeerId, { kind: 'back_to_lobby' });
+        return;
+      }
+      if (!peer) return;
+      if (seat.peerId === fromPeerId) {
+        // The same guest after the host's own connection came back: they need the match as it stands now.
+        await this.sendMatchStarted(seat, 'Connected again.');
+        return;
+      }
       const previousPeerId = seat.peerId;
       const previous = this.humanPeers.find((p) => p.peerId === previousPeerId);
       seat.peerId = fromPeerId;
@@ -1953,7 +2274,9 @@
     async broadcastAllSeatStates(message = null) {
       if (this.role !== 'HOST' || this.status !== 'IN_MATCH') return;
       for (const seat of this.matchSeats) {
-        if (seat.kind === 'HUMAN' && seat.peerId && seat.peerId !== this.peerId) {
+        const peer = this.humanPeers.find((p) => p.peerId === seat.peerId);
+        // Someone who is away gets the match when they are back, under their new key.
+        if (seat.kind === 'HUMAN' && seat.peerId && seat.peerId !== this.peerId && peer?.connected !== false) {
           await this.syncSeatToGuest(seat, message);
         }
       }
@@ -1966,6 +2289,9 @@
     async sendGuestAction(actionObj) {
       if (this.role !== 'GUEST' || !this.hostPeerId) {
         return { ok: false, error: 'Not connected to room host.' };
+      }
+      if (this.isWaitingForConnection()) {
+        return { ok: false, error: 'Reconnecting. Your move can go out once the room is back.' };
       }
       const sent = await this.sendRelay(this.hostPeerId, {
         kind: 'seat_action',
@@ -2006,10 +2332,37 @@
       }
     }
 
+    /** Tells the guests that the host is leaving on purpose, on the connection that is about to close. */
+    sayRoomClosed(socket) {
+      const { roomCode, peerId } = this;
+      const guests = this.humanPeers.filter((p) => !p.isHost && p.connected).map((p) => p.peerId);
+      const farewells = guests.map((target) => this.encryptForPeer(target, { kind: 'room_closed' })
+        .then((payload) => {
+          if (socket.readyState === 1) socket.send(JSON.stringify({ type: 'relay', room: roomCode, peerId, target, payload }));
+        })
+        .catch(() => {}));
+      Promise.all(farewells).then(() => socket.close()).catch(() => {});
+    }
+
     leaveRoom(silent = false) {
       this._connectSeq++;
-      this.cancelActiveAttempt('Connection cancelled');
+      clearTimeout(this.reconnectTimer);
+      clearTimeout(this.probeTimer);
+      clearTimeout(this.hostAwayTimer);
+      clearTimeout(this.reclaimTimer);
+      clearTimeout(this._activeAttempt?.timer);
       this.stopRelayKeepalive();
+      if (this.role === 'HOST' && this.isActive() && this.transportMode === TRANSPORT_MODES.RELAY && this.ws?.readyState === 1) {
+        const socket = this.ws;
+        this.ws = null;
+        socket.onopen = null;
+        socket.onmessage = null;
+        socket.onerror = null;
+        socket.onclose = null;
+        if (this._activeAttempt?.socket === socket) this._activeAttempt = null;
+        this.sayRoomClosed(socket);
+      }
+      this.cancelActiveAttempt('Connection cancelled');
       if (this.ws) {
         const sock = this.ws;
         this.ws = null;

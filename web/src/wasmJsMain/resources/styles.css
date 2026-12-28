@@ -416,6 +416,11 @@ h1, h2, h3 {
   color: var(--on-secondary-container);
 }
 
+.pill-mp.is-waiting {
+  background: var(--tertiary-container);
+  color: var(--on-tertiary-container);
+}
+
 .topbar-actions {
   display: flex;
   align-items: center;
@@ -3430,6 +3435,15 @@ kbd {
   justify-content: space-between;
   gap: 12px;
   cursor: pointer;
+}
+
+.room-card {
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
 .resume-card-copy {
