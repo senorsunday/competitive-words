@@ -3762,8 +3762,9 @@
     boardFitWidth = fitWidth;
     boardZoom = Math.min(Math.max(1, boardZoom), maxBoardZoom(b.width));
     // Height of the window: the whole board at zoom 1, and all the room there is once it is larger than that.
-    const wholeBoard = Math.ceil((fitWidth * b.height) / b.width) + 1;
-    view.style.maxHeight = `${boardZoom > 1 && limitHeight ? Math.max(wholeBoard, Math.min(roomHeight, room)) : wholeBoard}px`;
+    const wholeBoard = Math.ceil((fitWidth * b.height) / b.width);
+    // The spare pixel keeps scrollbars away from the whole board. Zoomed in, it would push the rack down by one.
+    view.style.maxHeight = `${boardZoom > 1 && limitHeight ? Math.max(wholeBoard, Math.min(roomHeight, room)) : wholeBoard + 1}px`;
     applyBoardZoom();
     if (isNewBoard || resized) centerBoardOnPlay();
   }
