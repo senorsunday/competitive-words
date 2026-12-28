@@ -34,7 +34,7 @@ Competitive Words is a native Android (Kotlin + Jetpack Compose) crossword board
 
 Every Match runs under an explicit, shareable **Ruleset** editable in `RulesetEditorScreen`:
 
-- **Board Dimensions**: Any rectangular or square grid from **`4×4` up to `100×100`**, with automatic zoom/pan, cursor-anchored zooming, and a toggleable corner **Minimap** (auto-enabled on boards larger than `20×20`).
+- **Board Dimensions**: Any rectangular or square grid from **`4×4` up to `100×100`**, with automatic zoom/pan, cursor-anchored zooming, and a toggleable corner **Minimap** (auto-enabled on boards larger than `20×20`). In the browser, pinching, the **+** and **−** buttons or Ctrl and the mouse wheel zoom only the board.
 - **4 Board Topologies**:
   - **Flat** — Standard bounded edges.
   - **Horizontal Wrap (Cylinder)** — Left and right edges connect seamlessly.

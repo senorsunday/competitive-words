@@ -495,11 +495,14 @@
             <div class="spinner" aria-hidden="true"></div>
             <p id="loading-status">Compiling WebAssembly engine &amp; loading dictionary…</p>
           </div>
-          <div id="board-coord-shell" class="board-coord-shell">
-            <div id="board-col-headers" class="board-col-headers hidden" aria-hidden="true"></div>
-            <div class="board-coord-body">
-              <div id="board-row-headers" class="board-row-headers hidden" aria-hidden="true"></div>
-              <div id="board-grid" class="board-grid hidden" role="grid" aria-label="Crossword board"></div>
+          <!-- Only this window pans and zooms: the rack and the buttons below it stay where they are. -->
+          <div id="board-viewport" class="board-viewport">
+            <div id="board-coord-shell" class="board-coord-shell">
+              <div id="board-col-headers" class="board-col-headers hidden" aria-hidden="true"></div>
+              <div class="board-coord-body">
+                <div id="board-row-headers" class="board-row-headers hidden" aria-hidden="true"></div>
+                <div id="board-grid" class="board-grid hidden" role="grid" aria-label="Crossword board"></div>
+              </div>
             </div>
           </div>
           <div id="gridlock-stage" class="gridlock-stage hidden" aria-label="Daily Gridlock matrix"></div>
@@ -531,6 +534,10 @@
             <button id="btn-mode-extra" class="btn btn-chip btn-accent-outline hidden" type="button"></button>
             <button id="btn-mode-undo" class="btn btn-chip hidden" type="button">Undo</button>
             <button id="btn-mode-reset" class="btn btn-chip hidden" type="button">Reset</button>
+            <div id="board-zoom" class="board-zoom" role="group" aria-label="Board zoom">
+              <button id="btn-zoom-out" class="btn btn-chip" type="button" aria-label="Zoom board out" title="Zoom out" disabled><span aria-hidden="true">−</span></button>
+              <button id="btn-zoom-in" class="btn btn-chip" type="button" aria-label="Zoom board in" title="Zoom in"><span aria-hidden="true">+</span></button>
+            </div>
           </div>
 
           <div id="swap-banner" class="swap-banner hidden">
@@ -1173,6 +1180,7 @@
           <li><strong>Place letters:</strong> Tap a rack tile then a board square, or click any empty square to aim (click again to toggle → / ↓) and type from your keyboard.</li>
           <li><strong>Bonus squares:</strong> <code>2L</code> / <code>3L</code> / <code>4L</code> multiply the letter; <code>2W</code> / <code>3W</code> multiply the whole word.</li>
           <li><strong>Inspect words:</strong> Tap any tile already on the board to see who played it and its word score breakdown.</li>
+          <li><strong>Zoom the board:</strong> Pinch it, press <kbd>+</kbd> and <kbd>−</kbd> beside the rack, or hold <kbd>Ctrl</kbd> and scroll. Swipe or scroll to move around while zoomed in.</li>
           <li><strong>Growing Board &amp; Chase:</strong> Cross score thresholds to expand from 5×5 to 51×51. In Hard Mode, outrun Outer Decay or Chase center decay!</li>
           <li><strong>Keyboard shortcuts:</strong> <kbd>Enter</kbd> play word · <kbd>Backspace</kbd> undo tile · <kbd>Esc</kbd> recall draft · <kbd>Space</kbd> shuffle rack.</li>
         </ul>

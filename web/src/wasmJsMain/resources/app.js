@@ -676,6 +676,7 @@
       renderHomeScreen();
     } else {
       ensureTickerRunning();
+      layoutBoardView();
     }
     scheduleHistorySync();
   }
@@ -2749,6 +2750,7 @@
     el('board-coord-shell')?.classList.toggle('hidden', isPractice || isGridlock);
     el('board-grid').classList.toggle('hidden', isPractice || isGridlock);
     el('gridlock-stage').classList.toggle('hidden', !isGridlock);
+    el('board-zoom')?.classList.toggle('hidden', isPractice || isGridlock);
     el('preview-bar').classList.toggle('hidden', isPractice || isGridlock);
     el('rack-dock').classList.toggle('hidden', isPractice);
     el('rack-row').classList.toggle('hidden', isBoardClear || isGridlock || isPractice);
@@ -2787,6 +2789,8 @@
     }
     renderSideFeeds();
     renderHistory();
+    // Again, now that the rack and its buttons have the height they will keep.
+    layoutBoardView();
     // A room's game goes on while this player is on Home, so the Continue card has to keep up.
     if (activeScreen === 'home') renderResumeCard();
   }
@@ -2837,6 +2841,7 @@
     sb.textContent = '';
     const myIdx = localSeatIndex();
     const isSoloSeat = (matchState.seats?.length || 0) === 1;
+    sb.classList.toggle('is-crowded', (matchState.seats?.length || 0) > 2);
     for (const seat of matchState.seats) {
       const card = document.createElement('div');
       card.className = 'seat-card';
@@ -3604,6 +3609,221 @@
     }
   }
 
+  // ---- Board window: pan and zoom ----
+  // The board sits in a window of its own (#board-viewport). At zoom 1 the whole board shows; zooming in makes the
+  // board larger than its window, which then scrolls. The rack and the buttons keep their place.
+  const MAX_BOARD_CELL_PX = 72;
+  // Below this a square is too small to hit with a finger, so a large board opens zoomed in on the play.
+  const MIN_TOUCH_CELL_PX = 24;
+  const BOARD_ZOOM_STEP = 1.4;
+  let boardZoom = 1;
+  let boardFitWidth = 0;
+  let boardViewMatch = null;
+  let boardViewCols = 0;
+  let boardViewTurn = null;
+  let boardCursorKey = '';
+
+  /** Phones and small windows, where the board shares one column with the rack. Same query as in styles.css. */
+  function isCompactMatch() {
+    return Boolean(window.matchMedia?.('(max-width: 960px) and (min-height: 501px), (max-width: 600px)')?.matches);
+  }
+
+  function isShortWindow() {
+    return Boolean(window.matchMedia?.('(max-height: 500px)')?.matches);
+  }
+
+  /** How tall the board window can be with everything above it and the rack below it still on screen. */
+  function boardRoomHeight() {
+    const outerHeight = (node) => (node && node.offsetParent !== null ? node.offsetHeight || 0 : 0);
+    const topbar = document.querySelector('.match-topbar');
+    const chrome = 14; // The board frame's border and padding
+    if (!isCompactMatch()) return window.innerHeight - outerHeight(topbar) - chrome - 32;
+    const around = [el('scoreboard'), document.querySelector('.match-banners'), el('item-tray')]
+      .map(outerHeight)
+      .filter((h) => h > 0);
+    // The message line counts as one line and the swap bar as absent: both come and go while a player places
+    // tiles, and the board must not jump under their finger.
+    const dock = outerHeight(el('rack-dock')) - outerHeight(el('swap-banner'));
+    const previewLine = 40;
+    const gaps = 6 * (around.length + 4);
+    return window.innerHeight - outerHeight(topbar) - around.reduce((sum, h) => sum + h, 0) - chrome - previewLine - dock - gaps;
+  }
+
+  function maxBoardZoom(cols) {
+    return boardFitWidth && cols ? Math.max(1, (MAX_BOARD_CELL_PX * cols) / boardFitWidth) : 1;
+  }
+
+  /** Sizes the board window for this screen and board. Safe to call often: it only writes what changed. */
+  function layoutBoardView() {
+    const view = el('board-viewport');
+    const shell = el('board-coord-shell');
+    const b = matchState?.board;
+    if (!view?.getBoundingClientRect || !shell || !b?.width || !b?.height || activeScreen !== 'match') return;
+    if (shell.classList.contains('hidden')) return;
+    const room = view.offsetWidth; // Not clientWidth, which shrinks when the zoomed board gets scrollbars
+    if (!room) return;
+    const limitHeight = isCompactMatch() || isShortWindow();
+    const roomHeight = limitHeight ? Math.max(Math.min(room, 200), Math.floor(boardRoomHeight())) : Infinity;
+    const fitWidth = Math.min(room, Math.floor((roomHeight * b.width) / b.height));
+
+    const match = matchState.matchId || '';
+    const isNewBoard = match !== boardViewMatch || b.width !== boardViewCols;
+    const resized = Math.abs(fitWidth - boardFitWidth) > 1;
+    if (isNewBoard) {
+      const cell = fitWidth / b.width;
+      const isTiny = limitHeight && cell < MIN_TOUCH_CELL_PX * 0.75;
+      // A Growing Board that grows keeps the size of its squares for a player who had zoomed in.
+      const kept = match === boardViewMatch && boardZoom > 1.001 ? (boardFitWidth * boardZoom) / boardViewCols : 0;
+      boardZoom = Math.max(kept, isTiny ? MIN_TOUCH_CELL_PX : 0, cell) / cell;
+      boardViewMatch = match;
+      boardViewCols = b.width;
+    }
+    boardFitWidth = fitWidth;
+    boardZoom = Math.min(Math.max(1, boardZoom), maxBoardZoom(b.width));
+    // Height of the window: the whole board at zoom 1, and all the room there is once it is larger than that.
+    const wholeBoard = Math.ceil((fitWidth * b.height) / b.width) + 1;
+    view.style.maxHeight = `${boardZoom > 1 && limitHeight ? Math.max(wholeBoard, Math.min(roomHeight, room)) : wholeBoard}px`;
+    applyBoardZoom();
+    if (isNewBoard || resized) centerBoardOnPlay();
+  }
+
+  function applyBoardZoom() {
+    const view = el('board-viewport');
+    const shell = el('board-coord-shell');
+    if (!view || !shell || !boardFitWidth) return;
+    const zoomed = boardZoom > 1.001;
+    shell.style.width = zoomed || boardFitWidth < view.offsetWidth ? `${Math.round(boardFitWidth * boardZoom)}px` : '';
+    view.classList.toggle('is-zoomed', zoomed);
+    const cols = matchState?.board?.width;
+    if (el('btn-zoom-out')) el('btn-zoom-out').disabled = !zoomed;
+    if (el('btn-zoom-in')) el('btn-zoom-in').disabled = boardZoom >= maxBoardZoom(cols) - 0.001;
+  }
+
+  /** Zooms to [next] and keeps the point of the board under ([clientX], [clientY]) where it is. */
+  function setBoardZoom(next, clientX, clientY) {
+    const view = el('board-viewport');
+    const shell = el('board-coord-shell');
+    if (!view?.getBoundingClientRect || !shell || !boardFitWidth) return;
+    const box = view.getBoundingClientRect();
+    const px = clientX ?? box.left + box.width / 2;
+    const py = clientY ?? box.top + box.height / 2;
+    const was = shell.getBoundingClientRect();
+    const fx = was.width ? (px - was.left) / was.width : 0.5;
+    const fy = was.height ? (py - was.top) / was.height : 0.5;
+    boardZoom = Math.min(Math.max(1, next), maxBoardZoom(matchState?.board?.width));
+    applyBoardZoom();
+    layoutBoardView();
+    const now = shell.getBoundingClientRect();
+    view.scrollLeft += now.left + fx * now.width - px;
+    view.scrollTop += now.top + fy * now.height - py;
+  }
+
+  function boardCellAt(x, y) {
+    const cols = matchState?.board?.width || 0;
+    return el('board-grid')?.children?.[y * cols + x] || null;
+  }
+
+  /** Scrolls the board window, never the page, so that the squares from (x0, y0) to (x1, y1) are in view. */
+  function revealSquares(x0, y0, x1, y1, center = false) {
+    const view = el('board-viewport');
+    const first = boardCellAt(x0, y0);
+    const last = boardCellAt(x1, y1);
+    if (!view?.getBoundingClientRect || !first?.getBoundingClientRect || !last?.getBoundingClientRect) return;
+    const box = view.getBoundingClientRect();
+    const a = first.getBoundingClientRect();
+    const b = last.getBoundingClientRect();
+    const shift = (from, to, start, end) => {
+      if (center || to - from > end - start) return (from + to) / 2 - (start + end) / 2;
+      const margin = Math.min(to - from, (end - start) / 4);
+      if (from - margin < start) return from - margin - start;
+      if (to + margin > end) return to + margin - end;
+      return 0;
+    };
+    view.scrollLeft += shift(a.left, b.right, box.left, box.right);
+    view.scrollTop += shift(a.top, b.bottom, box.top, box.bottom);
+  }
+
+  function revealTiles(tiles, center) {
+    if (!tiles?.length) return false;
+    const xs = tiles.map((t) => t.x);
+    const ys = tiles.map((t) => t.y);
+    revealSquares(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), center);
+    return true;
+  }
+
+  function centerBoardOnPlay() {
+    const b = matchState?.board;
+    if (!b || boardZoom <= 1.001) return;
+    if (cursor) revealSquares(cursor.x, cursor.y, cursor.x, cursor.y, true);
+    else if (!revealTiles(b.tiles.filter((t) => t.isLastTurn), true) && !revealTiles(b.startZone, true)) {
+      const x = Math.floor(b.width / 2);
+      const y = Math.floor(b.height / 2);
+      revealSquares(x, y, x, y, true);
+    }
+  }
+
+  /** After someone plays, a zoomed-in board moves to the new word, unless this player is placing tiles. */
+  function followLastPlay() {
+    const turn = `${matchState?.matchId}|${matchState?.turnNumber}`;
+    if (turn === boardViewTurn) return;
+    boardViewTurn = turn;
+    if (boardZoom > 1.001 && !draftPlacements.length) revealTiles(matchState.board.tiles.filter((t) => t.isLastTurn), false);
+  }
+
+  function bindBoardZoom() {
+    el('btn-zoom-in')?.addEventListener('click', () => setBoardZoom(boardZoom * BOARD_ZOOM_STEP));
+    el('btn-zoom-out')?.addEventListener('click', () => setBoardZoom(boardZoom / BOARD_ZOOM_STEP));
+    const view = el('board-viewport');
+    if (!view) return;
+
+    // Two fingers zoom, and the point between them follows the hand. One finger scrolls the window natively.
+    let pinch = null;
+    let pinchFrame = null;
+    const spread = (touches) => {
+      const [a, b] = touches;
+      return {
+        distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+        x: (a.clientX + b.clientX) / 2,
+        y: (a.clientY + b.clientY) / 2
+      };
+    };
+    view.addEventListener('touchstart', (ev) => {
+      if (ev.touches.length !== 2) return;
+      const { distance, x, y } = spread(ev.touches);
+      pinch = distance > 0 ? { distance, zoom: boardZoom, x, y } : null;
+      if (ev.cancelable) ev.preventDefault();
+    }, { passive: false });
+    view.addEventListener('touchmove', (ev) => {
+      if (!pinch || ev.touches.length !== 2) return;
+      if (ev.cancelable) ev.preventDefault();
+      pinch.next = spread(ev.touches);
+      if (pinchFrame) return;
+      // A large board is slow to lay out, so at most once per frame.
+      pinchFrame = window.requestAnimationFrame(() => {
+        pinchFrame = null;
+        if (!pinch?.next) return;
+        const { distance, x, y } = pinch.next;
+        view.scrollLeft -= x - pinch.x;
+        view.scrollTop -= y - pinch.y;
+        pinch.x = x;
+        pinch.y = y;
+        setBoardZoom((pinch.zoom * distance) / pinch.distance, x, y);
+      });
+    }, { passive: false });
+    const endPinch = (ev) => { if (ev.touches.length < 2) pinch = null; };
+    view.addEventListener('touchend', endPinch);
+    view.addEventListener('touchcancel', endPinch);
+
+    // A trackpad pinch arrives as a wheel event with Ctrl, like Ctrl and the mouse wheel.
+    view.addEventListener('wheel', (ev) => {
+      if (!ev.ctrlKey) return;
+      ev.preventDefault();
+      setBoardZoom(boardZoom * Math.exp(-Math.max(-60, Math.min(60, ev.deltaY)) / 100), ev.clientX, ev.clientY);
+    }, { passive: false });
+
+    window.addEventListener?.('resize', () => layoutBoardView());
+  }
+
   function renderBoard() {
     const grid = el('board-grid');
     const b = matchState.board;
@@ -3612,6 +3832,10 @@
       activeEl && activeEl.classList && activeEl.classList.contains('cell') &&
       activeEl.parentNode === grid
     );
+    // Emptying the grid would also send its window back to the top left corner.
+    const view = el('board-viewport');
+    const scrolled = { left: view?.scrollLeft || 0, top: view?.scrollTop || 0 };
+    const cursorKey = cursor ? `${cursor.x},${cursor.y}` : '';
     grid.style.setProperty('--cols', String(b.width));
     grid.style.setProperty('--rows', String(b.height));
     grid.textContent = '';
@@ -3808,9 +4032,19 @@
       }
     }
 
-    if (boardHadFocus && cellToFocus && typeof cellToFocus.focus === 'function') {
-      cellToFocus.focus();
+    if (view) {
+      view.scrollLeft = scrolled.left;
+      view.scrollTop = scrolled.top;
     }
+    layoutBoardView();
+    followLastPlay();
+    if (boardHadFocus && cellToFocus && typeof cellToFocus.focus === 'function') {
+      cellToFocus.focus({ preventScroll: true });
+    }
+    if (cursor && cursorKey !== boardCursorKey && boardZoom > 1.001) {
+      revealSquares(cursor.x, cursor.y, cursor.x, cursor.y);
+    }
+    boardCursorKey = cursorKey;
   }
 
   function gridlockWordKey(w) {
@@ -4596,6 +4830,7 @@
   function renderRack() {
     const row = el('rack-row');
     row.textContent = '';
+    row.classList.toggle('is-long', (matchState.rack?.length || 0) > 10);
     const draftIds = new Set(draftPlacements.map((d) => d.tileId));
     const humanCanAct = canHumanAct();
 
@@ -7862,6 +8097,7 @@
   }
 
   function bindUiEvents() {
+    bindBoardZoom();
     // Home NavigationRail + Bottom NavigationBar
     document.querySelectorAll('[data-home-tab]').forEach((btn) => {
       btn.addEventListener('click', () => setActiveHomeTab(btn.dataset.homeTab));
