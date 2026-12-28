@@ -497,15 +497,6 @@
           <!-- Reaction Toast -->
           <div id="reaction-toast" class="reaction-toast hidden" role="status" aria-live="polite" aria-atomic="true"></div>
 
-          <!-- First-game lesson: one short tip at a time, only in a new player's first game. Skip ends it for good. -->
-          <div id="lesson-card" class="lesson-card hidden" role="region" aria-label="First game lesson">
-            <p class="lesson-copy">
-              <span id="lesson-step" class="lesson-step"></span>
-              <span id="lesson-text" role="status" aria-live="polite" aria-atomic="true"></span>
-            </p>
-            <button id="btn-lesson-skip" class="btn btn-outlined btn-sm" type="button">Skip</button>
-          </div>
-
           <div id="shifty-banner" class="banner banner-shifty hidden" role="status" aria-live="polite" aria-atomic="true"></div>
           <div id="gameover-banner" class="banner banner-gameover hidden" role="status" aria-live="polite" aria-atomic="true"></div>
         </div>
@@ -541,6 +532,16 @@
 
         <!-- Item Mode Held Items Tray -->
         <div id="item-tray" class="item-tray hidden" role="region" aria-label="Held tactical items"></div>
+
+        <!-- First-game lesson: one short tip at a time, only in a new player's first game. Skip ends it for good.
+             On a phone a tip takes the place of the message line below it, so the board keeps its room. -->
+        <div id="lesson-card" class="lesson-card hidden" role="region" aria-label="First game lesson">
+          <p class="lesson-copy">
+            <span id="lesson-step" class="lesson-step"></span>
+            <span id="lesson-text" role="status" aria-live="polite" aria-atomic="true"></span>
+          </p>
+          <button id="btn-lesson-skip" class="btn btn-outlined btn-sm" type="button">Skip</button>
+        </div>
 
         <div id="preview-bar" class="preview-bar" aria-live="polite">
           <span id="preview-text" class="preview-text">Tap a rack tile, then a board square — or click any square and type.</span>

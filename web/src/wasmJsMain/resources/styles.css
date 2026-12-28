@@ -734,6 +734,9 @@ h1, h2, h3 {
 }
 
 .lesson-card {
+  max-width: 668px;
+  width: 100%;
+  margin: 0 auto;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -4394,6 +4397,19 @@ kbd {
   }
 }
 
+/* Where the board needs the room, a tip and the message line take turns in one place. */
+@media (max-width: 960px) {
+  .lesson-card {
+    padding: 5px 6px 5px 10px;
+    font-size: 0.78rem;
+    line-height: 1.25;
+  }
+  .lesson-card.gives-way,
+  .lesson-card:not(.hidden, .gives-way) ~ #preview-bar {
+    display: none;
+  }
+}
+
 /* One column: scores, board, rack. A short, wide window (a phone on its side) keeps the two panes instead.
    isCompactMatch() in app.js uses the same query. */
 @media (max-width: 960px) and (min-height: 501px), (max-width: 600px) {
@@ -4424,6 +4440,7 @@ kbd {
   #item-tray {
     order: 4;
   }
+  #lesson-card,
   #preview-bar {
     order: 5;
   }
