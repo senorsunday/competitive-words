@@ -34,7 +34,7 @@ The debug build is signed with a project `debug.keystore`, which is not checked 
 ./gradlew :app:assembleDebug
 ```
 
-Google Sign-In, Cloud Games and cloud backup need a real `app/google-services.json`, and Google Play Games needs real IDs in [`games-ids.xml`](docs/PLAY_GAMES_SETUP.md). A build made without them hides those features and plays as a guest. Prompt turn alerts for Cloud Games need [one more setup step](docs/TURN_ALERTS_SETUP.md).
+Google Sign-In, Cloud Games and cloud backup need a real `app/google-services.json` ([set-up for GitHub's builds](docs/GITHUB_BUILD_SETUP.md)), and Google Play Games needs real IDs in [`games-ids.xml`](docs/PLAY_GAMES_SETUP.md). A build made without them hides those features and plays as a guest. Prompt turn alerts for Cloud Games need [one more setup step](docs/TURN_ALERTS_SETUP.md).
 
 ## Crash reports
 

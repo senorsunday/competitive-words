@@ -4,7 +4,7 @@ Cloud Games tell the next player about their turn as soon as it is saved, once t
 
 **Cost:** no new plan. Firebase Cloud Messaging is free, and the alerts run on the Fly.io machine you already pay for.
 
-**Before you start:** Cloud Games need the app built with your real `google-services.json`. In GitHub's builds that is the `GOOGLE_SERVICES_JSON` secret, plus `FIREBASE_APPLET_CONFIG_XML` for the database ID.
+**Before you start:** Cloud Games need the app built with your real `google-services.json` and a signing key that Firebase knows. [Google sign-in in GitHub's builds](./GITHUB_BUILD_SETUP.md) sets up both.
 
 1. **Deploy the Firestore rules**, which let a player register their phone:
 
