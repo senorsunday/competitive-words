@@ -7936,7 +7936,6 @@
   }
 
   function bindUiEvents() {
-    el('btn-lesson-skip')?.addEventListener('click', endLesson);
     // Home NavigationRail + Bottom NavigationBar
     document.querySelectorAll('[data-home-tab]').forEach((btn) => {
       btn.addEventListener('click', () => setActiveHomeTab(btn.dataset.homeTab));
@@ -8289,6 +8288,7 @@
       syncDisplayModalUi();
       openModal('modal-display');
     });
+    el('btn-lesson-skip')?.addEventListener('click', endLesson);
     el('btn-how-to-play')?.addEventListener('click', () => {
       closeMatchOverflowMenu();
       openModal('modal-how-to-play');
