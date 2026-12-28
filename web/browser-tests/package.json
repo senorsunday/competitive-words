@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test two-player-room.test.mjs"
+    "test": "node --test phone-board.test.mjs ui-languages.test.mjs two-player-room.test.mjs"
   },
   "devDependencies": {
     "playwright-core": "1.66.1"

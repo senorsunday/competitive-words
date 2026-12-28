@@ -11,6 +11,7 @@ Competitive Words is a native Android (Kotlin + Jetpack Compose) crossword board
 - **Pass-and-Play Privacy Handoff**: Automatically conceals the active Rack behind a full-screen handoff prompt between local human turns on a shared device.
 - **One-Tap Rematch**: Start a fresh Match under the same Ruleset and seats immediately from the post-match summary dialog.
 - **Staying Together After a Game**: Players on a live connection (home Wi-Fi, Nearby, USB or a room code) stay connected when a game ends. Any of them can start a rematch, or go **Back to Lobby** and pick another mode or other rules. The lobby shows who is still connected. Browser players on a phone's Local Web Host and in browser rooms go back to the lobby with the host. Same-room Free-for-All and Hard Mode rooms stay open for another game of the same kind.
+- **Coming Back to a Browser Room**: A browser room with a room code survives a lost connection, a page reload and a relay restart. Guests get their seat back by themselves. The host's browser keeps the room and its match for up to an hour, and offers **Reopen** on Home if its tab was closed. Free-for-All, which has no turns to replay, returns to the lobby when the host reloads.
 
 ### Solo Solitaire
 - Single-player high-score mode against the full Tile Bag with no opponent clock pressure — ideal for practicing high-scoring openings, board geometry, and full-rack plays.
@@ -34,7 +35,7 @@ Competitive Words is a native Android (Kotlin + Jetpack Compose) crossword board
 
 Every Match runs under an explicit, shareable **Ruleset** editable in `RulesetEditorScreen`:
 
-- **Board Dimensions**: Any rectangular or square grid from **`4×4` up to `100×100`**, with automatic zoom/pan, cursor-anchored zooming, and a toggleable corner **Minimap** (auto-enabled on boards larger than `20×20`).
+- **Board Dimensions**: Any rectangular or square grid from **`4×4` up to `100×100`**, with automatic zoom/pan, cursor-anchored zooming, and a toggleable corner **Minimap** (auto-enabled on boards larger than `20×20`). In the browser, pinching, the **+** and **−** buttons or Ctrl and the mouse wheel zoom only the board.
 - **4 Board Topologies**:
   - **Flat** — Standard bounded edges.
   - **Horizontal Wrap (Cylinder)** — Left and right edges connect seamlessly.
@@ -99,6 +100,7 @@ Competitive Words supports **6 multiplayer & sharing workflows** spanning cloud 
 
 - **14 Full UI Languages (672 localized strings × 14 locales, CI-verified)**:
   English (`en`), Spanish (`es`), French (`fr`), German (`de`), Italian (`it`), Portuguese (`pt`), Dutch (`nl`), Polish (`pl`), Swedish (`sv`), Greek (`el`), Russian (`ru`), Ukrainian (`uk`), Mandarin Chinese (`zh`), and Cantonese (`yue`).
+- **The Same 14 Languages in the Browser**: The browser game follows the browser's language, and **App Language** in Display & Accessibility changes it at once. Each language is one file in `web/src/wasmJsMain/resources/i18n/`, and the tests name any page text without a translation. Dictionary and board words are separate from this setting.
 - **16 Bundled Lexicon Packs** (`app/src/main/assets/lexicons/`):
   - Full public-domain **ENABLE1 English** lexicon (`en-open.lex`)
   - Full open-license lexicons, with familiarity ranks for the AI levels, for **German, Spanish, French, Italian, Portuguese, Dutch, Polish, Swedish, Greek, Russian, Ukrainian**
@@ -133,6 +135,7 @@ Competitive Words supports **6 multiplayer & sharing workflows** spanning cloud 
 - **Word Lookup & Rack Trainer (`WordLookupAndPracticeScreen`)**:
   - Instant prefix-assisted dictionary lookup across installed lexicons.
   - Interactive **Rack Drill** where you practice spotting high-scoring words and Full-Rack Bonus plays from dealt racks, with top-word reveal.
+- **First-Game Lesson (browser)**: A new player's first game against the computer shows four short tips, one at a time, above the board. **Skip** ends it for good, and so does playing on.
 - **Visual How-to-Play Guide (`HowToPlayScreen`)**: Accessible from both the Home screen and the in-match TopAppBar, covering word formation, bonus multipliers, wrapped topologies, and challenge rules.
 - **Single-File JSON Backup & Restore**: Export and restore your Player Profile, achievements, Daily Challenge history, Quick Play defaults, custom Rulesets, accessibility preferences, and full match history as a single portable JSON file (`LocalStorageRepository`).
 - **Accessibility & Adaptive Layouts**:

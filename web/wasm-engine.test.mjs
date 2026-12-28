@@ -899,12 +899,12 @@ test('Multiplayer 3-player room, AI fill clamping, reactions fan-out, kick, disc
     else globalThis.window = prevWindow;
   }
 
-  // Host leaves room -> guest receives host-disconnected error
+  // Host leaves room -> guest hears that the room is closed for good, not just cut off
   let g1Error = null;
   guest1.callbacks.onError = (e) => { g1Error = e; };
   host.leaveRoom();
   await new Promise((r) => setTimeout(r, 30));
-  assert.match(String(g1Error), /host disconnected/i);
+  assert.match(String(g1Error), /host left, so this room is closed/i);
 
   guest1.leaveRoom();
   guest2.leaveRoom();

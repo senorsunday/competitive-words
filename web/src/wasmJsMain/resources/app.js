@@ -16,6 +16,7 @@
   let matchIsHosted = false;
   // True while matchState is a match of the multiplayer room this browser is in, as host or guest.
   let matchIsFromRoom = false;
+  let roomWaitShown = '';
   let draftPlacements = []; // [{ x, y, tileId, blank }]
   let peelSelectedCoords = []; // [{ x, y }] for DAILY_BOARD_CLEAR
   let selectedRackTileId = null;
@@ -108,10 +109,16 @@
   const STORAGE_PINNED_RULESETS = 'cw-pinned-rulesets';
   const STORAGE_ACTIVE_MATCH = 'cw-active-match';
   const STORAGE_ROOM_SEAT = 'cw-room-seat';
+  const STORAGE_HOSTED_ROOM = 'cw-hosted-room';
+  const STORAGE_ROOM_TAB = 'cw-room-tab';
+  const HOSTED_ROOM_MAX_AGE_MS = 60 * 60 * 1000; // As long as the relay keeps a quiet room
   const STORAGE_DAILY_PROGRESS = 'cw-daily-progress';
+  const STORAGE_FIRST_LESSON = 'cw-first-lesson';
   let customRulesets = [];
   let pinnedRulesetIds = new Set();
   let activeMatchJournal = null;
+  // The same record for a match that this browser hosts in a room. It is kept with the room, not as the saved game.
+  let hostedMatchJournal = null;
   let savedActiveMatch = null;
   let savedMatchError = '';
   let dailyProgressByDate = {};
@@ -231,16 +238,18 @@
 
   // Records one replayable step of the current match. AI choices travel with the step that made them.
   function journalStep(step, res) {
-    if (!activeMatchJournal) return;
+    const journal = activeMatchJournal || hostedMatchJournal;
+    if (!journal) return;
     const decisions = Array.isArray(res?.decisions) ? res.decisions : [];
-    activeMatchJournal.actions.push(decisions.length ? { ...step, decisions } : step);
+    journal.actions.push(decisions.length ? { ...step, decisions } : step);
   }
 
   let unsavedTickMs = 0;
 
   function journalTick(deltaMs, res) {
-    if (!activeMatchJournal) return;
-    const actions = activeMatchJournal.actions;
+    const journal = activeMatchJournal || hostedMatchJournal;
+    if (!journal) return;
+    const actions = journal.actions;
     const last = actions[actions.length - 1];
     if (last?.kind === 'TICK' && last.deltaMs === deltaMs) {
       last.count += 1;
@@ -251,7 +260,170 @@
     // Clocks tick up to four times a second; storing every few seconds (and on leaving the page) is enough.
     unsavedTickMs += deltaMs;
     if (unsavedTickMs >= 5000 || res?.state?.status === 'FINISHED') {
-      updateActiveMatchJournalSummary(res.state);
+      if (activeMatchJournal) {
+        updateActiveMatchJournalSummary(res.state);
+      } else {
+        unsavedTickMs = 0;
+        saveHostedRoom();
+      }
+    }
+  }
+
+  // ---- Coming back to a room after a reload ----
+  // This tab remembers which room it is in. The host's browser also keeps the room and its match, because
+  // nobody else has them.
+
+  function readJson(storage, key) {
+    try {
+      return JSON.parse(storage.getItem(key) || 'null');
+    } catch {
+      return null;
+    }
+  }
+
+  function saveHostedRoom() {
+    const room = mp?.getHostSnapshot?.();
+    if (!room) return;
+    try {
+      localStorage.setItem(STORAGE_HOSTED_ROOM, JSON.stringify({ savedAt: Date.now(), room, journal: hostedMatchJournal }));
+    } catch {}
+  }
+
+  function loadHostedRoom() {
+    const saved = readJson(localStorage, STORAGE_HOSTED_ROOM);
+    const isUsable = saved?.room?.roomCode && saved.room.hostToken && Array.isArray(saved.room.humanPeers) &&
+      Date.now() - Number(saved.savedAt) < HOSTED_ROOM_MAX_AGE_MS;
+    return isUsable ? saved : null;
+  }
+
+  function rememberRoomInTab() {
+    if (!mp?.isActive() || mp.transportMode !== 'RELAY') return;
+    try {
+      window.sessionStorage.setItem(STORAGE_ROOM_TAB, JSON.stringify({
+        role: mp.role, roomCode: mp.roomCode, displayName: mp.displayName, relayUrl: mp.relayUrl
+      }));
+    } catch {}
+    saveHostedRoom();
+  }
+
+  /** This tab is done with its room. [alsoHosted] is false while another page of this browser has the room open. */
+  function forgetRoom(alsoHosted) {
+    hostedMatchJournal = null;
+    try {
+      window.sessionStorage.removeItem(STORAGE_ROOM_TAB);
+    } catch {}
+    if (!alsoHosted) return;
+    try {
+      localStorage.removeItem(STORAGE_HOSTED_ROOM);
+    } catch {}
+  }
+
+  /** After a reload, puts this tab back into the room it was in. */
+  async function returnToRoomAfterReload() {
+    let tab = null;
+    try {
+      tab = readJson(window.sessionStorage, STORAGE_ROOM_TAB);
+    } catch {}
+    if (!tab?.roomCode || !mp) return false;
+    if (tab.role === 'HOST') {
+      const saved = loadHostedRoom();
+      if (saved?.room.roomCode !== tab.roomCode) return false;
+      await reopenHostedRoom(saved);
+      return true;
+    }
+    try {
+      await mp.joinRoom({ roomCode: tab.roomCode, displayName: tab.displayName, relayUrl: tab.relayUrl });
+      if (mp.status === 'LOBBY') openRoomLobby();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function showBoardLoading(message) {
+    el('board-loading')?.classList.remove('hidden');
+    el('board-grid')?.classList.add('hidden');
+    el('gridlock-stage')?.classList.add('hidden');
+    el('practice-stage')?.classList.add('hidden');
+    el('board-frame')?.classList.remove('hidden');
+    setLoadingMessage(message);
+  }
+
+  /** Starts [saved] again in the engine and plays every recorded step. Returns the state it leads to. */
+  async function replaySavedMatch(saved) {
+    const cfg = savedMatchConfig(saved);
+    forgetCustomDictionaries();
+    const lang = cfg.language || 'en';
+    if (normalizeModeId(cfg.gameMode) !== 'THEME_MODE') {
+      await ensureLanguageLoaded(lang);
+      if (normalizeModeId(cfg.gameMode) === 'STANDARD' && cfg.preset === 'BILINGUAL_EN_ES' && (lang === 'en' || lang === 'es')) {
+        await ensureLanguageLoaded(lang === 'en' ? 'es' : 'en');
+      }
+      if (cfg.customRuleset) {
+        try {
+          const parsedCustom = typeof cfg.customRuleset === 'string' ? JSON.parse(cfg.customRuleset) : cfg.customRuleset;
+          const extraLangs = Array.isArray(parsedCustom?.languageCodes) ? parsedCustom.languageCodes : [];
+          for (const extra of extraLangs) {
+            if (extra && extra !== lang) await ensureLanguageLoaded(extra);
+          }
+        } catch {}
+      }
+    }
+
+    const startRes = callJson(wasm.startMode, JSON.stringify(cfg));
+    if (!startRes.ok) {
+      throw new Error(startRes.error || 'Could not restore saved game');
+    }
+    let restoredState = startRes.state;
+    for (const step of (saved.actions || [])) {
+      const stepRes = callJson(wasm.replayStep, JSON.stringify(step));
+      if (!stepRes.ok) {
+        throw new Error(stepRes.error || 'Saved game step could not be replayed');
+      }
+    }
+    const finalStateRes = callJson(wasm.getState);
+    if (finalStateRes.ok && finalStateRes.state) {
+      restoredState = finalStateRes.state;
+    }
+    return restoredState;
+  }
+
+  /** Brings back a room this browser hosted, with its match when that can be replayed. */
+  async function reopenHostedRoom(saved) {
+    let state = null;
+    if (saved.room.status === 'IN_MATCH' && saved.journal?.config) {
+      setActiveScreen('match');
+      showBoardLoading('Reopening your room…');
+      try {
+        state = await replaySavedMatch(saved.journal);
+      } catch {}
+      el('board-loading')?.classList.add('hidden');
+    }
+    activeMatchJournal = null;
+    hostedMatchJournal = state ? { ...saved.journal, actions: [...saved.journal.actions] } : null;
+    matchIsHosted = false;
+    if (state) {
+      matchState = state;
+      matchIsFromRoom = true;
+      activeCustomDictFile = null;
+      activeMatchConfig = { ...(saved.journal.activeMatchConfig || saved.journal.config) };
+      // Its result, if it has one, was counted before the reload.
+      lastRecordedFinishKey = state.status === 'FINISHED' ? finishKey(state) : null;
+      clearTransientTurnUi();
+    }
+    await mp.resumeHosting(saved.room, Boolean(state));
+    if (state) {
+      const hostState = callJson(wasm.getStateForSeat, 0);
+      if (hostState.ok) matchState = hostState.state;
+      renderAll();
+      maybeRunAiTurn();
+      ensureTickerRunning();
+    } else {
+      setActiveScreen('home');
+      openRoomLobby();
+      if (saved.room.status === 'IN_MATCH') {
+        appendChatMessage({ sender: 'Room', text: 'The room is back, but its game could not be restored. Start a new one when everyone is here.' });
+      }
     }
   }
 
@@ -279,9 +451,9 @@
   // guests when they are the host. True means go ahead.
   function confirmLeavingRoom() {
     if (!mp?.isActive()) return true;
-    return window.confirm(mp.isHost()
+    return window.confirm(translate(mp.isHost()
       ? 'This closes your room and ends the game for everyone in it. Continue?'
-      : 'This takes you out of the room you are in. Continue?');
+      : 'This takes you out of the room you are in. Continue?'));
   }
 
   // Asks before starting [gameMode] throws away an unfinished game. The browser keeps one saved game, so a
@@ -290,15 +462,15 @@
     const willBeSaved = isPersistableMode(gameMode) && !customDictFile;
     const replaced = activeMatchJournal || savedActiveMatch;
     if (willBeSaved && journalHasProgress(replaced)) {
-      return window.confirm(
+      return window.confirm(translate(
         `Starting a new game replaces your unfinished game (${replaced.summary?.title || 'Saved Match'}, turn ${replaced.summary?.turnNumber || 1}). Continue?`
-      );
+      ));
     }
     const losesUnsavedGame = !activeMatchJournal && !mp?.isActive() && !hasLostHostedMatch() &&
       matchState?.status === 'IN_PROGRESS' && matchState.modeFamily !== 'RACK_PRACTICE' &&
       (matchState.seats || []).some((seat) => Number(seat.score) !== 0);
     if (losesUnsavedGame) {
-      return window.confirm('This game can’t be saved, so starting another one ends it. Continue?');
+      return window.confirm(translate('This game can’t be saved, so starting another one ends it. Continue?'));
     }
     return true;
   }
@@ -478,7 +650,7 @@
       const btn = document.querySelector(`[data-quick-launch="${key}"]`);
       if (!btn) continue;
       if (!btn.dataset.baseLabel) {
-        btn.dataset.baseLabel = (btn.textContent || '').trim();
+        btn.dataset.baseLabel = englishText(btn).trim();
       }
       const rec = today[key];
       const baseLabel = btn.dataset.baseLabel;
@@ -650,6 +822,245 @@
     if (btn) btn.setAttribute('aria-expanded', 'false');
   }
 
+  // ---- App language ----
+  // The page and the engine write English. For another language this swaps each English text on the page for its
+  // translation in i18n/<code>.json, whose keys are the English texts. {0} {1} in a key stand for any words and
+  // {n} {m} {k} for numbers. A text without a translation stays English.
+  const UI_LANGUAGES = [
+    ['en', 'English'], ['es', 'Español'], ['fr', 'Français'], ['de', 'Deutsch'], ['it', 'Italiano'],
+    ['pt', 'Português'], ['nl', 'Nederlands'], ['pl', 'Polski'], ['sv', 'Svenska'], ['el', 'Ελληνικά'],
+    ['ru', 'Русский'], ['uk', 'Українська'], ['zh', '简体中文'], ['yue', '粵語']
+  ];
+  const UI_LANGUAGE_KEY = 'cw-ui-language';
+  const TRANSLATED_ATTRIBUTES = ['aria-label', 'title', 'placeholder', 'alt'];
+  let uiLanguage = 'en';
+  let uiLanguageEpoch = 0;
+  let uiExact = null;
+  let uiFolded = new Map(); // The same texts in lower case, for a heading and a label that differ only in capitals
+  let uiPatterns = [];
+  let uiObserver = null;
+  const uiCache = new Map();
+  // English texts that had no translation, kept so the tests can name them.
+  const uiMissing = new Set();
+  const uiOriginals = new WeakMap(); // Text node or element -> what was written there in English, and what we put there
+
+  function pickUiLanguage(wanted, browserLanguages) {
+    const known = UI_LANGUAGES.map(([code]) => code);
+    if (known.includes(wanted)) return wanted;
+    for (const tag of browserLanguages || []) {
+      const lower = String(tag || '').toLowerCase();
+      if (/^(yue|zh-(.*-)?(hk|mo))\b/.test(lower)) return 'yue';
+      const base = lower.split('-')[0];
+      if (known.includes(base)) return base;
+    }
+    return 'en';
+  }
+
+  function setUiDictionary(dict) {
+    uiExact = dict ? new Map(Object.entries(dict)) : null;
+    uiFolded = new Map(Object.entries(dict || {}).map(([key, value]) => [key.toLowerCase(), value]));
+    uiPatterns = [];
+    uiCache.clear();
+    uiMissing.clear();
+    for (const [key, value] of Object.entries(dict || {})) {
+      if (!/\{\w\}/.test(key)) continue;
+      const names = [];
+      const source = key.split(/(\{\w\})/).map((part) => {
+        const name = /^\{(\w)\}$/.exec(part)?.[1];
+        if (!name) return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        names.push(name);
+        return /\d/.test(name) ? '(.+?)' : '([\\d.,/:+−×%-]+(?: / \\d+)?)';
+      }).join('');
+      uiPatterns.push({ regex: new RegExp(`^${source}$`, 's'), names, value, weight: key.replace(/\{\w\}/g, '').length });
+    }
+    uiPatterns.sort((a, b) => b.weight - a.weight);
+  }
+
+  /** The translation of [text], or null when there is none for any part of it. */
+  function findTranslation(text, depth = 0) {
+    const exact = uiExact.get(text);
+    if (exact !== undefined) return exact;
+    if (depth > 4 || !/[A-Za-z]{2}/.test(text)) return null;
+    // A word in capitals may be a word played on the board, so only texts with small letters are matched loosely.
+    const folded = /[a-z]/.test(text) ? uiFolded.get(text.toLowerCase()) : undefined;
+    if (folded !== undefined) return folded;
+
+    // Marks around a text, such as "✓ Won" or "play word ·", stay as they are.
+    const marked = /^([^\p{L}\p{N}"'({[]+\s)?(.*?)(\s?[·:])?$/su.exec(text);
+    if (marked && (marked[1] || marked[3])) {
+      const inner = findTranslation(marked[2], depth + 1);
+      if (inner !== null) return `${marked[1] || ''}${inner}${marked[3] || ''}`;
+    }
+    for (const { regex, names, value } of uiPatterns) {
+      const match = regex.exec(text);
+      if (!match) continue;
+      return value.replace(/\{(\w)\}/g, (whole, name) => {
+        const at = names.indexOf(name);
+        if (at < 0) return whole;
+        return findTranslation(match[at + 1], depth + 1) ?? match[at + 1];
+      });
+    }
+    // Two texts side by side, where either may have a translation.
+    const inTwo = (match) => {
+      const left = match && findTranslation(match[1], depth + 1);
+      const right = match && findTranslation(match[3], depth + 1);
+      if ((left ?? right ?? null) === null) return null;
+      return `${left ?? match[1]}${match[2]}${right ?? match[3]}${match[4]}`;
+    };
+    const inParts = (separator) => {
+      const parts = text.split(separator);
+      const found = parts.map((part) => (parts.length > 1 ? findTranslation(part, depth + 1) : null));
+      return found.some((part) => part !== null) ? parts.map((part, i) => found[i] ?? part).join(separator) : null;
+    };
+    return inParts(' · ') ?? inParts(' • ')
+      ?? inTwo(/^([^:]{1,60})(: )(.+)()$/s.exec(text)) // "Hanna: Passed turn."
+      ?? inParts(', ')
+      ?? inTwo(/^(\d+×\d+)( )(.+)()$/s.exec(text)) // "11×11 Medium"
+      ?? inTwo(/^(.+)( \()([^()]+)(\))$/s.exec(text)) // "Standard (Custom)"
+      ?? withoutLastMark(text, depth);
+  }
+
+  /** "Match started." and "Match started!" are translated as "Match started", with the mark put back. */
+  function withoutLastMark(text, depth) {
+    const [, core, mark] = /^(.*[^.!])([.!])$/s.exec(text) || [];
+    const found = core ? findTranslation(core, depth + 1) : null;
+    if (found === null) return null;
+    return found + (/^(zh|yue)$/.test(uiLanguage) ? { '.': '。', '!': '！' }[mark] : mark);
+  }
+
+  function translate(text) {
+    if (!uiExact || !text) return text;
+    let result = uiCache.get(text);
+    if (result === undefined) {
+      const [, before, core, after] = /^(\s*)(.*?)(\s*)$/s.exec(text);
+      const words = core.replace(/\s+/g, ' ');
+      const found = words ? findTranslation(words) : null;
+      if (found === null && /[a-z]{3}/.test(words)) uiMissing.add(words);
+      result = found === null ? text : before + found + after;
+      if (uiCache.size > 4000) uiCache.clear();
+      uiCache.set(text, result);
+    }
+    return result;
+  }
+
+  /** What the page last wrote in English where [current] now stands. */
+  function englishAt(node, slot, current) {
+    const saved = uiOriginals.get(node)?.[slot];
+    return saved && saved.shown === current ? saved.english : current;
+  }
+
+  function translateSlot(node, slot, current, write) {
+    const english = englishAt(node, slot, current);
+    const shown = translate(english);
+    if (shown !== current) write(shown);
+    if (shown === english) return;
+    const saved = uiOriginals.get(node) || {};
+    saved[slot] = { english, shown };
+    uiOriginals.set(node, saved);
+  }
+
+  function keepsOwnLanguage(element) {
+    return Boolean(element?.closest?.('[translate="no"], script, style, textarea'));
+  }
+
+  function translateElementAttributes(element) {
+    for (const name of TRANSLATED_ATTRIBUTES) {
+      const value = element.getAttribute(name);
+      if (value) translateSlot(element, name, value, (shown) => element.setAttribute(name, shown));
+    }
+  }
+
+  function translateTree(root) {
+    if (root.nodeType === 3) {
+      if (!keepsOwnLanguage(root.parentElement)) {
+        translateSlot(root, 'text', root.data, (shown) => { root.data = shown; });
+      }
+      return;
+    }
+    if (root.nodeType !== 1 || keepsOwnLanguage(root)) return;
+    translateElementAttributes(root);
+    for (let child = root.firstChild; child; child = child.nextSibling) translateTree(child);
+  }
+
+  function onPageChanged(changes) {
+    for (const change of changes) {
+      if (change.type === 'childList') {
+        for (const node of change.addedNodes) if (node.isConnected) translateTree(node);
+      } else if (change.type === 'characterData') {
+        translateTree(change.target);
+      } else if (!keepsOwnLanguage(change.target)) {
+        translateElementAttributes(change.target);
+      }
+    }
+    // Forget the changes made just now by the translation itself.
+    uiObserver?.takeRecords();
+  }
+
+  /** The English text of [node], for code that reads a label back from the page. */
+  function englishText(node) {
+    if (!uiExact) return node.textContent || '';
+    return Array.from(node.childNodes || [], (child) =>
+      (child.nodeType === 3 ? englishAt(child, 'text', child.data) : englishText(child))).join('');
+  }
+
+  function englishAttribute(node, name) {
+    const value = node?.getAttribute?.(name) ?? null;
+    return value === null ? null : englishAt(node, name, value);
+  }
+
+  function savedUiLanguage() {
+    try { return localStorage.getItem(UI_LANGUAGE_KEY) || 'auto'; } catch { return 'auto'; }
+  }
+
+  async function applyUiLanguage(wanted = savedUiLanguage()) {
+    const epoch = ++uiLanguageEpoch;
+    const languages = typeof navigator === 'undefined' ? [] : (navigator.languages || [navigator.language]);
+    let code = pickUiLanguage(wanted, languages);
+    let dict = null;
+    if (code !== 'en') {
+      try {
+        const res = await fetch(`./i18n/${code}.json`);
+        if (!res.ok) throw new Error(String(res.status));
+        dict = await res.json();
+      } catch {
+        // The game still works in English, for example on a page hosted by an older app.
+        code = 'en';
+      }
+      if (epoch !== uiLanguageEpoch) return;
+    }
+    if (code === uiLanguage) return;
+    uiLanguage = code;
+    setUiDictionary(dict);
+    document.documentElement.setAttribute('lang', code);
+    uiObserver?.disconnect();
+    uiObserver = null;
+    translateTree(document.documentElement);
+    if (dict) {
+      uiObserver = new MutationObserver(onPageChanged);
+      uiObserver.observe(document.documentElement, {
+        childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: TRANSLATED_ATTRIBUTES
+      });
+    }
+  }
+
+  function bindUiLanguageSetting() {
+    const select = el('display-ui-language');
+    if (!select) return;
+    for (const [code, name] of UI_LANGUAGES) {
+      const option = document.createElement('option');
+      option.value = code;
+      option.textContent = name;
+      option.setAttribute('lang', code);
+      option.setAttribute('translate', 'no');
+      select.appendChild(option);
+    }
+    select.value = savedUiLanguage();
+    select.addEventListener('change', () => {
+      try { localStorage.setItem(UI_LANGUAGE_KEY, select.value); } catch {}
+      applyUiLanguage(select.value);
+    });
+  }
+
   function announceToScreenReader(message) {
     const node = el('a11y-announcer');
     if (!node || !message) return;
@@ -676,6 +1087,7 @@
       renderHomeScreen();
     } else {
       ensureTickerRunning();
+      layoutBoardView();
     }
     scheduleHistorySync();
   }
@@ -698,9 +1110,10 @@
 
   function initBrowserHistory() {
     if (!supportsHistory()) return;
-    // After a reload the page starts at Home again, whatever layers this entry had.
-    window.history.replaceState({ ...(window.history.state || {}), cwDepth: 0 }, '');
-    historyDepth = 0;
+    // After a reload the page starts at Home again, but the entries of the layers that were open are still below
+    // this one. Keeping their count lets the next sync step back over them, so Back at Home leaves the site.
+    historyDepth = Number(window.history.state?.cwDepth) || 0;
+    window.history.replaceState({ ...(window.history.state || {}), cwDepth: historyDepth }, '');
     window.addEventListener('popstate', handleHistoryPop);
   }
 
@@ -1894,7 +2307,20 @@
   }
 
   /** The Continue card on Home: the live game in memory, or the one saved before a reload. */
+  /** Offers the room this browser hosted when its tab was closed, or its connection never came back. */
+  function renderHostedRoomCard() {
+    const card = el('home-room-card');
+    if (!card) return;
+    const saved = mp?.isActive() ? null : loadHostedRoom();
+    card.classList.toggle('hidden', !saved);
+    if (!saved) return;
+    el('home-room-title').textContent = `Your room ${saved.room.roomCode}`;
+    const players = saved.room.humanPeers.filter((p) => !p.isHost).map((p) => p.displayName);
+    el('home-room-sub').textContent = players.length ? `With ${players.join(', ')}` : 'Nobody had joined yet';
+  }
+
   function renderResumeCard() {
+    renderHostedRoomCard();
     const resumeSec = el('home-resume-section');
     const discardBtn = el('btn-home-resume-discard');
     if (resumeSec) {
@@ -1948,6 +2374,7 @@
     const band = aiBandForLevel(aiLevel);
     const aiProfile = (catalog.aiLevels || []).find((p) => p.level === aiLevel);
 
+    if (el('home-hero-welcome')) el('home-hero-welcome').textContent = hasPlayedBefore() ? 'WELCOME BACK' : 'WELCOME';
     const heroRuleset = el('home-hero-ruleset');
     if (heroRuleset) heroRuleset.textContent = activePreset?.name || 'Standard';
 
@@ -2226,9 +2653,13 @@
     }
   }
 
+  function finishKey(state) {
+    return `${state.rulesetName}|${state.turnNumber}|${(state.seats || []).map((s) => s.score).join(',')}`;
+  }
+
   function recordFinishedMatchStats(state) {
     if (!state || state.status !== 'FINISHED') return;
-    const key = `${state.rulesetName}|${state.turnNumber}|${(state.seats || []).map((s) => s.score).join(',')}`;
+    const key = finishKey(state);
     if (lastRecordedFinishKey === key) return;
     lastRecordedFinishKey = key;
 
@@ -2644,6 +3075,7 @@
       matchIsHosted = false;
       matchIsFromRoom = false;
       clearTransientTurnUi();
+      if (!isMultiplayerHostStart) maybeStartLesson();
 
       if (!isMultiplayerHostStart && isPersistableMode(normalizedConfig.gameMode) && !customDictFile && matchState.status === 'IN_PROGRESS') {
         activeMatchJournal = {
@@ -2661,6 +3093,9 @@
         // This match can't be saved, so keep the earlier saved game for later.
         activeMatchJournal = null;
       }
+      hostedMatchJournal = isMultiplayerHostStart && isPersistableMode(normalizedConfig.gameMode)
+        ? { version: 1, config: payload, activeMatchConfig: { ...activeMatchConfig }, actions: [] }
+        : null;
 
       el('board-loading').classList.add('hidden');
       setCommentary(null, defaultModeWelcome(matchState));
@@ -2749,6 +3184,7 @@
     el('board-coord-shell')?.classList.toggle('hidden', isPractice || isGridlock);
     el('board-grid').classList.toggle('hidden', isPractice || isGridlock);
     el('gridlock-stage').classList.toggle('hidden', !isGridlock);
+    el('board-zoom')?.classList.toggle('hidden', isPractice || isGridlock);
     el('preview-bar').classList.toggle('hidden', isPractice || isGridlock);
     el('rack-dock').classList.toggle('hidden', isPractice);
     el('rack-row').classList.toggle('hidden', isBoardClear || isGridlock || isPractice);
@@ -2787,6 +3223,8 @@
     }
     renderSideFeeds();
     renderHistory();
+    // Again, now that the rack and its buttons have the height they will keep.
+    layoutBoardView();
     // A room's game goes on while this player is on Home, so the Continue card has to keep up.
     if (activeScreen === 'home') renderResumeCard();
   }
@@ -2837,6 +3275,7 @@
     sb.textContent = '';
     const myIdx = localSeatIndex();
     const isSoloSeat = (matchState.seats?.length || 0) === 1;
+    sb.classList.toggle('is-crowded', (matchState.seats?.length || 0) > 2);
     for (const seat of matchState.seats) {
       const card = document.createElement('div');
       card.className = 'seat-card';
@@ -3472,14 +3911,91 @@
     openModal('modal-item-target');
   }
 
+  // ---- First-game lesson ----
+  // A new player's first game against the computer shows one tip at a time above the board. It never blocks the
+  // game, and Skip, or simply playing on, ends it for good.
+  const LESSON_STEPS = [
+    'Tap a tile on your rack, then a square on the board. The first word has to cover the marked square in the middle.',
+    'Spell a word of two letters or more in one line, then press Play. Need an idea? Press 💡.',
+    'Your next word has to connect to the tiles on the board, and each new word it makes has to be in the dictionary.',
+    'Colored squares multiply a letter (2L, 3L) or the whole word (2W, 3W). No word to play? Press ⇄ to swap tiles. The most points wins!'
+  ];
+  let lessonMatchId = null;
+  let lessonHeight = 0; // The tallest tip so far in this game
+
+  function hasSeenLesson() {
+    try {
+      return Boolean(localStorage.getItem(STORAGE_FIRST_LESSON));
+    } catch {
+      return true; // It couldn't be remembered, so it would come back in every game
+    }
+  }
+
+  function endLesson() {
+    lessonMatchId = null;
+    try {
+      localStorage.setItem(STORAGE_FIRST_LESSON, 'done');
+    } catch {}
+    el('lesson-card')?.classList.add('hidden');
+  }
+
+  function hasPlayedBefore() {
+    return browserStats.games > 0 || journalHasProgress(savedActiveMatch) || Object.keys(dailyProgressByDate).length > 0;
+  }
+
+  /** Called with each new match, before it is saved. */
+  function maybeStartLesson() {
+    lessonMatchId = null;
+    if (hasSeenLesson()) return;
+    if (hasPlayedBefore()) {
+      endLesson();
+      return;
+    }
+    const seats = matchState.seats || [];
+    const isFirstSoloGame = matchState.modeFamily === 'STANDARD' && !(mp && mp.isActive()) &&
+      seats.filter((s) => s.kind === 'HUMAN').length === 1 && seats.length > 1 &&
+      matchState.challengePolicy === 'NONE' && matchState.board.startZone.length > 0;
+    if (isFirstSoloGame) {
+      lessonMatchId = matchState.matchId;
+      lessonHeight = 0;
+    }
+  }
+
+  function renderLesson() {
+    const card = el('lesson-card');
+    if (!card) return;
+    const isOn = lessonMatchId !== null && matchState.matchId === lessonMatchId;
+    if (!isOn) {
+      card.classList.add('hidden');
+      return;
+    }
+    const myTurns = (matchState.history || []).filter((h) => h.seatIndex === localSeatIndex()).length;
+    if (matchState.status !== 'IN_PROGRESS' || myTurns > 2) {
+      endLesson();
+      return;
+    }
+    const step = myTurns > 0 ? myTurns + 1 : (draftPlacements.length ? 1 : 0);
+    const isLast = step === LESSON_STEPS.length - 1;
+    el('lesson-step').textContent = `Tip ${step + 1} of ${LESSON_STEPS.length}`;
+    // Written only when it changes, so a screen reader says each tip once.
+    if (englishText(el('lesson-text')) !== LESSON_STEPS[step]) el('lesson-text').textContent = LESSON_STEPS[step];
+    el('btn-lesson-skip').textContent = isLast ? 'Got it' : 'Skip';
+    el('btn-lesson-skip').setAttribute('aria-label', isLast ? 'Got it, close the lesson' : 'Skip the lesson');
+    card.classList.remove('hidden');
+    // On a phone there is room for the tip or the message line. From the second tile on, the points matter more.
+    card.classList.toggle('gives-way', draftPlacements.length > 1);
+    lessonHeight = Math.max(lessonHeight, card.offsetHeight || 0);
+  }
+
   function renderBanners() {
+    renderLesson();
     const shiftyBanner = el('shifty-banner');
     if (matchState.shiftyEnabled && matchState.pendingShift && matchState.status === 'IN_PROGRESS') {
       const s = matchState.pendingShift;
       const where = s.kind === 'RING'
         ? `Ring (${s.ringSize}×${s.ringSize})`
         : `${s.axis === 'HORIZONTAL' ? 'Row' : 'Column'} ${s.index + 1}`;
-      const dir = s.direction.toLowerCase();
+      const dir = s.direction.toLowerCase().replace('_', '');
       const turns = s.turnsUntil === 1 ? 'after this turn' : `in ${s.turnsUntil} turns`;
       shiftyBanner.textContent = `Shifty Board: ${where} shifts ${dir} ${turns}.`;
       shiftyBanner.classList.remove('hidden');
@@ -3604,6 +4120,223 @@
     }
   }
 
+  // ---- Board window: pan and zoom ----
+  // The board sits in a window of its own (#board-viewport). At zoom 1 the whole board shows; zooming in makes the
+  // board larger than its window, which then scrolls. The rack and the buttons keep their place.
+  const MAX_BOARD_CELL_PX = 72;
+  // Below this a square is too small to hit with a finger, so a large board opens zoomed in on the play.
+  const MIN_TOUCH_CELL_PX = 24;
+  const BOARD_ZOOM_STEP = 1.4;
+  let boardZoom = 1;
+  let boardFitWidth = 0;
+  let boardViewMatch = null;
+  let boardViewCols = 0;
+  let boardViewTurn = null;
+  let boardCursorKey = '';
+
+  /** Phones and small windows, where the board shares one column with the rack. Same query as in styles.css. */
+  function isCompactMatch() {
+    return Boolean(window.matchMedia?.('(max-width: 960px) and (min-height: 501px), (max-width: 600px)')?.matches);
+  }
+
+  function isShortWindow() {
+    return Boolean(window.matchMedia?.('(max-height: 500px)')?.matches);
+  }
+
+  /** How tall the board window can be with everything above it and the rack below it still on screen. */
+  function boardRoomHeight() {
+    const outerHeight = (node) => (node && node.offsetParent !== null ? node.offsetHeight || 0 : 0);
+    const topbar = document.querySelector('.match-topbar');
+    const chrome = 14; // The board frame's border and padding
+    if (!isCompactMatch()) return window.innerHeight - outerHeight(topbar) - chrome - 32;
+    const around = [el('scoreboard'), document.querySelector('.match-banners'), el('item-tray')]
+      .map(outerHeight)
+      .filter((h) => h > 0);
+    // The message line counts as one line and the swap bar as absent: both come and go while a player places
+    // tiles, and the board must not jump under their finger.
+    const dock = outerHeight(el('rack-dock')) - outerHeight(el('swap-banner'));
+    // In the first game a tip stands there instead. Its tallest one counts, for the same reason.
+    const previewLine = Math.max(40, lessonMatchId !== null ? lessonHeight : 0);
+    const gaps = 6 * (around.length + 4);
+    return window.innerHeight - outerHeight(topbar) - around.reduce((sum, h) => sum + h, 0) - chrome - previewLine - dock - gaps;
+  }
+
+  function maxBoardZoom(cols) {
+    return boardFitWidth && cols ? Math.max(1, (MAX_BOARD_CELL_PX * cols) / boardFitWidth) : 1;
+  }
+
+  /** Sizes the board window for this screen and board. Safe to call often: it only writes what changed. */
+  function layoutBoardView() {
+    const view = el('board-viewport');
+    const shell = el('board-coord-shell');
+    const b = matchState?.board;
+    if (!view?.getBoundingClientRect || !shell || !b?.width || !b?.height || activeScreen !== 'match') return;
+    if (shell.classList.contains('hidden')) return;
+    const room = view.offsetWidth; // Not clientWidth, which shrinks when the zoomed board gets scrollbars
+    if (!room) return;
+    const limitHeight = isCompactMatch() || isShortWindow();
+    const roomHeight = limitHeight ? Math.max(Math.min(room, 200), Math.floor(boardRoomHeight())) : Infinity;
+    const fitWidth = Math.min(room, Math.floor((roomHeight * b.width) / b.height));
+
+    const match = matchState.matchId || '';
+    const isNewBoard = match !== boardViewMatch || b.width !== boardViewCols;
+    const resized = Math.abs(fitWidth - boardFitWidth) > 1;
+    if (isNewBoard) {
+      const cell = fitWidth / b.width;
+      const isTiny = limitHeight && cell < MIN_TOUCH_CELL_PX * 0.75;
+      // A Growing Board that grows keeps the size of its squares for a player who had zoomed in.
+      const kept = match === boardViewMatch && boardZoom > 1.001 ? (boardFitWidth * boardZoom) / boardViewCols : 0;
+      boardZoom = Math.max(kept, isTiny ? MIN_TOUCH_CELL_PX : 0, cell) / cell;
+      boardViewMatch = match;
+      boardViewCols = b.width;
+    }
+    boardFitWidth = fitWidth;
+    boardZoom = Math.min(Math.max(1, boardZoom), maxBoardZoom(b.width));
+    // Height of the window: the whole board at zoom 1, and all the room there is once it is larger than that.
+    const wholeBoard = Math.ceil((fitWidth * b.height) / b.width);
+    // The spare pixel keeps scrollbars away from the whole board. Zoomed in, it would push the rack down by one.
+    view.style.maxHeight = `${boardZoom > 1 && limitHeight ? Math.max(wholeBoard, Math.min(roomHeight, room)) : wholeBoard + 1}px`;
+    applyBoardZoom();
+    if (isNewBoard || resized) centerBoardOnPlay();
+  }
+
+  function applyBoardZoom() {
+    const view = el('board-viewport');
+    const shell = el('board-coord-shell');
+    if (!view || !shell || !boardFitWidth) return;
+    const zoomed = boardZoom > 1.001;
+    shell.style.width = zoomed || boardFitWidth < view.offsetWidth ? `${Math.round(boardFitWidth * boardZoom)}px` : '';
+    view.classList.toggle('is-zoomed', zoomed);
+    const cols = matchState?.board?.width;
+    if (el('btn-zoom-out')) el('btn-zoom-out').disabled = !zoomed;
+    if (el('btn-zoom-in')) el('btn-zoom-in').disabled = boardZoom >= maxBoardZoom(cols) - 0.001;
+  }
+
+  /** Zooms to [next] and keeps the point of the board under ([clientX], [clientY]) where it is. */
+  function setBoardZoom(next, clientX, clientY) {
+    const view = el('board-viewport');
+    const shell = el('board-coord-shell');
+    if (!view?.getBoundingClientRect || !shell || !boardFitWidth) return;
+    const box = view.getBoundingClientRect();
+    const px = clientX ?? box.left + box.width / 2;
+    const py = clientY ?? box.top + box.height / 2;
+    const was = shell.getBoundingClientRect();
+    const fx = was.width ? (px - was.left) / was.width : 0.5;
+    const fy = was.height ? (py - was.top) / was.height : 0.5;
+    boardZoom = Math.min(Math.max(1, next), maxBoardZoom(matchState?.board?.width));
+    applyBoardZoom();
+    layoutBoardView();
+    const now = shell.getBoundingClientRect();
+    view.scrollLeft += now.left + fx * now.width - px;
+    view.scrollTop += now.top + fy * now.height - py;
+  }
+
+  function boardCellAt(x, y) {
+    const cols = matchState?.board?.width || 0;
+    return el('board-grid')?.children?.[y * cols + x] || null;
+  }
+
+  /** Scrolls the board window, never the page, so that the squares from (x0, y0) to (x1, y1) are in view. */
+  function revealSquares(x0, y0, x1, y1, center = false) {
+    const view = el('board-viewport');
+    const first = boardCellAt(x0, y0);
+    const last = boardCellAt(x1, y1);
+    if (!view?.getBoundingClientRect || !first?.getBoundingClientRect || !last?.getBoundingClientRect) return;
+    const box = view.getBoundingClientRect();
+    const a = first.getBoundingClientRect();
+    const b = last.getBoundingClientRect();
+    const shift = (from, to, start, end) => {
+      if (center || to - from > end - start) return (from + to) / 2 - (start + end) / 2;
+      const margin = Math.min(to - from, (end - start) / 4);
+      if (from - margin < start) return from - margin - start;
+      if (to + margin > end) return to + margin - end;
+      return 0;
+    };
+    view.scrollLeft += shift(a.left, b.right, box.left, box.right);
+    view.scrollTop += shift(a.top, b.bottom, box.top, box.bottom);
+  }
+
+  function revealTiles(tiles, center) {
+    if (!tiles?.length) return false;
+    const xs = tiles.map((t) => t.x);
+    const ys = tiles.map((t) => t.y);
+    revealSquares(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), center);
+    return true;
+  }
+
+  function centerBoardOnPlay() {
+    const b = matchState?.board;
+    if (!b || boardZoom <= 1.001) return;
+    if (cursor) revealSquares(cursor.x, cursor.y, cursor.x, cursor.y, true);
+    else if (!revealTiles(b.tiles.filter((t) => t.isLastTurn), true) && !revealTiles(b.startZone, true)) {
+      const x = Math.floor(b.width / 2);
+      const y = Math.floor(b.height / 2);
+      revealSquares(x, y, x, y, true);
+    }
+  }
+
+  /** After someone plays, a zoomed-in board moves to the new word, unless this player is placing tiles. */
+  function followLastPlay() {
+    const turn = `${matchState?.matchId}|${matchState?.turnNumber}`;
+    if (turn === boardViewTurn) return;
+    boardViewTurn = turn;
+    if (boardZoom > 1.001 && !draftPlacements.length) revealTiles(matchState.board.tiles.filter((t) => t.isLastTurn), false);
+  }
+
+  function bindBoardZoom() {
+    el('btn-zoom-in')?.addEventListener('click', () => setBoardZoom(boardZoom * BOARD_ZOOM_STEP));
+    el('btn-zoom-out')?.addEventListener('click', () => setBoardZoom(boardZoom / BOARD_ZOOM_STEP));
+    const view = el('board-viewport');
+    if (!view) return;
+
+    // Two fingers zoom, and the point between them follows the hand. One finger scrolls the window natively.
+    let pinch = null;
+    let pinchFrame = null;
+    const spread = (touches) => {
+      const [a, b] = touches;
+      return {
+        distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+        x: (a.clientX + b.clientX) / 2,
+        y: (a.clientY + b.clientY) / 2
+      };
+    };
+    view.addEventListener('touchstart', (ev) => {
+      if (ev.touches.length !== 2) return;
+      const { distance, x, y } = spread(ev.touches);
+      pinch = distance > 0 ? { distance, zoom: boardZoom, x, y } : null;
+      if (ev.cancelable) ev.preventDefault();
+    }, { passive: false });
+    view.addEventListener('touchmove', (ev) => {
+      if (!pinch || ev.touches.length !== 2) return;
+      if (ev.cancelable) ev.preventDefault();
+      pinch.next = spread(ev.touches);
+      if (pinchFrame) return;
+      // A large board is slow to lay out, so at most once per frame.
+      pinchFrame = window.requestAnimationFrame(() => {
+        pinchFrame = null;
+        if (!pinch?.next) return;
+        const { distance, x, y } = pinch.next;
+        view.scrollLeft -= x - pinch.x;
+        view.scrollTop -= y - pinch.y;
+        pinch.x = x;
+        pinch.y = y;
+        setBoardZoom((pinch.zoom * distance) / pinch.distance, x, y);
+      });
+    }, { passive: false });
+    const endPinch = (ev) => { if (ev.touches.length < 2) pinch = null; };
+    view.addEventListener('touchend', endPinch);
+    view.addEventListener('touchcancel', endPinch);
+
+    // A trackpad pinch arrives as a wheel event with Ctrl, like Ctrl and the mouse wheel.
+    view.addEventListener('wheel', (ev) => {
+      if (!ev.ctrlKey) return;
+      ev.preventDefault();
+      setBoardZoom(boardZoom * Math.exp(-Math.max(-60, Math.min(60, ev.deltaY)) / 100), ev.clientX, ev.clientY);
+    }, { passive: false });
+
+    window.addEventListener?.('resize', () => layoutBoardView());
+  }
+
   function renderBoard() {
     const grid = el('board-grid');
     const b = matchState.board;
@@ -3612,6 +4345,10 @@
       activeEl && activeEl.classList && activeEl.classList.contains('cell') &&
       activeEl.parentNode === grid
     );
+    // Emptying the grid would also send its window back to the top left corner.
+    const view = el('board-viewport');
+    const scrolled = { left: view?.scrollLeft || 0, top: view?.scrollTop || 0 };
+    const cursorKey = cursor ? `${cursor.x},${cursor.y}` : '';
     grid.style.setProperty('--cols', String(b.width));
     grid.style.setProperty('--rows', String(b.height));
     grid.textContent = '';
@@ -3808,9 +4545,19 @@
       }
     }
 
-    if (boardHadFocus && cellToFocus && typeof cellToFocus.focus === 'function') {
-      cellToFocus.focus();
+    if (view) {
+      view.scrollLeft = scrolled.left;
+      view.scrollTop = scrolled.top;
     }
+    layoutBoardView();
+    followLastPlay();
+    if (boardHadFocus && cellToFocus && typeof cellToFocus.focus === 'function') {
+      cellToFocus.focus({ preventScroll: true });
+    }
+    if (cursor && cursorKey !== boardCursorKey && boardZoom > 1.001) {
+      revealSquares(cursor.x, cursor.y, cursor.x, cursor.y);
+    }
+    boardCursorKey = cursorKey;
   }
 
   function gridlockWordKey(w) {
@@ -3903,7 +4650,7 @@
             : 'control';
     const restoreWordKey = restoreFocusKind === 'word' ? (activeEl.dataset?.wordKey || null) : null;
     const restoreNudgeKey = restoreFocusKind === 'nudge' ? (activeEl.dataset?.nudgeKey || null) : null;
-    const restoreAriaLabel = stageHadFocus ? (activeEl.getAttribute?.('aria-label') || null) : null;
+    const restoreAriaLabel = stageHadFocus ? englishAttribute(activeEl, 'aria-label') : null;
 
     stage.style.gridTemplateColumns = '';
     stage.textContent = '';
@@ -4242,7 +4989,7 @@
           .find((b) => b.dataset?.nudgeKey === restoreNudgeKey) || null;
       } else if (restoreFocusKind === 'control' && restoreAriaLabel) {
         targetToFocus = Array.from(stage.querySelectorAll('button'))
-          .find((b) => b.getAttribute?.('aria-label') === restoreAriaLabel) || null;
+          .find((b) => englishAttribute(b, 'aria-label') === restoreAriaLabel) || null;
       }
       if (!targetToFocus) {
         const fx = gridlockSelectedCoord ? gridlockSelectedCoord.x : 0;
@@ -4596,6 +5343,7 @@
   function renderRack() {
     const row = el('rack-row');
     row.textContent = '';
+    row.classList.toggle('is-long', (matchState.rack?.length || 0) > 10);
     const draftIds = new Set(draftPlacements.map((d) => d.tileId));
     const humanCanAct = canHumanAct();
 
@@ -4724,6 +5472,7 @@
       const who = document.createElement('span');
       who.className = 'muted';
       who.textContent = `#${item.turnNumber} ${item.playerName}: `;
+      who.setAttribute('translate', 'no');
       const what = document.createElement('span');
       what.className = 'history-words';
       if (item.action === 'PLAY' || item.action === 'PEEL') {
@@ -4756,8 +5505,13 @@
     populateHistoryListElement(el('modal-history-list'));
   }
 
+  // A guest's moves go to the host, so they have to wait while either of them is reconnecting.
+  function isWaitingForRoom() {
+    return isLiveMultiplayerGuest() && Boolean(mp.isWaitingForConnection?.());
+  }
+
   function canHumanAct() {
-    if (!matchState || matchState.status !== 'IN_PROGRESS' || aiBusy || hasLostHostedMatch()) return false;
+    if (!matchState || matchState.status !== 'IN_PROGRESS' || aiBusy || hasLostHostedMatch() || isWaitingForRoom()) return false;
     if (matchState.special?.awaitingDraftPick) return false;
     if (matchState.simultaneousPlay) return true;
     if (mp && mp.isActive() && mp.status === 'IN_MATCH') {
@@ -5203,6 +5957,7 @@
     scoreEl.classList.add('hidden');
     lastPreviewValid = false;
     lastPreviewScore = 0;
+    if (matchState) renderLesson(); // Placing the first tile moves it on
 
     if (!matchState || matchState.status !== 'IN_PROGRESS') {
       textEl.textContent = matchState?.endReason || 'Finished.';
@@ -5210,6 +5965,12 @@
     }
     if (hasLostHostedMatch()) {
       textEl.textContent = 'You are no longer connected to this match.';
+      return;
+    }
+    if (isWaitingForRoom()) {
+      textEl.textContent = mp.hostAway
+        ? 'The host lost their connection. The game goes on when they are back.'
+        : 'Connection lost. Taking you back to the game…';
       return;
     }
     if (matchState.modeFamily === 'DAILY_BOARD_CLEAR') {
@@ -5409,6 +6170,8 @@
     }
 
     if (isLiveMultiplayerHost()) {
+      journalStep({ kind: 'ACTION', seatIndex: seatIdx, action: actionObj }, res);
+      saveHostedRoom();
       draftPlacements = [];
       swapMode = false;
       giftMode = false;
@@ -5540,6 +6303,8 @@
           msg = res.rationale || `${res.speaker}: ${appliedAction}`;
         }
         if (isLiveMultiplayerHost()) {
+          journalStep({ kind: 'AI_TURN', budgetMs: 1100 }, res);
+          saveHostedRoom();
           await mp.broadcastAllSeatStates(msg);
         } else {
           const aiSeat = matchState?.activeSeatIndex;
@@ -5796,7 +6561,11 @@
     mp = new window.CwMultiplayerManager({
       seatTokenStore,
       onStatusChange: (st) => {
+        rememberRoomInTab();
         if (st.status === 'DISCONNECTED') {
+          roomWaitShown = '';
+          // After a connection that never came back, the room may still be there to return to.
+          if (st.detail !== 'Disconnected from room.') forgetRoom(st.role === 'HOST' || st.detail === 'Left room');
           const boardWasRooms = matchIsFromRoom;
           matchIsFromRoom = false;
           if (matchIsHosted) handleLostHostedMatch(st.roomCode);
@@ -5814,7 +6583,18 @@
             : st.transportMode === 'LOCAL_TAB'
               ? 'Local Tabs'
               : 'Live WebSocket Relay';
-          pill.textContent = `Room ${st.roomCode || '…'} · ${roleLbl}`;
+          const waiting = st.reconnecting ? 'Reconnecting…' : st.hostAway ? 'Waiting for the host…' : '';
+          pill.textContent = `Room ${st.roomCode || '…'} · ${waiting || roleLbl}`;
+          pill.classList.toggle('is-waiting', Boolean(waiting));
+          if (waiting !== roomWaitShown) {
+            // The buttons and the hint below the board follow the connection too.
+            roomWaitShown = waiting;
+            if (st.detail) announceToScreenReader(st.detail);
+            if (matchState && matchIsFromRoom) {
+              updateActionButtons();
+              refreshPreview();
+            }
+          }
           pill.classList.remove('hidden');
           sidePanel.classList.remove('hidden');
           el('mp-panel-code').textContent = st.roomCode || '';
@@ -5830,6 +6610,7 @@
       },
       onLobbyUpdate: () => {
         renderMultiplayerModal();
+        saveHostedRoom();
       },
       onHostStartMatch: async (fullConfig) => {
         return await startModeSession(fullConfig, true);
@@ -5840,6 +6621,10 @@
       },
       onHostSeatAction: async (seatIndex, actionObj) => {
         const res = callJson(wasm.applySeatAction, seatIndex, JSON.stringify(actionObj));
+        if (res.ok) {
+          journalStep({ kind: 'ACTION', seatIndex, action: actionObj }, res);
+          saveHostedRoom();
+        }
         return res;
       },
       onMatchStarted: ({ state }) => {
@@ -5859,6 +6644,8 @@
         }
       },
       onBackToLobby: () => {
+        hostedMatchJournal = null;
+        saveHostedRoom();
         // The finished board stays behind the lobby, with a button that reopens it.
         if (matchState?.status === 'FINISHED') renderAll();
         openRoomLobby();
@@ -5921,6 +6708,8 @@
     const list = el('mp-chat-list');
     if (!list) return;
     const row = document.createElement('div');
+    // What players write to each other stays as they wrote it.
+    if (!entry.system && entry.sender !== 'Room') row.setAttribute('translate', 'no');
     const strong = document.createElement('strong');
     strong.textContent = `${entry.sender}: `;
     const span = document.createElement('span');
@@ -6060,7 +6849,7 @@
       await navigator.clipboard.writeText(text);
       showReactionToast(`✓ Copied ${label}`);
     } catch {
-      window.prompt(`Copy ${label}:`, text);
+      window.prompt(translate(`Copy ${label}:`), text);
     }
   }
 
@@ -7862,6 +8651,7 @@
   }
 
   function bindUiEvents() {
+    bindBoardZoom();
     // Home NavigationRail + Bottom NavigationBar
     document.querySelectorAll('[data-home-tab]').forEach((btn) => {
       btn.addEventListener('click', () => setActiveHomeTab(btn.dataset.homeTab));
@@ -7879,49 +8669,11 @@
       if (!confirmLeavingRoom()) return false;
       try {
         setActiveScreen('match');
-        el('board-loading')?.classList.remove('hidden');
-        el('board-grid')?.classList.add('hidden');
-        el('gridlock-stage')?.classList.add('hidden');
-        el('practice-stage')?.classList.add('hidden');
-        el('board-frame')?.classList.remove('hidden');
-        setLoadingMessage('Restoring saved game…');
-
+        showBoardLoading('Restoring saved game…');
         const cfg = savedMatchConfig(saved);
-        forgetCustomDictionaries();
-        const lang = cfg.language || 'en';
-        if (normalizeModeId(cfg.gameMode) !== 'THEME_MODE') {
-          await ensureLanguageLoaded(lang);
-          if (normalizeModeId(cfg.gameMode) === 'STANDARD' && cfg.preset === 'BILINGUAL_EN_ES' && (lang === 'en' || lang === 'es')) {
-            await ensureLanguageLoaded(lang === 'en' ? 'es' : 'en');
-          }
-          if (cfg.customRuleset) {
-            try {
-              const parsedCustom = typeof cfg.customRuleset === 'string' ? JSON.parse(cfg.customRuleset) : cfg.customRuleset;
-              const extraLangs = Array.isArray(parsedCustom?.languageCodes) ? parsedCustom.languageCodes : [];
-              for (const extra of extraLangs) {
-                if (extra && extra !== lang) await ensureLanguageLoaded(extra);
-              }
-            } catch {}
-          }
-        }
-
-        const startRes = callJson(wasm.startMode, JSON.stringify(cfg));
-        if (!startRes.ok) {
-          throw new Error(startRes.error || 'Could not restore saved game');
-        }
-        let restoredState = startRes.state;
-        for (const step of (saved.actions || [])) {
-          const stepRes = callJson(wasm.replayStep, JSON.stringify(step));
-          if (!stepRes.ok) {
-            throw new Error(stepRes.error || 'Saved game step could not be replayed');
-          }
-        }
-        const finalStateRes = callJson(wasm.getState);
-        if (finalStateRes.ok && finalStateRes.state) {
-          restoredState = finalStateRes.state;
-        }
-
+        const restoredState = await replaySavedMatch(saved);
         if (mp && mp.isActive()) mp.leaveRoom();
+        hostedMatchJournal = null;
         stopTicker();
         savedMatchError = '';
         activeCustomDictFile = null;
@@ -7980,7 +8732,13 @@
     });
     window.addEventListener?.('pagehide', () => {
       if (activeMatchJournal && unsavedTickMs > 0) updateActiveMatchJournalSummary(matchState);
+      else if (hostedMatchJournal) saveHostedRoom();
     });
+    // A phone that was asleep or in another app comes back with a connection that may be dead.
+    document.addEventListener?.('visibilitychange', () => {
+      if (document.visibilityState === 'visible') mp?.checkConnection?.();
+    });
+    window.addEventListener?.('online', () => mp?.checkConnection?.());
     // Closing the page ends a live room, and the guests lose the game when the host does it.
     window.addEventListener?.('beforeunload', (ev) => {
       if (!mp?.isActive()) return;
@@ -7989,7 +8747,7 @@
     });
     el('btn-home-resume-discard')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
-      if (!window.confirm('Delete this saved game? You can’t get it back.')) return;
+      if (!window.confirm(translate('Delete this saved game? You can’t get it back.'))) return;
       savedMatchError = '';
       clearSavedActiveMatch();
       renderHomeScreen();
@@ -8214,6 +8972,10 @@
       syncDisplayModalUi();
       openModal('modal-display');
     });
+    el('btn-lesson-skip')?.addEventListener('click', () => {
+      endLesson();
+      layoutBoardView();
+    });
     el('btn-how-to-play')?.addEventListener('click', () => {
       closeMatchOverflowMenu();
       openModal('modal-how-to-play');
@@ -8353,7 +9115,7 @@
     el('btn-resign').addEventListener('click', () => {
       closeMatchOverflowMenu();
       if (!canHumanAct()) return;
-      if (!window.confirm('End / resign the current match?')) return;
+      if (!window.confirm(translate('End / resign the current match?'))) return;
       dispatchAction({ type: 'RESIGN' });
     });
 
@@ -8690,6 +9452,15 @@
         el('mp-error-box').classList.remove('hidden');
       }
     });
+    el('btn-home-room-reopen')?.addEventListener('click', () => {
+      const saved = loadHostedRoom();
+      if (saved) reopenHostedRoom(saved);
+      else renderHostedRoomCard();
+    });
+    el('btn-home-room-close')?.addEventListener('click', () => {
+      forgetRoom(true);
+      renderHostedRoomCard();
+    });
     el('btn-mp-leave').addEventListener('click', () => {
       mp.leaveRoom();
       closeModal('modal-multiplayer');
@@ -8800,6 +9571,7 @@
     loadDisplayPrefs();
     initMultiplayer();
     bindUiEvents();
+    bindUiLanguageSetting();
     initBrowserHistory();
     catalog = callJson(wasm.init, Date.now());
     populateDisplayModal();
@@ -8811,9 +9583,16 @@
     await loadManifestCatalog();
     // Pre-warm default lexicon so 1-tap Quick Play and Word Lookup are instant
     await ensureLanguageLoaded(lastMatchConfig.language || 'en').catch(() => {});
-    checkInviteUrlParams();
+    if (!await returnToRoomAfterReload()) checkInviteUrlParams();
   }
 
+  window.cwUiLanguage = {
+    translate,
+    setDictionary: setUiDictionary,
+    pick: pickUiLanguage,
+    missing: () => Array.from(uiMissing)
+  };
+  applyUiLanguage();
   if (window.cwWasm) {
     boot(window.cwWasm);
   } else {

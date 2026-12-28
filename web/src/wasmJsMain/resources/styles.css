@@ -416,6 +416,11 @@ h1, h2, h3 {
   color: var(--on-secondary-container);
 }
 
+.pill-mp.is-waiting {
+  background: var(--tertiary-container);
+  color: var(--on-tertiary-container);
+}
+
 .topbar-actions {
   display: flex;
   align-items: center;
@@ -728,6 +733,37 @@ h1, h2, h3 {
   color: var(--text);
 }
 
+.lesson-card {
+  max-width: 668px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 12px;
+  border-radius: 12px;
+  background: var(--primary-container);
+  border: 1px solid var(--primary);
+  color: var(--on-primary-container);
+  font-size: 0.84rem;
+  line-height: 1.35;
+}
+
+.lesson-copy {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.lesson-step {
+  font-weight: 800;
+  margin-right: 4px;
+}
+
+.lesson-card .btn {
+  flex-shrink: 0;
+}
+
 .banner-gameover {
   background: var(--secondary-container);
   border: 2px solid var(--secondary);
@@ -786,10 +822,35 @@ h1, h2, h3 {
   to { transform: rotate(360deg); }
 }
 
+/* The board's own window. app.js sets its height and the width of the board inside it; only this scrolls and zooms. */
+.board-viewport {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  touch-action: pan-x pan-y;
+}
+
+.board-viewport.is-zoomed {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
 .board-coord-shell {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  margin: 0 auto;
+}
+
+.board-zoom {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.board-zoom .btn-chip {
+  min-width: 44px;
+  padding: 0;
+  font-size: 1.15rem;
 }
 
 .board-col-headers {
@@ -836,7 +897,7 @@ h1, h2, h3 {
   overflow: hidden;
   width: 100%;
   user-select: none;
-  touch-action: manipulation;
+  touch-action: pan-x pan-y;
 }
 
 .cell {
@@ -3432,6 +3493,15 @@ kbd {
   cursor: pointer;
 }
 
+.room-card {
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
 .resume-card-copy {
   display: flex;
   flex-direction: column;
@@ -4237,19 +4307,123 @@ kbd {
     grid-template-columns: 1fr;
   }
 
+  /* Smaller chrome around the board, so that the board, the rack and Play share one screen */
+  .match-topbar {
+    min-height: 52px;
+    padding: 2px 8px;
+  }
+  .board-frame {
+    padding: 4px;
+    border-radius: 12px;
+  }
+  .pane-divider {
+    display: none;
+  }
+  .scoreboard {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(84px, 1fr);
+    gap: 6px;
+    overflow-x: auto;
+  }
+  .seat-card {
+    padding: 4px 10px;
+    border-radius: 12px;
+    gap: 6px;
+  }
+  .seat-card.active {
+    padding: 3px 9px;
+  }
+  .seat-info {
+    gap: 0;
+  }
+  .seat-name {
+    font-size: 0.84rem;
+  }
+  .seat-meta {
+    font-size: 0.7rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .seat-score {
+    font-size: 1.25rem;
+  }
+  .scoreboard.is-crowded .seat-card {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 0;
+  }
+  .scoreboard.is-crowded .seat-info,
+  .scoreboard.is-crowded .seat-name-row {
+    max-width: 100%;
+  }
+  .scoreboard.is-crowded .seat-score {
+    font-size: 1.05rem;
+    line-height: 1.2;
+  }
+  .preview-bar {
+    min-height: 40px;
+    padding: 4px 12px;
+    font-size: 0.82rem;
+    line-height: 1.25;
+  }
+  .rack-dock {
+    padding: 6px 8px;
+    gap: 6px;
+    border-radius: 14px;
+  }
+  .rack-row {
+    gap: 4px;
+    min-height: 65px;
+    padding: 6px 6px 5px;
+  }
+  /* One row, with narrower tiles when it is tight. A rack too long for that wraps. */
+  #rack-row:not(.is-long) {
+    flex-wrap: nowrap;
+  }
+  .rack-tile {
+    flex: 0 1 48px;
+    width: auto;
+    min-width: 0;
+    height: 48px;
+  }
+  .rack-tile .tile-letter {
+    font-size: 1.25rem;
+  }
+  .btn-play {
+    flex-basis: 120px;
+  }
+}
+
+/* Where the board needs the room, a tip and the message line take turns in one place. */
+@media (max-width: 960px) {
+  .lesson-card {
+    padding: 5px 6px 5px 10px;
+    font-size: 0.78rem;
+    line-height: 1.25;
+  }
+  .lesson-card.gives-way,
+  .lesson-card:not(.hidden, .gives-way) ~ #preview-bar {
+    display: none;
+  }
+}
+
+/* One column: scores, board, rack. A short, wide window (a phone on its side) keeps the two panes instead.
+   isCompactMatch() in app.js uses the same query. */
+@media (max-width: 960px) and (min-height: 501px), (max-width: 600px) {
   /* Compact Portrait Match Layout: exact Android Portrait Column order via display:contents */
   .match-layout {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 8px 10px 20px;
+    align-items: stretch;
+    gap: 6px;
+    padding: 6px 8px 20px;
   }
   .match-board-pane,
   .match-control-pane {
     display: contents;
-  }
-  .pane-divider {
-    display: none;
   }
   .match-layout > .match-control-pane > #scoreboard,
   #scoreboard {
@@ -4266,14 +4440,31 @@ kbd {
   #item-tray {
     order: 4;
   }
+  #lesson-card,
   #preview-bar {
     order: 5;
   }
+  /* The rack and Play stay on screen while the page scrolls down to the talk and the turn log. */
   #rack-dock {
     order: 6;
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
   }
   .match-feed-stack {
     order: 7;
+  }
+}
+
+@media (max-width: 960px) and (min-width: 601px) and (max-height: 500px) {
+  .match-layout {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 10px;
+    padding: 6px 10px 12px;
+  }
+  .match-control-pane {
+    gap: 6px;
   }
 }
 
@@ -4337,13 +4528,6 @@ kbd {
 }
 
 @media (max-width: 560px) {
-  .rack-tile {
-    width: 44px;
-    height: 48px;
-  }
-  .rack-tile .tile-letter {
-    font-size: 1.25rem;
-  }
   .form-grid {
     grid-template-columns: 1fr;
   }
