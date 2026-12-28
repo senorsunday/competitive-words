@@ -3113,3 +3113,60 @@ test('The app asks before a new game or a closed page ends a live room', async (
   assert.equal(closing(), false);
   byId.get('btn-back-home').click();
 });
+
+test('A first game shows a lesson that one tap skips for good, and that playing on finishes', async () => {
+  const open = async (stored = {}) => {
+    const page = buildDomFromIndexHtml('');
+    for (const [k, v] of Object.entries(stored)) page.localStorage.setItem(k, v);
+    dealPlayableRack(page.sandbox.window);
+    vm.runInNewContext(appJsSource, page.sandbox, { filename: 'app.js' });
+    const shown = () => !page.byId.get('lesson-card').classList.contains('hidden');
+    const step = () => page.byId.get('lesson-step').textContent;
+    const newGame = async () => {
+      page.byId.get('btn-quick-play').click();
+      assert.equal(await waitForCondition(() => page.byId.get('rack-row').children.length === 7 &&
+        !page.byId.get('screen-match').classList.contains('hidden'), 200), true);
+    };
+    return { ...page, shown, step, newGame };
+  };
+
+  // Skip is there from the first tip. It ends the lesson in this game and in every later one.
+  const skipper = await open();
+  assert.equal(skipper.byId.get('home-hero-welcome').textContent, 'WELCOME');
+  await skipper.newGame();
+  assert.equal(skipper.shown(), true);
+  assert.equal(skipper.step(), 'Tip 1 of 4');
+  assert.equal(skipper.byId.get('btn-lesson-skip').textContent, 'Skip');
+  skipper.byId.get('btn-lesson-skip').click();
+  assert.equal(skipper.shown(), false);
+  skipper.byId.get('btn-hint').click();
+  assert.equal(await waitForCondition(() => !skipper.byId.get('btn-play').disabled, 200), true);
+  assert.equal(skipper.shown(), false, 'Playing on does not bring it back');
+  skipper.byId.get('btn-back-home').click();
+  await skipper.newGame();
+  assert.equal(skipper.shown(), false, 'Nor does another game');
+
+  // Playing moves it on by itself: a placed tile, the first word, the second word, and then it is over.
+  const player = await open();
+  await player.newGame();
+  for (const [before, after] of [['Tip 1 of 4', 'Tip 2 of 4'], ['Tip 3 of 4', 'Tip 3 of 4'], ['Tip 4 of 4', 'Tip 4 of 4']]) {
+    assert.equal(player.step(), before);
+    player.byId.get('btn-hint').click();
+    assert.equal(await waitForCondition(() => !player.byId.get('btn-play').disabled, 200), true);
+    assert.equal(player.step(), after);
+    if (before === 'Tip 4 of 4') assert.equal(player.byId.get('btn-lesson-skip').textContent, 'Got it');
+    const mine = () => JSON.parse(globalThis.cwWasm.getState()).state;
+    const turn = mine().turnNumber;
+    player.byId.get('btn-play').click();
+    assert.equal(await waitForCondition(() => mine().turnNumber >= turn + 2 && !mine().activeIsAi &&
+      !player.byId.get('btn-pass').disabled, 400), true, `${before}: the computer answers`);
+  }
+  assert.equal(player.shown(), false, 'Three words in, the lesson is over');
+  assert.equal(player.localStorage.getItem('cw-first-lesson'), 'done');
+
+  // Someone who has played before never sees it.
+  const regular = await open({ 'cw-browser-stats': JSON.stringify({ games: 3 }) });
+  assert.equal(regular.byId.get('home-hero-welcome').textContent, 'WELCOME BACK');
+  await regular.newGame();
+  assert.equal(regular.shown(), false);
+});
