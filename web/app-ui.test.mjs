@@ -2962,9 +2962,8 @@ test('Two people sharing a device with a computer player get the Pass to screen'
 });
 
 /** Browser history for one tab: go() lands in a later task and fires popstate, as in a real browser. */
-function fakeHistory(win) {
-  const entries = [{ state: null }];
-  let index = 0;
+function fakeHistory(win, entries = [{ state: null }]) {
+  let index = entries.length - 1;
   const pop = () => win.dispatchEvent({ type: 'popstate', state: entries[index].state });
   return {
     get state() { return entries[index].state; },
@@ -3031,6 +3030,18 @@ test('The browser Back button closes the top window, then the match, and only th
   assert.equal(shown('screen-home'), true);
   assert.equal(history.leftSite, false);
   await back();
+  assert.equal(history.leftSite, true);
+});
+
+test('After a reload with a match and a window open, one Back press at Home leaves the site', async () => {
+  const beforeReload = [0, 1, 2].map((cwDepth) => ({ state: { cwDepth } }));
+  const { sandbox, byId } = await bootApp('', {}, (win) => { win.history = fakeHistory(win, beforeReload); });
+  const { history } = sandbox.window;
+  await settle();
+  assert.equal(byId.get('screen-home').classList.contains('hidden'), false);
+  assert.equal(history.index, 0);
+  history.back();
+  await settle();
   assert.equal(history.leftSite, true);
 });
 

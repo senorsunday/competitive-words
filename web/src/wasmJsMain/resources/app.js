@@ -1107,9 +1107,10 @@
 
   function initBrowserHistory() {
     if (!supportsHistory()) return;
-    // After a reload the page starts at Home again, whatever layers this entry had.
-    window.history.replaceState({ ...(window.history.state || {}), cwDepth: 0 }, '');
-    historyDepth = 0;
+    // After a reload the page starts at Home again, but the entries of the layers that were open are still below
+    // this one. Keeping their count lets the next sync step back over them, so Back at Home leaves the site.
+    historyDepth = Number(window.history.state?.cwDepth) || 0;
+    window.history.replaceState({ ...(window.history.state || {}), cwDepth: historyDepth }, '');
     window.addEventListener('popstate', handleHistoryPop);
   }
 
