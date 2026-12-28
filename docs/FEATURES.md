@@ -133,6 +133,7 @@ Competitive Words supports **6 multiplayer & sharing workflows** spanning cloud 
 - **Word Lookup & Rack Trainer (`WordLookupAndPracticeScreen`)**:
   - Instant prefix-assisted dictionary lookup across installed lexicons.
   - Interactive **Rack Drill** where you practice spotting high-scoring words and Full-Rack Bonus plays from dealt racks, with top-word reveal.
+- **First-Game Lesson (browser)**: A new player's first game against the computer shows four short tips, one at a time, above the board. **Skip** ends it for good, and so does playing on.
 - **Visual How-to-Play Guide (`HowToPlayScreen`)**: Accessible from both the Home screen and the in-match TopAppBar, covering word formation, bonus multipliers, wrapped topologies, and challenge rules.
 - **Single-File JSON Backup & Restore**: Export and restore your Player Profile, achievements, Daily Challenge history, Quick Play defaults, custom Rulesets, accessibility preferences, and full match history as a single portable JSON file (`LocalStorageRepository`).
 - **Accessibility & Adaptive Layouts**:

@@ -63,7 +63,7 @@
                 <circle cx="520" cy="28" r="32" fill="currentColor" opacity="0.10"/>
               </svg>
               <div class="memphis-hero-copy">
-                <span id="home-hero-welcome" class="memphis-eyebrow">WELCOME BACK</span>
+                <span id="home-hero-welcome" class="memphis-eyebrow">WELCOME</span>
                 <h2 id="home-hero-ruleset">Standard</h2>
                 <p>Play solo against 12 AI tiers, pass &amp; play, or host a live room.</p>
               </div>
@@ -484,6 +484,15 @@
 
           <!-- Reaction Toast -->
           <div id="reaction-toast" class="reaction-toast hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+
+          <!-- First-game lesson: one short tip at a time, only in a new player's first game. Skip ends it for good. -->
+          <div id="lesson-card" class="lesson-card hidden" role="region" aria-label="First game lesson">
+            <p class="lesson-copy">
+              <span id="lesson-step" class="lesson-step"></span>
+              <span id="lesson-text" role="status" aria-live="polite" aria-atomic="true"></span>
+            </p>
+            <button id="btn-lesson-skip" class="btn btn-outlined btn-sm" type="button">Skip</button>
+          </div>
 
           <div id="shifty-banner" class="banner banner-shifty hidden" role="status" aria-live="polite" aria-atomic="true"></div>
           <div id="gameover-banner" class="banner banner-gameover hidden" role="status" aria-live="polite" aria-atomic="true"></div>
@@ -1170,6 +1179,8 @@
       </div>
       <div class="modal-body">
         <ul class="tips-list">
+          <li><strong>Making words:</strong> Lay tiles in one line, across or down, to spell a word. The first word covers the start square in the middle. Every later word has to connect to tiles already on the board, and each new word it forms has to be in the dictionary.</li>
+          <li><strong>Winning:</strong> You draw new tiles after each word. The game ends when the bag is empty and someone has used all their tiles, or when everyone passes twice in a row. The most points wins.</li>
           <li><strong>Place letters:</strong> Tap a rack tile then a board square, or click any empty square to aim (click again to toggle → / ↓) and type from your keyboard.</li>
           <li><strong>Bonus squares:</strong> <code>2L</code> / <code>3L</code> / <code>4L</code> multiply the letter; <code>2W</code> / <code>3W</code> multiply the whole word.</li>
           <li><strong>Inspect words:</strong> Tap any tile already on the board to see who played it and its word score breakdown.</li>

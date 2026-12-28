@@ -109,6 +109,7 @@
   const STORAGE_ACTIVE_MATCH = 'cw-active-match';
   const STORAGE_ROOM_SEAT = 'cw-room-seat';
   const STORAGE_DAILY_PROGRESS = 'cw-daily-progress';
+  const STORAGE_FIRST_LESSON = 'cw-first-lesson';
   let customRulesets = [];
   let pinnedRulesetIds = new Set();
   let activeMatchJournal = null;
@@ -1948,6 +1949,7 @@
     const band = aiBandForLevel(aiLevel);
     const aiProfile = (catalog.aiLevels || []).find((p) => p.level === aiLevel);
 
+    if (el('home-hero-welcome')) el('home-hero-welcome').textContent = hasPlayedBefore() ? 'WELCOME BACK' : 'WELCOME';
     const heroRuleset = el('home-hero-ruleset');
     if (heroRuleset) heroRuleset.textContent = activePreset?.name || 'Standard';
 
@@ -2644,6 +2646,7 @@
       matchIsHosted = false;
       matchIsFromRoom = false;
       clearTransientTurnUi();
+      if (!isMultiplayerHostStart) maybeStartLesson();
 
       if (!isMultiplayerHostStart && isPersistableMode(normalizedConfig.gameMode) && !customDictFile && matchState.status === 'IN_PROGRESS') {
         activeMatchJournal = {
@@ -3472,7 +3475,77 @@
     openModal('modal-item-target');
   }
 
+  // ---- First-game lesson ----
+  // A new player's first game against the computer shows one tip at a time above the board. It never blocks the
+  // game, and Skip, or simply playing on, ends it for good.
+  const LESSON_STEPS = [
+    'Tap a tile on your rack, then a square on the board. The first word has to cover the marked square in the middle.',
+    'Spell a word of two letters or more in one line, then press Play. Need an idea? Press 💡.',
+    'Your next word has to connect to the tiles on the board, and each new word it makes has to be in the dictionary.',
+    'Colored squares multiply a letter (2L, 3L) or the whole word (2W, 3W). No word to play? Press ⇄ to swap tiles. The most points wins!'
+  ];
+  let lessonMatchId = null;
+
+  function hasSeenLesson() {
+    try {
+      return Boolean(localStorage.getItem(STORAGE_FIRST_LESSON));
+    } catch {
+      return true; // It couldn't be remembered, so it would come back in every game
+    }
+  }
+
+  function endLesson() {
+    lessonMatchId = null;
+    try {
+      localStorage.setItem(STORAGE_FIRST_LESSON, 'done');
+    } catch {}
+    el('lesson-card')?.classList.add('hidden');
+  }
+
+  function hasPlayedBefore() {
+    return browserStats.games > 0 || journalHasProgress(savedActiveMatch) || Object.keys(dailyProgressByDate).length > 0;
+  }
+
+  /** Called with each new match, before it is saved. */
+  function maybeStartLesson() {
+    lessonMatchId = null;
+    if (hasSeenLesson()) return;
+    if (hasPlayedBefore()) {
+      endLesson();
+      return;
+    }
+    const seats = matchState.seats || [];
+    const isFirstSoloGame = matchState.modeFamily === 'STANDARD' && !(mp && mp.isActive()) &&
+      seats.filter((s) => s.kind === 'HUMAN').length === 1 && seats.length > 1 &&
+      matchState.challengePolicy === 'NONE' && matchState.board.startZone.length > 0;
+    if (isFirstSoloGame) lessonMatchId = matchState.matchId;
+  }
+
+  function renderLesson() {
+    const card = el('lesson-card');
+    if (!card) return;
+    const isOn = lessonMatchId !== null && matchState.matchId === lessonMatchId;
+    if (!isOn) {
+      card.classList.add('hidden');
+      return;
+    }
+    const myTurns = (matchState.history || []).filter((h) => h.seatIndex === localSeatIndex()).length;
+    if (matchState.status !== 'IN_PROGRESS' || myTurns > 2) {
+      endLesson();
+      return;
+    }
+    const step = myTurns > 0 ? myTurns + 1 : (draftPlacements.length ? 1 : 0);
+    const isLast = step === LESSON_STEPS.length - 1;
+    el('lesson-step').textContent = `Tip ${step + 1} of ${LESSON_STEPS.length}`;
+    // Written only when it changes, so a screen reader says each tip once.
+    if (el('lesson-text').textContent !== LESSON_STEPS[step]) el('lesson-text').textContent = LESSON_STEPS[step];
+    el('btn-lesson-skip').textContent = isLast ? 'Got it' : 'Skip';
+    el('btn-lesson-skip').setAttribute('aria-label', isLast ? 'Got it, close the lesson' : 'Skip the lesson');
+    card.classList.remove('hidden');
+  }
+
   function renderBanners() {
+    renderLesson();
     const shiftyBanner = el('shifty-banner');
     if (matchState.shiftyEnabled && matchState.pendingShift && matchState.status === 'IN_PROGRESS') {
       const s = matchState.pendingShift;
@@ -5203,6 +5276,7 @@
     scoreEl.classList.add('hidden');
     lastPreviewValid = false;
     lastPreviewScore = 0;
+    if (matchState) renderLesson(); // Placing the first tile moves it on
 
     if (!matchState || matchState.status !== 'IN_PROGRESS') {
       textEl.textContent = matchState?.endReason || 'Finished.';
@@ -7862,6 +7936,7 @@
   }
 
   function bindUiEvents() {
+    el('btn-lesson-skip')?.addEventListener('click', endLesson);
     // Home NavigationRail + Bottom NavigationBar
     document.querySelectorAll('[data-home-tab]').forEach((btn) => {
       btn.addEventListener('click', () => setActiveHomeTab(btn.dataset.homeTab));
