@@ -1083,7 +1083,7 @@
       if (typeof window.scrollTo === 'function') {
         window.scrollTo(0, 0);
       }
-      stopTicker();
+      ensureTickerRunning();
       renderHomeScreen();
     } else {
       ensureTickerRunning();
@@ -1772,8 +1772,43 @@
     }
   }
 
+  // A room's clocks and computer players run in the host's page, for everyone, wherever the host has gone.
+  // A game against the computer waits while its board is off the screen.
+  function isClockPaused() {
+    return !matchState || matchState.status !== 'IN_PROGRESS' || isMultiplayerGuest() ||
+      (activeScreen !== 'match' && !isLiveMultiplayerHost());
+  }
+
+  /** The engine takes at most this much time in one tick. */
+  const MAX_TICK_MS = 5000;
+  /** A browser wakes a page in the background as rarely as once a minute. A longer gap means the device slept. */
+  const MAX_CATCH_UP_MS = 65000;
+  let lastRoomTickAt = 0;
+
+  /** Runs a room's clocks by the time that really passed, as a page in the background gets far fewer timer calls. */
+  function tickRoom(tickMs) {
+    const now = Date.now();
+    lastRoomTickAt = Math.min(now, Math.max(lastRoomTickAt, now - MAX_CATCH_UP_MS));
+    let last = { ok: false };
+    let changed = false;
+    while (now - lastRoomTickAt >= tickMs) {
+      const deltaMs = now - lastRoomTickAt >= MAX_TICK_MS ? MAX_TICK_MS : tickMs;
+      lastRoomTickAt += deltaMs;
+      const res = callJson(wasm.tickSession, deltaMs);
+      if (!res.ok || !res.state) return res;
+      journalTick(deltaMs, res);
+      changed = changed || res.changed;
+      last = { ...res, changed };
+      if (res.state.status !== 'IN_PROGRESS' || res.state.activeIsAi) {
+        lastRoomTickAt = now;
+        break;
+      }
+    }
+    return last;
+  }
+
   function ensureTickerRunning() {
-    if (!matchState || matchState.status !== 'IN_PROGRESS' || isMultiplayerGuest()) {
+    if (isClockPaused()) {
       stopTicker();
       return;
     }
@@ -1797,16 +1832,18 @@
     if (tickerHandle !== null && tickerIntervalMs === desiredMs) return;
     stopTicker();
     tickerIntervalMs = desiredMs;
+    lastRoomTickAt = Date.now();
     tickerHandle = setInterval(() => {
-      if (!matchState || matchState.status !== 'IN_PROGRESS' || isMultiplayerGuest()) {
+      if (isClockPaused()) {
         stopTicker();
         return;
       }
-      const res = callJson(wasm.tickSession, desiredMs);
+      const isRoom = isLiveMultiplayerHost();
+      const res = isRoom ? tickRoom(desiredMs) : callJson(wasm.tickSession, desiredMs);
       if (res.ok && res.state) {
-        journalTick(desiredMs, res);
+        if (!isRoom) journalTick(desiredMs, res);
         const hadBoardChange = res.changed;
-        if (isLiveMultiplayerHost()) {
+        if (isRoom) {
           if (hadBoardChange) {
             mp.broadcastAllSeatStates();
           }

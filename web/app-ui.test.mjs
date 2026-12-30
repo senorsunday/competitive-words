@@ -3240,6 +3240,83 @@ test('Every text on the page and in the game catalog has a translation', async (
   assert.deepEqual(Array.from(missing()), [], 'Add these to every file in resources/i18n');
 });
 
+/** A page whose clock and repeating timers the test moves by hand. */
+async function bootWithManualClock() {
+  let room;
+  let now = Date.now();
+  const timers = new Set();
+  const ctx = buildDomFromIndexHtml('');
+  const BaseManager = ctx.sandbox.CwMultiplayerManager;
+  ctx.sandbox.window.CwMultiplayerManager = class extends BaseManager {
+    constructor(options) {
+      super(options);
+      room = this;
+    }
+  };
+  ctx.sandbox.Date = class extends Date {
+    constructor(...args) { super(...(args.length ? args : [now])); }
+    static now() { return now; }
+  };
+  ctx.sandbox.setInterval = (fn, ms) => { const timer = { fn, ms }; timers.add(timer); return timer; };
+  ctx.sandbox.clearInterval = (timer) => timers.delete(timer);
+  vm.runInNewContext(appJsSource, ctx.sandbox, { filename: 'app.js' });
+  assert.equal(await waitForCondition(() => Boolean(room) && ctx.fetchedUrls.includes('lexicons/bundled/en-open.lex')), true);
+  /** Lets [ms] pass, with every repeating timer called just once, as for a page in the background. */
+  const wakeAfter = (ms) => {
+    now += ms;
+    for (const { fn } of [...timers]) fn();
+  };
+  return { ...ctx, room, timers, wakeAfter };
+}
+
+const TURN_CLOCK_RULES = { name: 'Clock', boardWidth: 15, boardHeight: 15, clockMode: 'PER_TURN', perTurnSeconds: 60 };
+
+test('A room keeps time for everyone while its host is on Home or in another app', async () => {
+  const { room, byId, wakeAfter } = await bootWithManualClock();
+  const hanna = { peerId: room.peerId, displayName: 'Hanna', ready: true, isHost: true, connected: true };
+  const gus = { peerId: 'web-gus', displayName: 'Gus', ready: true, isHost: false, connected: true };
+  Object.assign(room, { role: 'HOST', roomCode: 'K7M9PQ', status: 'LOBBY', hostPeerId: room.peerId, humanPeers: [hanna, gus], aiFillCount: 0 });
+  await room.updateMatchConfig({ gameMode: 'STANDARD', customRuleset: JSON.stringify(TURN_CLOCK_RULES) });
+  await room.startMatch();
+  const engine = () => JSON.parse(globalThis.cwWasm.getState()).state;
+  const secondsLeft = () => Math.round(engine().matchClock.activeRemainingMs / 1000);
+  assert.equal(secondsLeft(), 60);
+  wakeAfter(1000);
+  assert.equal(secondsLeft(), 59, 'A slowed-down timer must not slow the clock down');
+
+  byId.get('btn-back-home').click();
+  wakeAfter(1000);
+  assert.equal(secondsLeft(), 58, 'The clock runs on while the host looks at Home');
+  assert.equal(engine().activeSeatIndex, 0);
+  wakeAfter(60000);
+  assert.equal(engine().activeSeatIndex, 1, 'A turn runs out on time in a page that wakes once a minute');
+
+  const left = secondsLeft();
+  wakeAfter(8 * 3600 * 1000);
+  assert.ok(engine().turnNumber <= 4 && left > 0, 'A night with the lid closed must not play the match out');
+  room.leaveRoom();
+});
+
+test('A game against the computer stops its clock on Home, even when the computer moves there', async () => {
+  const { byId, document, timers } = await bootWithManualClock();
+  document.querySelector('[data-quick-launch="SPEED_BLITZ"]').click();
+  assert.equal(await waitForCondition(() => timers.size === 1, 200), true);
+  byId.get('btn-back-home').click();
+  assert.equal(timers.size, 0);
+
+  byId.get('btn-home-new-rules').click();
+  document.querySelector('[data-clock-mode="PER_TURN"]').click();
+  byId.get('ruleset-editor-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  byId.get('btn-quick-play').click();
+  const engine = () => JSON.parse(globalThis.cwWasm.getState()).state;
+  assert.equal(await waitForCondition(() => engine().clockMode === 'PER_TURN' && !byId.get('btn-pass').disabled, 200), true);
+  byId.get('btn-pass').click();
+  byId.get('btn-back-home').click();
+  assert.equal(await waitForCondition(() => engine().turnNumber === 3, 200), true);
+  await settle();
+  assert.equal(timers.size, 0, 'My turn waits until I am back at the board');
+});
+
 test('Messages the game builds are translated around their names, words and numbers', async () => {
   const { sandbox } = await bootApp('');
   const { translate, setDictionary, pick } = sandbox.window.cwUiLanguage;
