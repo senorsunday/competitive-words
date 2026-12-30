@@ -657,13 +657,16 @@ class AppViewModel(
             val updatedActiveRuleset = currentActiveRuleset.copy(
                 lexiconRefs = currentActiveRuleset.lexiconRefs.map { refreshedById[it.id] ?: it }
             )
-            // Read before the copy: a game started from another thread during the read would be overwritten.
             val savedMatchesNow = storage.loadInProgressMatches(_uiState.value.profile.publicKeyHex)
-            _uiState.value = _uiState.value.copy(
-                installedLexicons = refreshedLexicons,
-                activeRuleset = updatedActiveRuleset,
-                savedMatches = savedMatchesNow
-            )
+            // An atomic update: a game started right after opening the app arrives from another thread, and
+            // copying an older state over it would leave that game starting forever.
+            _uiState.update {
+                it.copy(
+                    installedLexicons = refreshedLexicons,
+                    activeRuleset = updatedActiveRuleset,
+                    savedMatches = savedMatchesNow
+                )
+            }
             if (savedSnap != null && _uiState.value.activeMatch == null && reopeningMatchId == null) {
                 loadSnapshotIntoActiveState(savedSnap.first, preloadedLexicon = savedSnap.second)
             }
