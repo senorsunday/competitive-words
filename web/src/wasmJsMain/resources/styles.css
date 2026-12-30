@@ -1103,6 +1103,19 @@ h1, h2, h3 {
   border-color: #004c8c;
 }
 
+/* Steal Blank rules: a blank this rack can take, and the letter put in its place this turn */
+.board-tile.is-stealable {
+  cursor: pointer;
+  outline: 2px dashed var(--primary);
+  outline-offset: 1px;
+}
+
+.board-tile.is-taken-blank {
+  cursor: pointer;
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
 .tile-letter {
   font-family: var(--font-body);
   font-weight: 800;

@@ -490,26 +490,30 @@ internal object WasmGameController {
 
     fun previewMove(placementsJson: String): String = previewSeatMove(-1, placementsJson)
 
-    fun previewSeatMove(seatIndex: Int, placementsJson: String): String {
+    fun previewSeatMove(seatIndex: Int, playJson: String): String {
         val active = activeSession ?: return errorJson("No active match")
         if (active is ActiveSession.Standard) {
             val effSeat = if (seatIndex >= 0) seatIndex else active.state.activeSeatIndex
-            val placements = WasmModeHandlers.parsePlacementsOrNull(placementsJson)
-                ?: return errorJson("Malformed placements payload")
+            val play = WasmModeHandlers.parsePlayOrNull(playJson) ?: return errorJson("Malformed placements payload")
+            val placements = play.placements
             if (placements.isEmpty()) {
                 return WasmJson.obj {
                     bool("ok", true); bool("valid", false); str("reason", ""); int("totalScore", 0)
                 }
             }
-            val (_, res) = WasmModeHandlers.resolveLoopPreview(active.state, effSeat, TurnAction.PlayWords(placements), active.lexicon)
+            val (_, res) = WasmModeHandlers.resolveLoopPreview(active.state, effSeat, play, active.lexicon)
             if (res is MatchEngine.MovePreviewResult.Valid) {
-                val rackById = active.state.racks[effSeat].orEmpty().associateBy { it.id }
+                val rack = active.state.racks[effSeat].orEmpty()
+                val (boardWithLetters, rackWithBlanks) =
+                    MatchEngine.applyBlankExchanges(active.state.board, rack, play.blankExchanges) ?: (active.state.board to rack)
+                val stateToPlayOn = active.state.copy(board = boardWithLetters, racks = active.state.racks + (effSeat to rackWithBlanks))
+                val rackById = rackWithBlanks.associateBy { it.id }
                 val draftMap = LinkedHashMap<Coord, Tile>()
                 for (p in placements) {
                     val base = rackById[p.tileId] ?: continue
                     draftMap[p.coord] = if (base.isBlank && !p.assignedBlankSymbol.isNullOrBlank()) base.copy(symbol = p.assignedBlankSymbol) else base
                 }
-                val breakdowns = runCatching { TileInspector.buildDraftBreakdowns(active.state, draftMap, res) }.getOrDefault(emptyList())
+                val breakdowns = runCatching { TileInspector.buildDraftBreakdowns(stateToPlayOn, draftMap, res) }.getOrDefault(emptyList())
                 return WasmJson.obj {
                     bool("ok", true)
                     bool("valid", true)
@@ -524,7 +528,7 @@ internal object WasmGameController {
                 }
             }
         }
-        return WasmModeHandlers.previewForSeat(active, seatIndex, placementsJson)
+        return WasmModeHandlers.previewForSeat(active, seatIndex, playJson)
     }
 
     fun applySeatAction(seatIndex: Int, actionJson: String): String {
@@ -587,7 +591,7 @@ internal object WasmGameController {
     }
 
     /**
-     * Re-applies one step of a saved match: a player's ACTION, an AI_TURN, or a run of clock TICKs. AI moves
+     * Re-applies one step of a saved match: a player's ACTION, a RACK_ORDER, an AI_TURN, or a run of clock TICKs. AI moves
      * come from the step's recorded "decisions", so the result never depends on how fast this device searches.
      */
     fun replayStep(stepJson: String): String {
@@ -604,6 +608,14 @@ internal object WasmGameController {
                 "TICK" -> {
                     val deltaMs = step["deltaMs"]?.toIntOrNull() ?: return errorJson("Invalid saved clock step")
                     repeat(step["count"]?.toIntOrNull() ?: 1) { WasmModeHandlers.advanceClock(active, deltaMs, tape) }
+                    WasmJson.obj { bool("ok", true) }
+                }
+                "RACK_ORDER" -> {
+                    val seat = step["seatIndex"]?.toIntOrNull() ?: return errorJson("Invalid saved rack order")
+                    val ids = WasmJson.parseIntArrayOrNull(step["tileIds"] ?: "") ?: return errorJson("Invalid saved rack order")
+                    val rackById = WasmModeHandlers.rackOf(active, seat).orEmpty().associateBy { it.id }
+                    if (ids.size != rackById.size || ids.toSet() != rackById.keys) return errorJson("Invalid saved rack order")
+                    WasmModeHandlers.setRack(active, seat, ids.map { rackById.getValue(it) })
                     WasmJson.obj { bool("ok", true) }
                 }
                 else -> errorJson("Unknown saved step")
@@ -720,68 +732,33 @@ internal object WasmGameController {
         }
     }
 
-    fun suggestHint(budgetMs: Int): String {
+    fun suggestHint(budgetMs: Int): String = suggestSeatHint(-1, budgetMs)
+
+    /** A hint for one seat's rack; in Item Mode's frenzy everyone plays at once, whoever's turn it was. */
+    fun suggestSeatHint(seatIndex: Int, budgetMs: Int): String {
         val active = activeSession ?: return errorJson("No active match")
-        return WasmModeHandlers.suggestHint(active, -1, budgetMs, rng)
+        return WasmModeHandlers.suggestHint(active, seatIndex, budgetMs, rng)
     }
 
-    fun sortRack(modeName: String): String {
+    fun sortRack(modeName: String): String = sortSeatRack(-1, modeName)
+
+    /** Sorts one seat's rack. The "step" it returns keeps a saved match exact: a swap puts tiles back in rack order. */
+    fun sortSeatRack(seatIndex: Int, modeName: String): String {
         val active = activeSession ?: return errorJson("No active match")
         val mode = RackSortMode.entries.firstOrNull { it.name == modeName } ?: RackSortMode.SHUFFLE
-        when (active) {
-            is ActiveSession.Standard -> {
-                val idx = active.state.activeSeatIndex
-                val rack = active.state.racks[idx] ?: return errorJson("No rack available")
-                active.state = active.state.copy(racks = active.state.racks + (idx to RackSorter.sort(rack, mode, rng)))
-            }
-            is ActiveSession.Duplicate -> {
-                active.session = active.session.copy(sharedRack = RackSorter.sort(active.session.sharedRack, mode, rng))
-            }
-            is ActiveSession.Special -> {
-                val idx = active.session.activeSeatIndex
-                val rack = active.session.matchState.racks[idx] ?: return errorJson("No rack available")
-                active.session = active.session.copy(
-                    matchState = active.session.matchState.copy(racks = active.session.matchState.racks + (idx to RackSorter.sort(rack, mode, rng)))
-                )
-            }
-            is ActiveSession.ItemMode -> {
-                val idx = WasmStateSerializer.defaultItemModeSeat(active.session)
-                val rack = active.session.racks[idx] ?: return errorJson("No rack available")
-                active.session = active.session.copy(racks = active.session.racks + (idx to RackSorter.sort(rack, mode, rng)))
-            }
-            is ActiveSession.FreeForAll -> {
-                val idx = active.session.humanSeatIndex()
-                val rack = active.session.racks[idx] ?: return errorJson("No rack available")
-                active.session = active.session.copy(racks = active.session.racks + (idx to RackSorter.sort(rack, mode, rng)))
-            }
-            is ActiveSession.GrowingBoard -> {
-                val idx = active.session.activeSeatIndex
-                val rack = active.session.racks[idx] ?: return errorJson("No rack available")
-                active.session = active.session.copy(racks = active.session.racks + (idx to RackSorter.sort(rack, mode, rng)))
-            }
-            is ActiveSession.ClearBag -> {
-                val sorted = RackSorter.sort(active.session.rack, mode, rng)
-                active.session = active.session.copy(
-                    matchState = active.session.matchState.copy(racks = mapOf(0 to sorted))
-                )
-            }
-            is ActiveSession.SpeedBlitz -> {
-                val sorted = RackSorter.sort(active.session.rack, mode, rng)
-                active.session = active.session.copy(
-                    matchState = active.session.matchState.copy(racks = mapOf(0 to sorted))
-                )
-            }
-            is ActiveSession.DailyBridge -> {
-                val sorted = RackSorter.sort(active.session.rack, mode, rng)
-                active.session = active.session.copy(
-                    matchState = active.session.matchState.copy(racks = mapOf(0 to sorted))
-                )
-            }
-            else -> return errorJson("Rack sorting not available in this mode")
-        }
+        val seat = if (seatIndex >= 0) seatIndex else WasmModeHandlers.defaultRackSeat(active)
+            ?: return errorJson("Rack sorting not available in this mode")
+        val rack = WasmModeHandlers.rackOf(active, seat) ?: return errorJson("No rack available")
+        val sorted = RackSorter.sort(rack, mode, rng)
+        WasmModeHandlers.setRack(active, seat, sorted)
         return WasmJson.obj {
             bool("ok", true)
-            raw("state", WasmStateSerializer.serialize(active))
+            obj("step") {
+                str("kind", "RACK_ORDER")
+                int("seatIndex", seat)
+                arr("tileIds") { for (t in sorted) int(t.id) }
+            }
+            raw("state", WasmStateSerializer.serialize(active, if (seatIndex >= 0) seatIndex else null))
         }
     }
 

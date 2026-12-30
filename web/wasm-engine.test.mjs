@@ -2431,6 +2431,71 @@ test('Saved matches replay exactly in every AI mode', () => {
   assert.ok(duplicate.journal.every((s) => s.decisions?.length), 'Duplicate rounds must record the AI decision');
 });
 
+test('Saved matches replay exactly after tiles were sorted and swapped', () => {
+  ensureEnglish();
+  for (const gameMode of ['STANDARD', 'ITEM_MODE', 'THEME_MODE', 'GROWING_COOPERATIVE', 'CLEAR_BAG', 'DAILY_BRIDGE']) {
+    const cfg = { gameMode, mode: 'PASS_AND_PLAY', playerCount: 2, language: 'en', isoDate: '2026-12-30', seed: 4242 };
+    assert.equal(j(api.startMode(JSON.stringify(cfg))).ok, true);
+    const journal = [];
+    for (const order of ['SHUFFLE', 'HIGH_POINTS', 'ALPHABETICAL']) {
+      const sorted = j(api.sortSeatRack(-1, order));
+      const action = { type: 'SWAP', tileIds: sorted.state.rack.slice(0, 3).map((t) => t.id) };
+      const swapped = j(api.applySeatAction(-1, JSON.stringify(action)));
+      journal.push(sorted.step);
+      if (swapped.ok) journal.push({ kind: 'ACTION', seatIndex: -1, action });
+    }
+    assert.ok(journal.length > 3, `${gameMode} should include swaps`);
+    const racks = () => [0, 1].map((seat) => j(api.getStateForSeat(seat)).state?.rack);
+    const expected = racks();
+    assert.equal(j(api.startMode(JSON.stringify(cfg))).ok, true);
+    for (const step of journal) assert.equal(j(api.replayStep(JSON.stringify(step))).ok, true, `${gameMode} ${step.kind}`);
+    assert.deepEqual(racks(), expected, `${gameMode} must deal the same tiles again`);
+  }
+  const stranger = { kind: 'RACK_ORDER', seatIndex: 0, tileIds: [1, 2, 3] };
+  assert.equal(j(api.replayStep(JSON.stringify(stranger))).ok, false, 'Another rack must not be accepted');
+});
+
+test('A room host sorts their own tiles while everyone plays at once', () => {
+  ensureEnglish();
+  const cfg = { gameMode: 'FREE_FOR_ALL', mode: 'PASS_AND_PLAY', playerCount: 2, language: 'en', seed: 11 };
+  assert.equal(j(api.startMode(JSON.stringify(cfg))).ok, true);
+  const rackOf = (seat) => j(api.getStateForSeat(seat)).state.rack.map((t) => t.id);
+  const [host, guest] = [rackOf(0), rackOf(1)];
+  const sorted = j(api.sortSeatRack(1, 'ALPHABETICAL'));
+  assert.equal(sorted.state.visibleRackSeat, 1);
+  assert.deepEqual(rackOf(0), host, 'Nobody else’s tiles may move');
+  assert.deepEqual([...rackOf(1)].sort(), [...guest].sort());
+});
+
+test('Every hint can be played, also when it takes a blank off the board', () => {
+  ensureEnglish();
+  let blanksTaken = 0;
+  for (const gameMode of ['GROWING_COOPERATIVE', 'ITEM_MODE', 'FREE_FOR_ALL']) {
+    for (const seed of [1, 2, 3]) {
+      const cfg = { gameMode, mode: 'PASS_AND_PLAY', playerCount: 2, language: 'en', seed };
+      let { state } = j(api.startMode(JSON.stringify(cfg)));
+      assert.equal(state.allowStealBlank, true);
+      for (let turn = 0; turn < 25 && state.status === 'IN_PROGRESS'; turn++) {
+        const hint = j(api.suggestHint(300));
+        if (!hint.found) break;
+        const play = { placements: hint.placements, blankExchanges: hint.blankExchanges };
+        const where = `${gameMode} seed ${seed} turn ${turn}`;
+        assert.equal(j(api.previewSeatMove(-1, JSON.stringify(play))).valid, true, where);
+        const res = j(api.applySeatAction(-1, JSON.stringify({ type: 'PLAY', ...play })));
+        assert.equal(res.ok, true, `${where}: ${res.error}`);
+        if (hint.blankExchanges.length) blanksTaken++;
+        state = res.state;
+      }
+    }
+  }
+  assert.ok(blanksTaken > 0, 'These games must include a blank taken off the board');
+
+  j(api.startMode(JSON.stringify({ gameMode: 'FREE_FOR_ALL', mode: 'PASS_AND_PLAY', playerCount: 2, language: 'en', seed: 1 })));
+  const theirs = j(api.getStateForSeat(1)).state.rack.map((t) => t.id);
+  const hint = j(api.suggestSeatHint(1, 300));
+  assert.ok(hint.placements.length && hint.placements.every((p) => theirs.includes(p.tileId)), 'A hint for a seat uses its tiles');
+});
+
 test('Saved AI turns replay the recorded move instead of searching again', () => {
   const cfg = { gameMode: 'GROWING_COMPETITIVE', mode: 'SOLO_AI', playerCount: 2, language: 'en', aiLevel: 5, seed: 777 };
   const { journal } = playAndReplay(cfg, { steps: 2 });

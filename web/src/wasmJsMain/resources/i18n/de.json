@@ -1117,6 +1117,7 @@
  "You have left this match.": "Du hast dieses Spiel verlassen.",
  "You opened this room on another page, so this one has stopped.": "Du hast diesen Raum auf einer anderen Seite geöffnet, deshalb wurde er hier beendet.",
  "You resigned; {0} wins": "Du hast aufgegeben; {0} gewinnt",
+ "You took the blank. Place it with your word, or tap its square again to put it back.": "Du hast den Blankostein genommen. Lege ihn mit deinem Wort, oder tippe noch einmal auf sein Feld, um ihn zurückzulegen.",
  "You were removed from the lobby by the host.": "Der Host hat dich aus der Lobby entfernt.",
  "You wins ({n} pts)": "Du gewinnst ({n} Pkt.)",
  "Your Display Name": "Dein angezeigter Name",

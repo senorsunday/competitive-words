@@ -3265,3 +3265,200 @@ test('Messages the game builds are translated around their names, words and numb
   assert.equal(pick('auto', ['ja']), 'en');
   assert.equal(pick('de', ['es']), 'de');
 });
+
+const liveState = () => JSON.parse(globalThis.cwWasm.getState()).state || {};
+
+test('Sorting the tiles before a swap does not spoil the saved game', async () => {
+  const first = await bootApp('');
+  const saved = () => JSON.parse(first.localStorage.getItem('cw-active-match') || 'null');
+  first.byId.get('btn-quick-play').click();
+  assert.equal(await waitForCondition(() => saved() !== null), true);
+  for (let i = 0; i < 4; i++) first.byId.get('btn-sort').click();
+  assert.equal(saved().actions.filter((a) => a.kind === 'RACK_ORDER').length, 1, 'Only the last sort is kept');
+  first.byId.get('btn-swap').click();
+  first.byId.get('rack-row').children.slice(0, 4).forEach((tile) => tile.click());
+  first.byId.get('btn-swap-confirm').click();
+  assert.equal(await waitForCondition(() => saved().actions.some((a) => a.kind === 'AI_TURN'), 200), true);
+  const { rack, seats, board, turnNumber } = liveState();
+
+  const later = await bootApp('', { 'cw-active-match': JSON.stringify(saved()) });
+  await waitForCondition(() => !later.byId.get('home-resume-section').classList.contains('hidden'));
+  globalThis.cwWasm.startMode(JSON.stringify({ gameMode: 'CLEAR_BAG', language: 'en' }));
+  later.byId.get('btn-home-resume').click();
+  await waitForCondition(() => later.byId.get('rack-row').children.length === rack.length, 200);
+  assert.equal(liveState().turnNumber, turnNumber, 'Every saved turn must come back');
+  assert.deepEqual(liveState().rack, rack, 'The same tiles must come back, in the same order');
+  assert.deepEqual(liveState().seats, seats);
+  assert.deepEqual(liveState().board.tiles, board.tiles);
+});
+
+test('A Shifty game leaves Quick Play on the board that Home shows', async () => {
+  const { byId, document } = await bootApp('');
+  document.querySelector('[data-launch-mode="SHIFTY"]').click();
+  byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  assert.equal(await waitForCondition(() => liveState().shiftyEnabled === true, 200), true);
+  byId.get('btn-back-home').click();
+  assert.match(byId.get('home-hero-ruleset').textContent, /Standard/);
+  const { matchId } = liveState();
+  byId.get('btn-quick-play').click();
+  assert.equal(await waitForCondition(() => liveState().matchId !== matchId, 200), true);
+  assert.equal(liveState().shiftyEnabled, false);
+  assert.equal(liveState().board.width, 15);
+});
+
+test('A finished Daily Word Bridge shows as done on Home', async () => {
+  const { byId, document, localStorage } = await bootApp('');
+  document.querySelector('[data-quick-launch="DAILY_BRIDGE"]').click();
+  assert.equal(await waitForCondition(() => liveState().modeFamily === 'DAILY_BRIDGE' && !byId.get('btn-resign').disabled, 200), true);
+  byId.get('btn-resign').click();
+  assert.equal(await waitForCondition(() => liveState().status === 'FINISHED'), true);
+  const days = JSON.parse(localStorage.getItem('cw-daily-progress'));
+  assert.equal(days[liveState().bridge.isoDate].DAILY_BRIDGE.completed, true);
+  assert.equal(JSON.parse(localStorage.getItem('cw-browser-stats')).wins, 0, 'A game with no opponent is not a win');
+});
+
+test('Home moves on to the new day at midnight', async () => {
+  let now = new Date(2026, 11, 30, 23, 59).getTime();
+  const ctx = buildDomFromIndexHtml('');
+  ctx.sandbox.Date = class extends Date {
+    constructor(...args) { super(...(args.length ? args : [now])); }
+    static now() { return now; }
+  };
+  vm.runInNewContext(appJsSource, ctx.sandbox, { filename: 'app.js' });
+  const badge = ctx.byId.get('home-daily-date-badge');
+  assert.equal(await waitForCondition(() => badge.textContent === '2026-12-30'), true);
+  now += 2 * 60 * 1000;
+  ctx.document.visibilityState = 'visible';
+  ctx.document.dispatchEvent({ type: 'visibilitychange' });
+  assert.equal(badge.textContent, '2026-12-31');
+});
+
+test('A game with the catch-up blank does not change Elo', async () => {
+  const { byId, localStorage } = await bootApp('');
+  const stats = () => JSON.parse(localStorage.getItem('cw-browser-stats') || '{}');
+  const loseOneGame = async () => {
+    const before = stats().games || 0;
+    byId.get('btn-quick-play').click();
+    assert.equal(await waitForCondition(() => liveState().status === 'IN_PROGRESS' && !byId.get('btn-resign').disabled, 200), true);
+    byId.get('btn-resign').click();
+    assert.equal(await waitForCondition(() => (stats().games || 0) === before + 1, 200), true);
+    byId.get('btn-back-home').click();
+    return stats().elo;
+  };
+  const rated = await loseOneGame();
+  assert.ok(rated < 1200, 'An ordinary loss costs Elo');
+  byId.get('btn-home-new-rules').click();
+  byId.get('re-handicap-blank-enabled').checked = true;
+  byId.get('re-handicap-blank-enabled').dispatchEvent({ type: 'change', target: byId.get('re-handicap-blank-enabled') });
+  byId.get('ruleset-editor-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  assert.equal(await loseOneGame(), rated);
+});
+
+test('A co-op game ends with a shared score, not a winner', async () => {
+  const { byId, localStorage } = await bootApp('');
+  byId.get('btn-quick-play').click();
+  assert.equal(await waitForCondition(() => localStorage.getItem('cw-active-match') !== null), true);
+  const { sandbox } = await bootApp('', {}, (win) => {
+    const engine = win.cwWasm;
+    win.cwWasm = {
+      ...engine,
+      startMode: (config) => {
+        const res = JSON.parse(engine.startMode(config));
+        Object.assign(res.state, { status: 'FINISHED', special: { kind: 'COOP_CROSSWORD', coopVictory: true } });
+        res.state.seats[0].score = 200;
+        res.state.seats[1].score = 170;
+        return JSON.stringify(res);
+      }
+    };
+  });
+  sandbox.document.getElementById('btn-quick-play').click();
+  const banner = sandbox.document.getElementById('gameover-banner');
+  assert.equal(await waitForCondition(() => /370/.test(banner.textContent)), true);
+  assert.doesNotMatch(banner.textContent, /wins/);
+});
+
+/** A two-player game under Steal Blank rules, with a blank on the board standing for a letter on the rack. */
+function startWithStealableBlank(win) {
+  const engine = win.cwWasm;
+  const parse = (json) => JSON.parse(json);
+  win.cwWasm = {
+    ...engine,
+    startMode: (config) => {
+      const rules = { name: 'Steal', boardWidth: 15, boardHeight: 15, allowStealBlank: true };
+      for (let seed = 1; seed < 5000; seed++) {
+        engine.startMode(JSON.stringify({ ...parse(config), mode: 'PASS_AND_PLAY', customRuleset: JSON.stringify(rules), seed }));
+        const rack = parse(engine.getStateForSeat(0)).state.rack;
+        const next = parse(engine.getStateForSeat(1)).state.rack;
+        const blank = rack.find((t) => t.isBlank);
+        const a = rack.find((t) => t.symbol === 'A');
+        const s = next.find((t) => t.symbol === 'S');
+        if (!blank || !a || !s) continue;
+        const placements = [{ x: 7, y: 7, tileId: a.id, blank: '' }, { x: 8, y: 7, tileId: blank.id, blank: 'S' }];
+        const played = parse(engine.applySeatAction(-1, JSON.stringify({ type: 'PLAY', placements })));
+        if (played.ok) return JSON.stringify({ ok: true, state: played.state });
+      }
+      throw new Error('No such deal');
+    }
+  };
+}
+
+test('Steal Blank rules let a browser player take a blank off the board and play it', async () => {
+  const { byId } = await bootApp('', {}, startWithStealableBlank);
+  byId.get('btn-quick-play').click();
+  assert.equal(await waitForCondition(() => byId.get('board-grid').children.length === 225, 200), true);
+  const engine = () => JSON.parse(globalThis.cwWasm.getState()).state;
+  const cell = (x, y) => byId.get('board-grid').children[y * 15 + x];
+  const rackIds = () => engine().rack.map((t) => t.id);
+  const blankId = engine().board.tiles.find((t) => t.isBlank).tileId;
+  const boardTile = (x, y) => cell(x, y).querySelector('.board-tile');
+  assert.equal(boardTile(8, 7).classList.contains('is-stealable'), true);
+
+  // Taking it shows the blank on the rack; tapping again, or Recall, puts everything back.
+  const blankOnRack = () => byId.get('rack-row').children.some((t) => /Blank tile/.test(t.getAttribute('aria-label')));
+  assert.equal(blankOnRack(), false);
+  cell(8, 7).click();
+  assert.equal(blankOnRack(), true);
+  assert.equal(boardTile(8, 7).classList.contains('is-taken-blank'), true);
+  cell(8, 7).click();
+  assert.equal(blankOnRack(), false);
+  cell(8, 7).click();
+  byId.get('btn-recall').click();
+  assert.equal(blankOnRack(), false);
+  assert.equal(boardTile(8, 7).classList.contains('is-stealable'), true);
+
+  cell(8, 7).click();
+  cell(9, 7).click();
+  byId.get('blank-grid').children.find((b) => b.textContent === 'S').click();
+  assert.equal(byId.get('btn-play').disabled, false, 'ASS is a word');
+  byId.get('btn-play').click();
+  assert.equal(await waitForCondition(() => engine().board.tiles.length === 3), true);
+  assert.equal(engine().board.tiles.find((t) => t.x === 8).isBlank, false);
+  assert.equal(engine().board.tiles.find((t) => t.x === 9).tileId, blankId);
+  assert.equal(rackIds().includes(blankId), false);
+});
+
+test('A hint that takes a blank off the board can be played as shown', async () => {
+  const { byId } = await bootApp('', {}, (win) => {
+    startWithStealableBlank(win);
+    const engine = win.cwWasm;
+    win.cwWasm = {
+      ...engine,
+      suggestSeatHint: () => {
+        const { board, rack } = JSON.parse(engine.getState()).state;
+        const blank = board.tiles.find((t) => t.isBlank);
+        const s = rack.find((t) => t.symbol === 'S');
+        return JSON.stringify({
+          ok: true, found: true, score: 3, words: ['ASS'],
+          placements: [{ x: 9, y: 7, tileId: blank.tileId, blank: 'S' }],
+          blankExchanges: [{ x: 8, y: 7, tileId: s.id }]
+        });
+      }
+    };
+  });
+  byId.get('btn-quick-play').click();
+  assert.equal(await waitForCondition(() => byId.get('board-grid').children.length === 225, 200), true);
+  byId.get('btn-hint').click();
+  assert.equal(await waitForCondition(() => !byId.get('btn-play').disabled), true);
+  byId.get('btn-play').click();
+  assert.equal(await waitForCondition(() => JSON.parse(globalThis.cwWasm.getState()).state.board.tiles.length === 3), true);
+});
