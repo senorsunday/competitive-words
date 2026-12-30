@@ -123,6 +123,8 @@ data class SoloHintSuggestion(
     val words: List<String>,
     val score: Int,
     val placements: List<TilePlacementInput>,
+    /** Blanks the suggested play first takes off the board, each for a letter from the rack. */
+    val blankExchanges: List<BlankExchange> = emptyList(),
     val isSwapOrPass: Boolean = false,
     val stage: Int = 1,
     val anchorCoord: Coord? = placements.firstOrNull()?.coord,
@@ -655,13 +657,16 @@ class AppViewModel(
             val updatedActiveRuleset = currentActiveRuleset.copy(
                 lexiconRefs = currentActiveRuleset.lexiconRefs.map { refreshedById[it.id] ?: it }
             )
-            // Read before the copy: a game started from another thread during the read would be overwritten.
             val savedMatchesNow = storage.loadInProgressMatches(_uiState.value.profile.publicKeyHex)
-            _uiState.value = _uiState.value.copy(
-                installedLexicons = refreshedLexicons,
-                activeRuleset = updatedActiveRuleset,
-                savedMatches = savedMatchesNow
-            )
+            // An atomic update: a game started right after opening the app arrives from another thread, and
+            // copying an older state over it would leave that game starting forever.
+            _uiState.update {
+                it.copy(
+                    installedLexicons = refreshedLexicons,
+                    activeRuleset = updatedActiveRuleset,
+                    savedMatches = savedMatchesNow
+                )
+            }
             if (savedSnap != null && _uiState.value.activeMatch == null && reopeningMatchId == null) {
                 loadSnapshotIntoActiveState(savedSnap.first, preloadedLexicon = savedSnap.second)
             }
@@ -2649,6 +2654,7 @@ class AppViewModel(
         synchronized(itemStateLock) {
             _uiState.value = _uiState.value.copy(
                 connectionMode = ConnectionMode.FIREBASE_CLOUD,
+                lobbyGameVariant = LobbyGameVariant.ITEM_MODE,
                 lobbyItemModeEnabled = true,
                 activeFirebaseRoom = room,
                 itemModeActiveFirebaseRoom = room,
@@ -3733,7 +3739,8 @@ class AppViewModel(
             lobbySeats = setup.seats,
             activeSeries = if (clearSeries) null else _uiState.value.activeSeries
         )
-        startLocalMatch()
+        // Passed on, so a mode still picked in the lobby (Item Mode, Shifty) can't replace what was chosen here.
+        startLocalMatch(rulesetOverride = setup.ruleset.copy(shiftyIntervalTurns = 0))
     }
 
     fun startQuickMatchVsAi(aiTier: Int, clearSeries: Boolean = true) {
@@ -4407,7 +4414,8 @@ class AppViewModel(
             }
             val suggestion = if (decision.action is TurnAction.PlayWords && decision.chosen != null) {
                 val chosen = decision.chosen!!
-                val playPlacements = (decision.action as TurnAction.PlayWords).placements
+                val play = decision.action as TurnAction.PlayWords
+                val playPlacements = play.placements
                 val primaryWord = chosen.primaryFormedWord
                 val axis = primaryWord?.axis ?: if (playPlacements.size >= 2 && playPlacements.all { it.coord.x == playPlacements.first().coord.x }) {
                     Axis.VERTICAL
@@ -4416,7 +4424,8 @@ class AppViewModel(
                 }
                 val isReversed = primaryWord?.isReversed == true
                 val anchorCoord = primaryWord?.coords?.firstOrNull() ?: playPlacements.firstOrNull()?.coord
-                val rackBefore = match.racks[targetSeat].orEmpty()
+                val rack = match.racks[targetSeat].orEmpty()
+                val rackBefore = MatchEngine.applyBlankExchanges(match.board, rack, play.blankExchanges)?.second ?: rack
                 val usedIds = playPlacements.map { it.tileId }.toSet()
                 val remainingLeave = rackBefore.filterNot { it.id in usedIds }
                 val leaveAnalysis = RackLeaveEvaluator.analyzeLeave(
@@ -4428,6 +4437,7 @@ class AppViewModel(
                     words = chosen.displayWords,
                     score = chosen.rawScore,
                     placements = playPlacements,
+                    blankExchanges = play.blankExchanges,
                     isSwapOrPass = false,
                     stage = preserveStage,
                     anchorCoord = anchorCoord,
@@ -4469,15 +4479,20 @@ class AppViewModel(
         val match = _uiState.value.activeMatch ?: return
         val hint = _uiState.value.activeHint ?: return
         if (!canUseSoloHint(match) || hint.isSwapOrPass || hint.placements.isEmpty()) return
-        val rackById = match.racks[match.activeSeatIndex].orEmpty().associateBy { it.id }
+        // A blank the play takes off the board is on the rack only once it has been exchanged.
+        val rackById = MatchEngine.applyBlankExchanges(
+            match.board, match.racks[match.activeSeatIndex].orEmpty(), hint.blankExchanges
+        )?.second.orEmpty().associateBy { it.id }
         val drafts = hint.placements.mapNotNull { p ->
             val tile = rackById[p.tileId] ?: return@mapNotNull null
             DraftPlacement(coord = p.coord, tile = tile, assignedBlankSymbol = p.assignedBlankSymbol)
         }
-        if (drafts.isEmpty()) return
-        val preview = computePreview(match, drafts)
+        // Part of a play is not the play that was suggested.
+        if (drafts.size != hint.placements.size) return
+        val preview = computePreview(match, drafts, blankExchanges = hint.blankExchanges)
         _uiState.value = _uiState.value.copy(
             draftPlacements = drafts,
+            draftBlankExchanges = hint.blankExchanges,
             livePreview = preview,
             activeHint = null,
             selectedCursor = drafts.first().coord,
@@ -5749,6 +5764,8 @@ class AppViewModel(
             }
             synchronized(hostStateLock) {
                 val current = _uiState.value.activeMatch ?: return@launch
+                // Another game may have been opened, or this turn already played, while the computer was thinking.
+                if (current.matchId != match.matchId || current.turnNumber != match.turnNumber) return@launch
                 if (current.activeSeatIndex != activeSeat.seatIndex || current.status != MatchStatus.IN_PROGRESS) return@launch
                 val next = when (action) {
                     is TurnAction.PlayWords -> {
@@ -10070,6 +10087,7 @@ class AppViewModel(
         synchronized(itemStateLock) {
             _uiState.value = _uiState.value.copy(
                 connectionMode = targetMode,
+                lobbyGameVariant = LobbyGameVariant.ITEM_MODE,
                 lobbyItemModeEnabled = true,
                 activeRuleset = hydrated.ruleset,
                 lobbySeats = hydrated.seats,
