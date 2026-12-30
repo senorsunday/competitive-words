@@ -488,7 +488,10 @@ internal class GrowingBoardCoordinator(
         val entry = buildHistoryEntryForSlot(session)
         // Save the replay first: if that write fails, the resume slot is still there.
         val updatedHistory = storage.saveMatchHistoryEntry(entry)
-        if (!slotStorage.deleteSlot(session.slotKey)) {
+        // A slot holds one game per mode. When a game against others ends, a different one may be saved there.
+        val savedGame = slotStorage.loadSession(session.slotKey)
+        val slotHoldsAnotherGame = savedGame != null && savedGame.sessionId != session.sessionId
+        if (!slotHoldsAnotherGame && !slotStorage.deleteSlot(session.slotKey)) {
             android.util.Log.w("GrowingBoardCoordinator", "Finished game's resume slot ${session.slotKey} could not be deleted")
         }
         val slot = session.sharedSlot()

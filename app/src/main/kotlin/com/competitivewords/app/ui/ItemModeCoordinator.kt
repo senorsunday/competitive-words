@@ -409,7 +409,7 @@ internal class ItemModeCoordinator(
         localPlayerId: String = "",
         progressSeat: Int = session.humanSeatIndex()
     ): StepOutcome {
-        val finished = ItemModeEngine.finishSession(session, "Match ended by player")
+        val finished = ItemModeEngine.finishSession(session, ENDED_BY_PLAYER)
         return recordActivityAndFinalize(
             session = finished,
             currentProgress = currentProgress,
@@ -421,6 +421,23 @@ internal class ItemModeCoordinator(
             endedEarlyByPlayer = true
         )
     }
+
+    /** Records a game whose last move was made on another device: its history entry and the match result. */
+    fun recordRemotelyFinishedSession(
+        session: ItemModeSession,
+        currentProgress: ItemUnlockProgress,
+        localPlayerId: String,
+        progressSeat: Int
+    ): StepOutcome = recordActivityAndFinalize(
+        session = session,
+        currentProgress = currentProgress,
+        localPlayerId = localPlayerId,
+        progressSeat = progressSeat,
+        wordsDelta = 0,
+        pointsDelta = 0,
+        itemsUsedDelta = 0,
+        endedEarlyByPlayer = session.endReason == ENDED_BY_PLAYER
+    )
 
     fun buildHistoryEntry(session: ItemModeSession): MatchHistoryEntry {
         val namesBySeat = session.seats.associate { it.seatIndex to it.displayName }
@@ -653,6 +670,7 @@ internal class ItemModeCoordinator(
     companion object {
         const val MIN_TURNS_FOR_EARLY_MATCH_CREDIT: Int = 6
         const val MIN_HUMAN_WORDS_FOR_EARLY_MATCH_CREDIT: Int = 3
+        private const val ENDED_BY_PLAYER = "Match ended by player"
         private const val MAX_PENDING_ACHIEVEMENT_UPDATES = 32
     }
 }
