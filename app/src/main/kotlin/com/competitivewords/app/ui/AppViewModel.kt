@@ -838,7 +838,17 @@ class AppViewModel(
         )
     }
 
+    /**
+     * True once [match] is played through its cloud room. The room holds the game then: a copy on this phone
+     * would go stale, and reopening it would show every rack and no longer reach the other players.
+     */
+    private fun isKeptInCloudRoom(match: MatchState): Boolean =
+        isActiveFirebaseCloudMatch() &&
+            _uiState.value.activeFirebaseRoom?.matchId == match.matchId &&
+            !isAwaitingCloudPlayers(match)
+
     private fun persistCurrentMatch(state: MatchState) {
+        if (isKeptInCloudRoom(state)) return
         storage.saveActiveMatch(
             state = state,
             remainingBagTiles = localBagTiles.toList(),
@@ -2665,6 +2675,7 @@ class AppViewModel(
                 itemModeBusy = false
             )
         }
+        recordRemotelyFinishedItemMode(hydrated)
     }
 
     private fun applyAsyncCloudRoomAndSnapshot(
@@ -2707,7 +2718,12 @@ class AppViewModel(
                 isReplayingSameTiles = false,
                 usedHintsInActiveMatch = false
             )
+            if (isKeptInCloudRoom(match) && _uiState.value.savedMatches.any { it.state.matchId == match.matchId }) {
+                removeSavedMatchSlot(match.matchId)
+            }
         }
+        // It may be my turn now, so my clock starts.
+        ensureClockTickerRunning()
     }
 
     /** The room whose listener gave up; opening that room again reattaches its observers. */
@@ -2762,6 +2778,43 @@ class AppViewModel(
         refreshHistoryAndStats()
         recordMatchAchievements(match)
         syncCloudBackupNow(showStatus = false)
+    }
+
+    /** Like [recordRemotelyFinishedMatch], for the Item Mode game on screen. */
+    private fun recordRemotelyFinishedItemMode(
+        session: com.competitivewords.core.engine.ItemModeEngine.ItemModeSession
+    ) {
+        if (!session.isFinished || storage.loadHistory().any { it.matchId == session.sessionId }) return
+        synchronized(itemStateLock) {
+            val state = _uiState.value
+            val outcome = itemModeCoordinator.recordRemotelyFinishedSession(
+                session = session,
+                currentProgress = state.itemModeProgress,
+                localPlayerId = state.profile.publicKeyHex,
+                progressSeat = resolveItemModeProgressSeat(session, state)
+            )
+            _uiState.value = state.copy(
+                itemModeProgress = outcome.updatedProgress ?: state.itemModeProgress,
+                itemModeNewlyUnlocked = (state.itemModeNewlyUnlocked + outcome.newlyUnlocked).distinct(),
+                achievements = outcome.updatedAchievements ?: state.achievements,
+                matchHistory = outcome.savedHistory ?: state.matchHistory
+            )
+            outcome.unsavedHistoryEntry?.let(::retryItemModeHistorySave)
+        }
+    }
+
+    /** Like [recordRemotelyFinishedMatch], for a Growing Board game. */
+    private fun recordRemotelyFinishedGrowingBoard(
+        session: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession
+    ) {
+        if (!session.isFinished || storage.loadHistory().any { it.matchId == session.sessionId }) return
+        val outcome = growingBoardCoordinator.persistComputedSession(session, persistLocally = false)
+        synchronized(gbStateLock) {
+            _uiState.value = _uiState.value.copy(
+                matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
+                growingBoardStats = outcome.stats ?: _uiState.value.growingBoardStats
+            )
+        }
     }
 
     private fun attachAsyncCloudObservers(roomId: String) {
@@ -5596,7 +5649,6 @@ class AppViewModel(
         clockTickerJob = viewModelScope.launch {
             while (isActive) {
                 delay(1_000L)
-                var shouldTriggerAi = false
                 var stopTicker = false
                 synchronized(hostStateLock) {
                     val state = _uiState.value
@@ -5626,52 +5678,20 @@ class AppViewModel(
                         turnAdvanced -> res().getString(R.string.status_clock_turn_expired, prevSeat.displayName)
                         else -> state.statusMessage
                     }
-                    val localHumans = ticked.seats.count { it.kind == PlayerKind.HUMAN && !it.playerId.startsWith("web-") }
-                    val showHandoff = turnAdvanced &&
-                        ticked.activePlayerSeat.kind == PlayerKind.HUMAN &&
-                        !ticked.activePlayerSeat.playerId.startsWith("web-") &&
-                        localHumans > 1
-
-                    val sortedTicked = if (turnAdvanced) {
-                        applyActiveRackSortIfNeeded(ticked, extraLocalSeats = setOf(prevSeat.seatIndex))
-                    } else {
-                        ticked
+                    if (turnAdvanced || ticked.status == MatchStatus.FINISHED) {
+                        // Running out of time is a turn like any other: it is saved, sent and answered the same way.
+                        _uiState.value = state.copy(statusMessage = clockStatusMsg)
+                        onLocalMatchUpdated(ticked)
+                        stopTicker = ticked.status == MatchStatus.FINISHED
+                        return@synchronized
                     }
-
-                    _uiState.value = state.copy(
-                        activeMatch = sortedTicked,
-                        draftPlacements = if (turnAdvanced || sortedTicked.status == MatchStatus.FINISHED) emptyList() else state.draftPlacements,
-                        draftBlankExchanges = if (turnAdvanced || sortedTicked.status == MatchStatus.FINISHED) emptyList() else state.draftBlankExchanges,
-                        livePreview = if (turnAdvanced || sortedTicked.status == MatchStatus.FINISHED) null else state.livePreview,
-                        pendingAmbiguousLoop = if (turnAdvanced || sortedTicked.status == MatchStatus.FINISHED) null else state.pendingAmbiguousLoop,
-                        handoffSeatName = if (showHandoff) sortedTicked.activePlayerSeat.displayName else state.handoffSeatName,
-                        statusMessage = clockStatusMsg
-                    )
+                    _uiState.value = state.copy(activeMatch = ticked, statusMessage = clockStatusMsg)
                     bumpWebStateVersion()
-
-                    if (sortedTicked.status == MatchStatus.FINISHED) {
-                        removeSavedMatchSlot(sortedTicked.matchId)
-                        storage.recordCompletedMatch(
-                            state = sortedTicked,
-                            initialBagTiles = currentMatchInitialBag,
-                            isReplay = state.isReplayingSameTiles,
-                            usedHints = state.usedHintsInActiveMatch,
-                            cloudRoomId = state.activeFirebaseRoom?.id
-                        )
-                        refreshHistoryAndStats()
-                        recordMatchAchievements(sortedTicked)
-                        stopTicker = true
-                    } else if (turnAdvanced) {
-                        persistCurrentMatch(sortedTicked)
-                        shouldTriggerAi = sortedTicked.activePlayerSeat.kind == PlayerKind.AI
-                    } else if (ticked.remainingClockMillis[prevSeat.seatIndex]?.let { (it / 1000L) % 10L == 0L } == true) {
+                    if (ticked.remainingClockMillis[prevSeat.seatIndex]?.let { (it / 1000L) % 10L == 0L } == true) {
                         persistCurrentMatch(ticked)
                     }
                 }
                 if (stopTicker) break
-                if (shouldTriggerAi) {
-                    maybeTriggerAiTurn()
-                }
             }
         }
     }
@@ -7118,6 +7138,7 @@ class AppViewModel(
                 growingBoardBusy = false
             )
         }
+        recordRemotelyFinishedGrowingBoard(rawSession)
     }
 
     private fun broadcastLiveGrowingBoardSync() {
@@ -7216,6 +7237,7 @@ class AppViewModel(
             GameSoundEffects.playTurnReady()
         }
         bumpWebStateVersion()
+        recordRemotelyFinishedGrowingBoard(decoded)
         return true
     }
 
@@ -7488,6 +7510,7 @@ class AppViewModel(
             )
         }
         warnIfGrowingBoardPacksMissing(decoded)
+        recordRemotelyFinishedGrowingBoard(decoded)
     }
 
     private fun handleHostGrowingHardSameRoomActionRequest(
@@ -8008,6 +8031,7 @@ class AppViewModel(
             )
         }
         warnIfGrowingBoardPacksMissing(decoded)
+        recordRemotelyFinishedGrowingBoard(decoded)
     }
 
     fun buildGrowingBoardReplayEntry(slotKey: Int? = null): MatchHistoryEntry? {
@@ -10092,6 +10116,7 @@ class AppViewModel(
             GameSoundEffects.playTurnReady()
         }
         bumpWebStateVersion()
+        recordRemotelyFinishedItemMode(hydrated)
         return true
     }
 
@@ -12097,6 +12122,8 @@ class AppViewModel(
                         remainingBagTiles = if (onScreen != null) localBagTiles.toList() else saved?.remainingBagTiles.orEmpty(),
                         initialBagTiles = if (onScreen != null) currentMatchInitialBag else saved?.initialBagTiles.orEmpty()
                     )
+                    // The room has the game now. Left here, this phone's copy would open without the room.
+                    removeSavedMatchSlot(seated.matchId)
                 }
             }.onFailure { err ->
                 // Kept, so the next room update tries again.
