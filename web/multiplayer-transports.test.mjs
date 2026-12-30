@@ -1075,3 +1075,24 @@ test('A lobby closes when its host stays away, and a missed match ends in the lo
   assert.match(seen.errors.at(-1), /host left/i);
   host.leaveRoom();
 });
+
+test('A guest who is ready for the next match still is after their connection comes back', async () => {
+  const { relay, host, guest, seen } = await startRelayRoom();
+  await host.startMatch();
+  assert.equal(await waitFor(() => seen.started.length === 1), true);
+  await host.returnToLobby();
+  assert.equal(await waitFor(() => guest.status === 'LOBBY'), true);
+  await guest.toggleReady();
+  const guestSeat = () => host.getLobbyView().seats.find((s) => !s.isHost);
+  assert.equal(await waitFor(() => guestSeat()?.ready === true), true);
+
+  relay.isDown = true;
+  relay.drop(guest.ws);
+  assert.equal(await waitFor(() => !guestSeat()), true);
+  relay.isDown = false;
+  assert.equal(await waitFor(() => guestSeat() && !guest.reconnecting), true);
+  assert.equal(await waitFor(() => guestSeat().ready === true), true, 'The host sees what the guest sees');
+  assert.equal(guest.guestReady, true);
+  host.leaveRoom();
+  guest.leaveRoom();
+});
