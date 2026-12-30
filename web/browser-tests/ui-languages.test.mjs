@@ -62,7 +62,7 @@ test('A Spanish browser gets the game in Spanish, from Home to a finished turn',
   assert.match(await text(page, '#lesson-text'), /^Toca una ficha/);
   await playHint(page);
   await page.waitForFunction(() => document.querySelectorAll('#history-list > *').length >= 2);
-  assert.match(await page.locator('#board-grid .cell.has-tile').first().getAttribute('aria-label'), /ficha [A-Z] \(\d+ pts\)/);
+  assert.match(await page.locator('#board-grid .cell.has-tile').first().getAttribute('aria-label'), /ficha [A-Z]( comodín)? \(\d+ pts\)/);
 
   await page.locator('#btn-match-menu').click();
   await page.locator('#btn-how-to-play').click();
