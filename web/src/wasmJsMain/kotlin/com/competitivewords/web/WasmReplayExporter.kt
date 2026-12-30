@@ -178,6 +178,15 @@ internal object WasmReplayExporter {
                     }
                 }
             }
+            arr("scoreAdjustments") {
+                for (adj in state.scoreAdjustments) {
+                    obj {
+                        int("turnNumber", adj.turnNumber)
+                        int("seatIndex", adj.seatIndex)
+                        int("delta", adj.delta)
+                    }
+                }
+            }
             arr("shiftHistory") {
                 for (sh in state.shiftHistory.sortedBy { it.executedAfterTurnNumber }) {
                     obj {
@@ -329,6 +338,10 @@ input[type=range]{flex:1;min-width:120px}
     const running = new Map((data.seats || []).map(s => [s.seatIndex, 0]));
     for (let i = 0; i < step; i++) {
       running.set(turns[i].seatIndex, (running.get(turns[i].seatIndex) || 0) + (turns[i].scoreDelta || 0));
+    }
+    // Overtime penalties and failed-challenge bonuses have no turn of their own
+    for (const a of (data.scoreAdjustments || [])) {
+      if (a.turnNumber <= activeTurnNum) running.set(a.seatIndex, (running.get(a.seatIndex) || 0) + a.delta);
     }
     scoresEl.textContent = '';
     for (const s of (data.seats || [])) {
