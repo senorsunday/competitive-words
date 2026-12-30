@@ -1,5 +1,6 @@
 package com.competitivewords.core
 
+import com.competitivewords.core.ai.AiDifficulty
 import com.competitivewords.core.ai.AiPlayerEngine
 import com.competitivewords.core.engine.BestOfSeriesState
 import com.competitivewords.core.engine.DailyBoardClearEngine
@@ -222,6 +223,31 @@ class RulesAndModesFixesTest {
                 "The computer must play its word instead of being asked again forever (bag of ${bag.size})",
                 after.sharedSlot().turnHistory.lastOrNull()?.formedWords.orEmpty().any { it.word == "CATS" }
             )
+        }
+    }
+
+    @Test
+    fun aBusyDeviceStillFindsAWord() {
+        val seats = listOf(PlayerSeat(0, "human", "Ann", PlayerKind.HUMAN), PlayerSeat(1, "bot", "Bot", PlayerKind.AI, aiTier = 5))
+        val state = MatchEngine.createInitialState(
+            "busy", Ruleset.classic(), seats,
+            mapOf(0 to CoreTestFixtures.tilesOf("CATERSI", 1), 1 to CoreTestFixtures.tilesOf("CATERSI", 11)),
+            mapOf(0 to 7, 1 to 7), 80
+        )
+        val previousClock = AiPlayerEngine.searchClockNs
+        try {
+            for (tier in listOf(1, 5, 10, AiDifficulty.MAX_LEVEL)) {
+                // Two seconds go by right after the search starts, as when the browser cleans up its memory.
+                var reads = 0
+                AiPlayerEngine.searchClockNs = { if (reads++ == 0) 0L else 2_000_000_000L }
+                val decision = AiPlayerEngine.decide(
+                    state, 0, CoreTestFixtures.bundledEnglishLexicon, tier, ('A'..'Z').map { it.toString() },
+                    budgetMs = 900L, rng = Random(3)
+                )
+                assertTrue("Level $tier: ${decision.action}", decision.action is TurnAction.PlayWords)
+            }
+        } finally {
+            AiPlayerEngine.searchClockNs = previousClock
         }
     }
 
