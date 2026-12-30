@@ -8,7 +8,7 @@
 // It needs Go and Chrome. CW_HEADED=1 shows the two windows.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { launchChrome, saveScreenshot, startRelay, startSite } from './support.mjs';
+import { launchChrome, saveScreenshot, startRelay, startSite, useFixedSeeds } from './support.mjs';
 
 const WAIT_MS = 15000;
 
@@ -28,15 +28,6 @@ after(async () => {
   relay?.stop();
   site?.stop();
 });
-
-/** Gives each match started on this page the next seed: 1, 2, 3… */
-function useFixedSeeds() {
-  let seed = 0;
-  window.addEventListener('cw-wasm-ready', ({ detail: engine }) => {
-    const startMode = engine.startMode;
-    engine.startMode = (config) => startMode(JSON.stringify({ ...JSON.parse(config), seed: ++seed }));
-  });
-}
 
 /** Keeps the page's connections where a test can end them, as a network does. */
 function keepSockets() {
