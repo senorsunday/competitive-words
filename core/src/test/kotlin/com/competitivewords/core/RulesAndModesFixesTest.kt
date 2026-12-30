@@ -1,9 +1,11 @@
 package com.competitivewords.core
 
+import com.competitivewords.core.ai.AiDifficulty
 import com.competitivewords.core.ai.AiPlayerEngine
 import com.competitivewords.core.engine.BestOfSeriesState
 import com.competitivewords.core.engine.DailyBoardClearEngine
 import com.competitivewords.core.engine.FreeForAllEngine
+import com.competitivewords.core.engine.GrowingBoardEngine
 import com.competitivewords.core.engine.ItemInstance
 import com.competitivewords.core.engine.ItemModeEngine
 import com.competitivewords.core.engine.ItemType
@@ -12,6 +14,8 @@ import com.competitivewords.core.engine.SpecialModesEngine
 import com.competitivewords.core.model.BonusSquareType
 import com.competitivewords.core.model.Coord
 import com.competitivewords.core.model.PlacedTile
+import com.competitivewords.core.model.PlayerKind
+import com.competitivewords.core.model.PlayerSeat
 import com.competitivewords.core.model.Ruleset
 import com.competitivewords.core.model.Tile
 import com.competitivewords.core.model.TilePlacementInput
@@ -181,6 +185,70 @@ class RulesAndModesFixesTest {
         assertTrue(afterOne.includes("game-1"))
         assertFalse(afterOne.includes("another-match"))
         assertEquals(2, afterOne.copy(currentMatchId = "game-2").recordOutcome("game-2", humanWon = true, isDraw = false).humanWins)
+    }
+
+    /** An easy computer player whose only word needs the blank already on the board, against someone who can't move. */
+    private fun growingBoardWithOnlyAStolenBlankPlay(bag: List<Tile>): GrowingBoardEngine.GrowingBoardSession {
+        val start = GrowingBoardEngine.startSession(
+            sessionId = "gb-steal",
+            mode = GrowingBoardEngine.GrowingBoardMode.COMPETITIVE,
+            baseRuleset = Ruleset.classic(),
+            seats = listOf(
+                PlayerSeat(0, "human", "Ann", PlayerKind.HUMAN),
+                PlayerSeat(1, "bot", "Bot", PlayerKind.AI, aiTier = 1)
+            ),
+            rng = Random(7)
+        )
+        val slot = start.sharedSlot()
+        val word = listOf(Tile(901, "C", 3), Tile(902, "A", 1), Tile(903, "", 0, isBlank = true, assignedBlankSymbol = "T"))
+        val board = slot.board.withPlacements(word.mapIndexed { i, t -> PlacedTile(Coord(i, 2), t, placedOnTurn = 1) })
+        val maxSwaps = 100
+        return start.copy(
+            activeSeatIndex = 1,
+            turnNumber = 9,
+            racks = mapOf(0 to listOf(Tile(911, "Q", 10)), 1 to listOf(Tile(921, "T", 1), Tile(922, "V", 4))),
+            slots = start.slots.mapValues {
+                slot.copy(board = board, tileBag = bag, consecutiveSwaps = maxSwaps, seatConsecutiveSwaps = mapOf(0 to maxSwaps, 1 to maxSwaps))
+            }
+        )
+    }
+
+    @Test
+    fun aGrowingBoardComputerTurnAlwaysMovesTheGameOn() {
+        val lexicon = CoreTestFixtures.lexicon("CAT", "CATS")
+        for (bag in listOf(emptyList(), CoreTestFixtures.tilesOf("EEEEEEEE", 2001))) {
+            val before = growingBoardWithOnlyAStolenBlankPlay(bag)
+            val after = GrowingBoardEngine.applyAiTurn(before, 1, lexicon, Random(1))
+            assertTrue(
+                "The computer must play its word instead of being asked again forever (bag of ${bag.size})",
+                after.sharedSlot().turnHistory.lastOrNull()?.formedWords.orEmpty().any { it.word == "CATS" }
+            )
+        }
+    }
+
+    @Test
+    fun aBusyDeviceStillFindsAWord() {
+        val seats = listOf(PlayerSeat(0, "human", "Ann", PlayerKind.HUMAN), PlayerSeat(1, "bot", "Bot", PlayerKind.AI, aiTier = 5))
+        val state = MatchEngine.createInitialState(
+            "busy", Ruleset.classic(), seats,
+            mapOf(0 to CoreTestFixtures.tilesOf("CATERSI", 1), 1 to CoreTestFixtures.tilesOf("CATERSI", 11)),
+            mapOf(0 to 7, 1 to 7), 80
+        )
+        val previousClock = AiPlayerEngine.searchClockNs
+        try {
+            for (tier in listOf(1, 5, 10, AiDifficulty.MAX_LEVEL)) {
+                // Two seconds go by right after the search starts, as when the browser cleans up its memory.
+                var reads = 0
+                AiPlayerEngine.searchClockNs = { if (reads++ == 0) 0L else 2_000_000_000L }
+                val decision = AiPlayerEngine.decide(
+                    state, 0, CoreTestFixtures.bundledEnglishLexicon, tier, ('A'..'Z').map { it.toString() },
+                    budgetMs = 900L, rng = Random(3)
+                )
+                assertTrue("Level $tier: ${decision.action}", decision.action is TurnAction.PlayWords)
+            }
+        } finally {
+            AiPlayerEngine.searchClockNs = previousClock
+        }
     }
 
     private companion object {
