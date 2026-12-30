@@ -240,6 +240,9 @@
   function journalStep(step, res) {
     const journal = activeMatchJournal || hostedMatchJournal;
     if (!journal) return;
+    // Only the last of several sorts in a row matters.
+    const last = journal.actions[journal.actions.length - 1];
+    if (step.kind === 'RACK_ORDER' && last?.kind === 'RACK_ORDER' && last.seatIndex === step.seatIndex) journal.actions.pop();
     const decisions = Array.isArray(res?.decisions) ? res.decisions : [];
     journal.actions.push(decisions.length ? { ...step, decisions } : step);
   }
@@ -444,7 +447,7 @@
 
   // True once a game holds something worth keeping: a move, not only a running clock.
   function journalHasProgress(journal) {
-    return Boolean(journal?.actions?.some((step) => step.kind !== 'TICK')) || Number(journal?.summary?.turnNumber) > 1;
+    return Boolean(journal?.actions?.some((step) => step.kind !== 'TICK' && step.kind !== 'RACK_ORDER')) || Number(journal?.summary?.turnNumber) > 1;
   }
 
   // Asks before a new or resumed game takes the player out of their room, which also ends it for the
@@ -520,8 +523,8 @@
     } catch {}
   }
 
+  // Read from the clock each time: the page can stay open past midnight, when the next daily games start.
   function localTodayIso() {
-    if (catalog?.todayIsoDate) return String(catalog.todayIsoDate);
     const d = new Date();
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -571,13 +574,13 @@
         stars: Math.max(0, Math.min(3, Number(state.gridlock.stars) || 0))
       };
     }
-    if (state.modeFamily === 'DAILY_BRIDGE' && state.dailyBridge) {
+    if (state.modeFamily === 'DAILY_BRIDGE' && state.bridge) {
       return {
-        isoDate: state.dailyBridge.isoDate || todayIso,
+        isoDate: state.bridge.isoDate || todayIso,
         key: 'DAILY_BRIDGE',
         score: Number(myScore) || 0,
-        stars: Math.max(0, Math.min(3, Number(state.dailyBridge.stars) || 0)),
-        connected: Boolean(state.dailyBridge.isConnected)
+        stars: Math.max(0, Math.min(3, Number(state.bridge.stars) || 0)),
+        connected: Boolean(state.bridge.isConnected)
       };
     }
     if (state.modeFamily === 'DAILY_BOARD_CLEAR' && state.boardClear) {
@@ -2657,6 +2660,13 @@
     return `${state.rulesetName}|${state.turnNumber}|${(state.seats || []).map((s) => s.score).join(',')}`;
   }
 
+  /** Whether a finished co-op game was won together, or null in games where players compete. */
+  function coopResult(state) {
+    if (state.special?.kind === 'COOP_CROSSWORD') return Boolean(state.special.coopVictory);
+    if (state.growing?.variant === 'COOPERATIVE') return Boolean(state.growing.clearedChallenge);
+    return null;
+  }
+
   function recordFinishedMatchStats(state) {
     if (!state || state.status !== 'FINISHED') return;
     const key = finishKey(state);
@@ -2669,17 +2679,17 @@
     const eligibleSeats = (state.seats || []).filter((s) => !s.resigned);
     const rankingSeats = eligibleSeats.length > 0 ? eligibleSeats : (state.seats || []);
     const sorted = [...rankingSeats].sort((a, b) => b.score - a.score);
-    const didWin = !mySeat.resigned && (
-      (state.seats || []).length === 1 ||
+    // As on Android, a game with no opponent is neither won nor lost, and a team wins or loses together.
+    const didWin = coopResult(state) ?? (!mySeat.resigned && (state.seats || []).length > 1 && (
       (sorted[0].seatIndex === mySeat.seatIndex && (sorted.length < 2 || sorted[0].score > sorted[1].score))
-    );
+    ));
 
     browserStats.games += 1;
     const effectiveCfg = activeMatchConfig || lastMatchConfig;
     // A guest's own last setup says nothing about the match they joined, so check who is playing too.
     const humanCount = (state.seats || []).filter((s) => s.kind === 'HUMAN').length;
     const isStandardVsAi = state.modeFamily === 'STANDARD' && effectiveCfg.mode === 'SOLO_AI' && humanCount <= 1;
-    if (isStandardVsAi) {
+    if (isStandardVsAi && !state.eloFrozen) {
       const lvl = Number(effectiveCfg.aiLevel) || 5;
       const currentElo = Number(browserStats.elo) || 1200;
       const aiElo = 700 + lvl * 100;
@@ -2709,7 +2719,7 @@
     browserStats.recentGames.unshift({
       title: state.rulesetName || 'Match',
       summary,
-      date: new Date().toISOString().slice(0, 10)
+      date: localTodayIso()
     });
     browserStats.recentGames = browserStats.recentGames.slice(0, 10);
     saveBrowserStats();
@@ -3052,11 +3062,14 @@
       if (shiftyOverrideActive && !catalogMode(normalizedConfig.gameMode)?.usesBoardSize) {
         delete persistedWithoutShiftyBoardSize.boardSize;
       }
+      // Shifty is a mode, not a board to remember: Quick Play keeps the board that Home shows.
+      if (isShiftyLaunch) persistedWithoutShiftyBoardSize.preset = lastMatchConfig.preset;
       lastMatchConfig = { ...lastMatchConfig, ...persistedWithoutShiftyBoardSize };
       activeMatchConfig = {
         ...(shiftyOverrideActive
           ? {
               ...lastMatchConfig,
+              preset: normalizedConfig.preset,
               ...(normalizedConfig.boardSize !== undefined ? { boardSize: normalizedConfig.boardSize } : {}),
               shiftyOverrideActive: true,
               shiftyBoardSize,
@@ -3065,7 +3078,7 @@
               shiftyRingRotationEnabled,
               shiftyRingCenterOnly
             }
-          : { ...lastMatchConfig }),
+          : { ...lastMatchConfig, preset: normalizedConfig.preset ?? lastMatchConfig.preset }),
         ...(_ephemeralAiCount !== undefined ? { aiCount: _ephemeralAiCount } : {}),
         ...(Array.isArray(_ephemeralSeats) ? { seats: _ephemeralSeats } : {})
       };
@@ -4013,8 +4026,9 @@
       const sorted = [...rankingSeats].sort((a, b) => b.score - a.score);
       const leader = sorted[0];
       const tied = sorted.length > 1 && sorted[0].score === sorted[1].score;
-      const headline = matchState.seats.length === 1
-        ? `Final Score: ${leader.score} pts`
+      const isCoop = coopResult(matchState) !== null;
+      const headline = matchState.seats.length === 1 || isCoop
+        ? `Final Score: ${isCoop ? matchState.seats.reduce((sum, s) => sum + s.score, 0) : leader.score} pts`
         : tied
           ? `Draw (${leader.score} pts)`
           : `${leader.displayName} wins (${leader.score} pts)`;
@@ -6242,9 +6256,12 @@
     const sortModes = catalogSortModes();
     const mode = sortModes[sortModeIndex % sortModes.length];
     sortModeIndex = (sortModeIndex + 1) % sortModes.length;
-    const res = callJson(wasm.sortRack, mode.id);
+    const res = callJson(wasm.sortSeatRack, isLiveMultiplayerHost() ? localSeatIndex() : -1, mode.id);
     if (res.ok) {
       matchState = res.state;
+      journalStep(res.step);
+      if (isLiveMultiplayerHost()) saveHostedRoom();
+      else updateActiveMatchJournalSummary(matchState);
       const next = sortModes[sortModeIndex % sortModes.length];
       el('btn-sort').textContent = next.label;
       renderRack();
@@ -8736,7 +8753,10 @@
     });
     // A phone that was asleep or in another app comes back with a connection that may be dead.
     document.addEventListener?.('visibilitychange', () => {
-      if (document.visibilityState === 'visible') mp?.checkConnection?.();
+      if (document.visibilityState !== 'visible') return;
+      mp?.checkConnection?.();
+      // Home may have been left open overnight.
+      if (catalog && activeScreen === 'home') renderHomeScreen();
     });
     window.addEventListener?.('online', () => mp?.checkConnection?.());
     // Closing the page ends a live room, and the guests lose the game when the host does it.
