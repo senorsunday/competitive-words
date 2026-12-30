@@ -1117,6 +1117,7 @@
  "You have left this match.": "Ви вийшли з цієї гри.",
  "You opened this room on another page, so this one has stopped.": "Ви відкрили цю кімнату на іншій сторінці, тому тут її зупинено.",
  "You resigned; {0} wins": "Ви здалися; перемога: {0}",
+ "You took the blank. Place it with your word, or tap its square again to put it back.": "Ви забрали порожню фішку. Поставте її зі своїм словом або знову натисніть її клітинку, щоб повернути.",
  "You were removed from the lobby by the host.": "Хост прибрав вас із лобі.",
  "You wins ({n} pts)": "Ви перемогли (очки: {n})",
  "Your Display Name": "Ваше ім'я для інших",

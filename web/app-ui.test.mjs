@@ -3376,3 +3376,89 @@ test('A co-op game ends with a shared score, not a winner', async () => {
   assert.equal(await waitForCondition(() => /370/.test(banner.textContent)), true);
   assert.doesNotMatch(banner.textContent, /wins/);
 });
+
+/** A two-player game under Steal Blank rules, with a blank on the board standing for a letter on the rack. */
+function startWithStealableBlank(win) {
+  const engine = win.cwWasm;
+  const parse = (json) => JSON.parse(json);
+  win.cwWasm = {
+    ...engine,
+    startMode: (config) => {
+      const rules = { name: 'Steal', boardWidth: 15, boardHeight: 15, allowStealBlank: true };
+      for (let seed = 1; seed < 5000; seed++) {
+        engine.startMode(JSON.stringify({ ...parse(config), mode: 'PASS_AND_PLAY', customRuleset: JSON.stringify(rules), seed }));
+        const rack = parse(engine.getStateForSeat(0)).state.rack;
+        const next = parse(engine.getStateForSeat(1)).state.rack;
+        const blank = rack.find((t) => t.isBlank);
+        const a = rack.find((t) => t.symbol === 'A');
+        const s = next.find((t) => t.symbol === 'S');
+        if (!blank || !a || !s) continue;
+        const placements = [{ x: 7, y: 7, tileId: a.id, blank: '' }, { x: 8, y: 7, tileId: blank.id, blank: 'S' }];
+        const played = parse(engine.applySeatAction(-1, JSON.stringify({ type: 'PLAY', placements })));
+        if (played.ok) return JSON.stringify({ ok: true, state: played.state });
+      }
+      throw new Error('No such deal');
+    }
+  };
+}
+
+test('Steal Blank rules let a browser player take a blank off the board and play it', async () => {
+  const { byId } = await bootApp('', {}, startWithStealableBlank);
+  byId.get('btn-quick-play').click();
+  assert.equal(await waitForCondition(() => byId.get('board-grid').children.length === 225, 200), true);
+  const engine = () => JSON.parse(globalThis.cwWasm.getState()).state;
+  const cell = (x, y) => byId.get('board-grid').children[y * 15 + x];
+  const rackIds = () => engine().rack.map((t) => t.id);
+  const blankId = engine().board.tiles.find((t) => t.isBlank).tileId;
+  const boardTile = (x, y) => cell(x, y).querySelector('.board-tile');
+  assert.equal(boardTile(8, 7).classList.contains('is-stealable'), true);
+
+  // Taking it shows the blank on the rack; tapping again, or Recall, puts everything back.
+  const blankOnRack = () => byId.get('rack-row').children.some((t) => /Blank tile/.test(t.getAttribute('aria-label')));
+  assert.equal(blankOnRack(), false);
+  cell(8, 7).click();
+  assert.equal(blankOnRack(), true);
+  assert.equal(boardTile(8, 7).classList.contains('is-taken-blank'), true);
+  cell(8, 7).click();
+  assert.equal(blankOnRack(), false);
+  cell(8, 7).click();
+  byId.get('btn-recall').click();
+  assert.equal(blankOnRack(), false);
+  assert.equal(boardTile(8, 7).classList.contains('is-stealable'), true);
+
+  cell(8, 7).click();
+  cell(9, 7).click();
+  byId.get('blank-grid').children.find((b) => b.textContent === 'S').click();
+  assert.equal(byId.get('btn-play').disabled, false, 'ASS is a word');
+  byId.get('btn-play').click();
+  assert.equal(await waitForCondition(() => engine().board.tiles.length === 3), true);
+  assert.equal(engine().board.tiles.find((t) => t.x === 8).isBlank, false);
+  assert.equal(engine().board.tiles.find((t) => t.x === 9).tileId, blankId);
+  assert.equal(rackIds().includes(blankId), false);
+});
+
+test('A hint that takes a blank off the board can be played as shown', async () => {
+  const { byId } = await bootApp('', {}, (win) => {
+    startWithStealableBlank(win);
+    const engine = win.cwWasm;
+    win.cwWasm = {
+      ...engine,
+      suggestSeatHint: () => {
+        const { board, rack } = JSON.parse(engine.getState()).state;
+        const blank = board.tiles.find((t) => t.isBlank);
+        const s = rack.find((t) => t.symbol === 'S');
+        return JSON.stringify({
+          ok: true, found: true, score: 3, words: ['ASS'],
+          placements: [{ x: 9, y: 7, tileId: blank.tileId, blank: 'S' }],
+          blankExchanges: [{ x: 8, y: 7, tileId: s.id }]
+        });
+      }
+    };
+  });
+  byId.get('btn-quick-play').click();
+  assert.equal(await waitForCondition(() => byId.get('board-grid').children.length === 225, 200), true);
+  byId.get('btn-hint').click();
+  assert.equal(await waitForCondition(() => !byId.get('btn-play').disabled), true);
+  byId.get('btn-play').click();
+  assert.equal(await waitForCondition(() => JSON.parse(globalThis.cwWasm.getState()).state.board.tiles.length === 3), true);
+});

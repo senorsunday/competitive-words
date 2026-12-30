@@ -18,6 +18,7 @@
   let matchIsFromRoom = false;
   let roomWaitShown = '';
   let draftPlacements = []; // [{ x, y, tileId, blank }]
+  let blankExchanges = []; // Blanks taken off the board this turn: [{ x, y, tileId, blankId }], tileId goes in their place
   let peelSelectedCoords = []; // [{ x, y }] for DAILY_BOARD_CLEAR
   let selectedRackTileId = null;
   let cursor = null; // { x, y, dir: 'H' | 'V' }
@@ -1834,14 +1835,15 @@
               prevState.turnNumber !== res.state.turnNumber ||
               prevState.activeSeatIndex !== res.state.activeSeatIndex
             );
+          const nextState = keepBlankExchanges(res.state);
           // Prune any draft tile whose square was taken or decayed away
           if ((hadBoardChange || growingBoardChanged) && draftPlacements.length) {
-            const occupied = new Set((res.state.board?.tiles || []).map((t) => `${t.x},${t.y}`));
-            const blocked = new Set((res.state.board?.bonuses || []).filter((b) => b.type === 'BLOCKED').map((b) => `${b.x},${b.y}`));
-            const validIds = new Set((res.state.rack || []).map((t) => t.id));
+            const occupied = new Set((nextState.board?.tiles || []).map((t) => `${t.x},${t.y}`));
+            const blocked = new Set((nextState.board?.bonuses || []).filter((b) => b.type === 'BLOCKED').map((b) => `${b.x},${b.y}`));
+            const validIds = new Set((nextState.rack || []).map((t) => t.id));
             draftPlacements = draftPlacements.filter((d) => !occupied.has(`${d.x},${d.y}`) && !blocked.has(`${d.x},${d.y}`) && validIds.has(d.tileId));
           }
-          matchState = res.state;
+          matchState = nextState;
           if (matchState.modeFamily === 'SPEED_BLITZ') {
             renderModeHud();
             if (matchState.status === 'FINISHED') {
@@ -1859,7 +1861,7 @@
             }
           } else if (matchState.modeFamily === 'STANDARD' || matchState.modeFamily === 'DAILY_MATCH') {
             if (standardTurnOrStatusChanged) {
-              draftPlacements = [];
+              clearDraft();
               peelSelectedCoords = [];
               selectedRackTileId = null;
               cursor = null;
@@ -3137,7 +3139,7 @@
   }
 
   function clearTransientTurnUi() {
-    draftPlacements = [];
+    clearDraft();
     peelSelectedCoords = [];
     selectedRackTileId = null;
     cursor = null;
@@ -4472,6 +4474,13 @@
             tileNode.classList.add('is-peel-selected');
             ariaParts.push('selected for peel');
           }
+          if (placed.takenBlank) {
+            tileNode.classList.add('is-taken-blank');
+            ariaParts.push('put in place of a blank');
+          } else if (letterForBlank(placed)) {
+            tileNode.classList.add('is-stealable');
+            ariaParts.push('blank you can take');
+          }
           if (stackedSet.has(key)) {
             tileNode.classList.add('is-stacked');
             ariaParts.push('stacked');
@@ -5580,6 +5589,15 @@
     }
 
     if (placed && (!canOverwrite || selectedRackTileId === null)) {
+      if (placed.takenBlank) {
+        returnBlank(x, y);
+        return;
+      }
+      const letter = letterForBlank(placed);
+      if (letter) {
+        takeBlank(placed, letter);
+        return;
+      }
       if (!isMultiplayerGuest()) openTileInspector(x, y);
       return;
     }
@@ -5609,6 +5627,86 @@
     if (draft) draftPlacements = draftPlacements.filter((d) => !(d.x === x && d.y === y));
     if (payload.from === 'board') draftPlacements = draftPlacements.filter((d) => d.tileId !== payload.tileId);
     placeTileAt(payload.tileId, x, y);
+  }
+
+  // ---- Taking a blank off the board ("Steal Blank" rules) ----
+  // Until the play is sent, matchState shows the exchange: the letter tile on the board, the blank on the rack.
+
+  /** The rack tile that can take the place of the [placed] blank, if the rules and the rack allow it. */
+  function letterForBlank(placed) {
+    if (!matchState.allowStealBlank || !placed?.isBlank || !placed.symbol || !canHumanAct() || swapMode || giftMode) return null;
+    if (matchState.itemMode?.cagedCoords?.some((c) => c.x === placed.x && c.y === placed.y)) return null;
+    const draftIds = new Set(draftPlacements.map((d) => d.tileId));
+    return matchState.rack.find((t) =>
+      !t.isBlank && !draftIds.has(t.id) && t.symbol.toUpperCase() === placed.symbol.toUpperCase()) || null;
+  }
+
+  function withBlankTaken(state, ex) {
+    const placed = state.board.tiles.find((t) => t.x === ex.x && t.y === ex.y && t.isBlank && t.tileId === ex.blankId);
+    const letter = (state.rack || []).find((t) => t.id === ex.tileId && !t.isBlank);
+    if (!placed || !letter) return null;
+    const shown = { ...placed, tileId: letter.id, symbol: letter.symbol, points: letter.points, isBlank: false, takenBlank: { placed, letter } };
+    return {
+      ...state,
+      rack: state.rack.map((t) => (t === letter ? { id: placed.tileId, symbol: '', points: 0, isBlank: true } : t)),
+      board: { ...state.board, tiles: state.board.tiles.map((t) => (t === placed ? shown : t)) }
+    };
+  }
+
+  function withBlankReturned(state, ex) {
+    const shown = state?.board?.tiles?.find((t) => t.x === ex.x && t.y === ex.y && t.takenBlank);
+    if (!shown) return state;
+    const { placed, letter } = shown.takenBlank;
+    return {
+      ...state,
+      rack: state.rack.map((t) => (t.id === placed.tileId ? letter : t)),
+      board: { ...state.board, tiles: state.board.tiles.map((t) => (t === shown ? placed : t)) }
+    };
+  }
+
+  /** Shows the blanks already taken on a newer [state], and forgets those it no longer allows. */
+  function keepBlankExchanges(state) {
+    let next = state;
+    blankExchanges = blankExchanges.filter((ex) => {
+      const taken = withBlankTaken(next, ex);
+      if (taken) next = taken;
+      return Boolean(taken);
+    });
+    return next;
+  }
+
+  function takeBlank(placed, letter) {
+    const ex = { x: placed.x, y: placed.y, tileId: letter.id, blankId: placed.tileId };
+    blankExchanges.push(ex);
+    matchState = withBlankTaken(matchState, ex);
+    selectedRackTileId = placed.tileId;
+    setCommentary(null, 'You took the blank. Place it with your word, or tap its square again to put it back.');
+    renderAll();
+  }
+
+  function returnBlank(x, y) {
+    const ex = blankExchanges.find((e) => e.x === x && e.y === y);
+    if (!ex) return;
+    blankExchanges = blankExchanges.filter((e) => e !== ex);
+    draftPlacements = draftPlacements.filter((d) => d.tileId !== ex.blankId);
+    if (selectedRackTileId === ex.blankId) selectedRackTileId = null;
+    matchState = withBlankReturned(matchState, ex);
+    renderAll();
+  }
+
+  /** Takes back everything that was put down but not played. */
+  function clearDraft() {
+    draftPlacements = [];
+    for (const ex of blankExchanges) matchState = withBlankReturned(matchState, ex);
+    blankExchanges = [];
+  }
+
+  /** The play as the engine reads it. */
+  function draftedPlay() {
+    return {
+      placements: draftPlacements,
+      ...(blankExchanges.length ? { blankExchanges: blankExchanges.map(({ x, y, tileId }) => ({ x, y, tileId })) } : {})
+    };
   }
 
   function placeTileAt(tileId, x, y, blankOverride = null) {
@@ -5846,7 +5944,7 @@
     }
 
     if (ev.key === 'Escape') {
-      if (draftPlacements.length || peelSelectedCoords.length) {
+      if (draftPlacements.length || blankExchanges.length || peelSelectedCoords.length) {
         recallDraft();
         ev.preventDefault();
       }
@@ -6030,7 +6128,7 @@
       return;
     }
 
-    const res = callJson(wasm.previewSeatMove, localSeatIndex(), JSON.stringify(draftPlacements));
+    const res = callJson(wasm.previewSeatMove, localSeatIndex(), JSON.stringify(blankExchanges.length ? draftedPlay() : draftPlacements));
     if (res.valid) {
       lastPreviewValid = true;
       lastPreviewScore = res.totalScore;
@@ -6074,7 +6172,7 @@
     }
 
     el('btn-recall').classList.toggle('hidden', isGridlock);
-    el('btn-recall').disabled = !(human && (draftPlacements.length > 0 || peelSelectedCoords.length > 0));
+    el('btn-recall').disabled = !(human && (draftPlacements.length > 0 || blankExchanges.length > 0 || peelSelectedCoords.length > 0));
 
     el('btn-sort').classList.toggle('hidden', isGridlock || isBoardClear || isMultiplayerGuest());
     el('btn-sort').disabled = !human;
@@ -6153,7 +6251,7 @@
   }
 
   function recallDraft() {
-    draftPlacements = [];
+    clearDraft();
     peelSelectedCoords = [];
     selectedRackTileId = null;
     renderAll();
@@ -6186,7 +6284,7 @@
     if (isLiveMultiplayerHost()) {
       journalStep({ kind: 'ACTION', seatIndex: seatIdx, action: actionObj }, res);
       saveHostedRoom();
-      draftPlacements = [];
+      clearDraft();
       swapMode = false;
       giftMode = false;
       swapSelectedIds.clear();
@@ -6202,7 +6300,7 @@
       journalStep({ kind: 'ACTION', seatIndex: seatIdx, action: actionObj }, res);
       updateActiveMatchJournalSummary(matchState);
     }
-    draftPlacements = [];
+    clearDraft();
     peelSelectedCoords = [];
     selectedRackTileId = null;
     cursor = null;
@@ -6222,7 +6320,7 @@
       dispatchAction({ type: 'PEEL', coords: peelSelectedCoords });
       return;
     }
-    dispatchAction({ type: 'PLAY', placements: draftPlacements });
+    dispatchAction({ type: 'PLAY', ...draftedPlay() });
   }
 
   function confirmSwap() {
@@ -6234,8 +6332,14 @@
     if (!canHumanAct() || isLiveMultiplayerGuest()) return;
     el('btn-hint').disabled = true;
     setTimeout(() => {
-      const res = callJson(wasm.suggestHint, 900);
+      const res = callJson(wasm.suggestSeatHint, isLiveMultiplayerHost() ? localSeatIndex() : -1, 900);
       if (res.ok && res.found && Array.isArray(res.placements)) {
+        clearDraft();
+        blankExchanges = (res.blankExchanges || []).map((ex) => ({
+          ...ex,
+          blankId: matchState.board.tiles.find((t) => t.x === ex.x && t.y === ex.y)?.tileId
+        }));
+        matchState = keepBlankExchanges(matchState);
         draftPlacements = res.placements.map((p) => ({
           x: p.x,
           y: p.y,
@@ -6258,7 +6362,7 @@
     sortModeIndex = (sortModeIndex + 1) % sortModes.length;
     const res = callJson(wasm.sortSeatRack, isLiveMultiplayerHost() ? localSeatIndex() : -1, mode.id);
     if (res.ok) {
-      matchState = res.state;
+      matchState = keepBlankExchanges(res.state);
       journalStep(res.step);
       if (isLiveMultiplayerHost()) saveHostedRoom();
       else updateActiveMatchJournalSummary(matchState);
@@ -6536,7 +6640,7 @@
   };
 
   function handleLostHostedMatch(roomCode) {
-    draftPlacements = [];
+    clearDraft();
     const joinCode = el('mp-join-code');
     if (roomCode && joinCode && matchState?.status === 'IN_PROGRESS') {
       joinCode.value = roomCode;
@@ -6676,7 +6780,7 @@
         );
         if (isLiveMultiplayerGuest()) {
           if (turnAdvanced && !state?.simultaneousPlay) {
-            draftPlacements = [];
+            clearDraft();
             swapMode = false;
             giftMode = false;
             swapSelectedIds.clear();
@@ -6689,6 +6793,7 @@
             if (swapMode && swapSelectedIds.size === 0) swapMode = false;
           }
         }
+        if (state) state = keepBlankExchanges(state);
         // Prune conflicting draft placements if real-time board changed
         if (draftPlacements.length && state?.board?.tiles) {
           const occ = new Set(state.board.tiles.map((t) => `${t.x},${t.y}`));
@@ -9108,7 +9213,7 @@
         dispatchAction({ type: 'BLITZ_DUMP' });
         return;
       }
-      draftPlacements = [];
+      clearDraft();
       selectedRackTileId = null;
       giftMode = false;
       swapMode = true;
