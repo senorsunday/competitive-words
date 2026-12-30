@@ -7546,11 +7546,14 @@ class AppViewModel(
             }
             val outcome = when (req.actionKind) {
                 "PLAY" -> {
-                    val rack = session.racks[seatIdx].orEmpty()
+                    // A blank the guest takes off the board is on their rack only once it has been exchanged.
+                    val rack = MatchEngine.applyBlankExchanges(
+                        session.sharedSlot().board, session.racks[seatIdx].orEmpty(), req.blankExchanges
+                    )?.second.orEmpty()
                     val drafts = req.placements.mapNotNull { p ->
                         val tile = rack.firstOrNull { it.id == p.tileId } ?: return@mapNotNull null
                         DraftPlacement(p.coord, tile, p.assignedBlankSymbol)
-                    }
+                    }.takeIf { it.size == req.placements.size }.orEmpty()
                     growingBoardCoordinator.submitHumanPlay(
                         session = session,
                         drafts = drafts,
@@ -8296,16 +8299,19 @@ class AppViewModel(
                         when (req.actionKind) {
                             "PLAY" -> {
                                 val ringShift = ((latest.board.width - req.expectedBoardWidth) / 2).coerceAtLeast(0)
-                                val rackById = latest.rackForSeat(seat.seatIndex).associateBy { it.id }
-                                val drafts = req.placements.mapNotNull { p ->
-                                    val tile = rackById[p.tileId] ?: return@mapNotNull null
-                                    val coord = if (ringShift > 0) Coord(p.coord.x + ringShift, p.coord.y + ringShift) else p.coord
-                                    DraftPlacement(coord, tile, p.assignedBlankSymbol)
-                                }
                                 val exchanges = if (ringShift > 0) {
                                     req.blankExchanges.map { it.copy(boardCoord = Coord(it.boardCoord.x + ringShift, it.boardCoord.y + ringShift)) }
                                 } else {
                                     req.blankExchanges
+                                }
+                                // A blank the guest takes off the board is on their rack only once it has been exchanged.
+                                val rackById = MatchEngine.applyBlankExchanges(
+                                    latest.board, latest.rackForSeat(seat.seatIndex), exchanges
+                                )?.second.orEmpty().associateBy { it.id }
+                                val drafts = req.placements.mapNotNull { p ->
+                                    val tile = rackById[p.tileId] ?: return@mapNotNull null
+                                    val coord = if (ringShift > 0) Coord(p.coord.x + ringShift, p.coord.y + ringShift) else p.coord
+                                    DraftPlacement(coord, tile, p.assignedBlankSymbol)
                                 }
                                 val next = if (drafts.size == req.placements.size && drafts.isNotEmpty()) {
                                     freeForAllCoordinator.applyPlayForTransaction(latest, seat.seatIndex, drafts, exchanges)
