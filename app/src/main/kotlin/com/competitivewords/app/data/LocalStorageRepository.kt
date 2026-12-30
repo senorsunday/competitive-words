@@ -81,6 +81,22 @@ data class MatchHistoryEntry(
             false -> emptySet()
         }
 
+    /** The players shared one goal, so nobody here was an opponent. */
+    val isCoop: Boolean
+        get() = teamWon != null || rulesetName.startsWith("Growing Board (Co-op")
+
+    /**
+     * The highest-scoring word [seat] played, and its score. A match restored without its turns no longer
+     * says who played what, so its best word counts for everyone who was in it.
+     */
+    fun bestWordOf(seat: Int): Pair<String, Int>? {
+        if (playTurnRecords.isEmpty()) return (highestWord to highestWordScore).takeIf { highestWordScore > 0 }
+        return playTurnRecords.filter { it.seatIndex == seat }
+            .flatMap { it.formedWords }
+            .maxByOrNull { it.score }
+            ?.let { it.word to it.score }
+    }
+
     /**
      * Whether the match may change the Elo rating as far as cheating goes: against other people only a
      * [cheatProof] match counts, including for matches saved before that was recorded.
@@ -1408,13 +1424,20 @@ class LocalStorageRepository(
             val mySeat = entry.playerIdsBySeat.entries.firstOrNull { it.value == localPublicKeyHex }?.key ?: continue
             val myScore = entry.finalScores[mySeat] ?: 0
             val won = mySeat in entry.winningSeats
-            if (won) wins++ else losses++
+            // Playing alone, or together without a goal to reach, is neither a win nor a loss.
+            val hasResult = entry.teamWon != null || (entry.playerIdsBySeat.size > 1 && !entry.isCoop)
+            if (hasResult) {
+                if (won) wins++ else losses++
+            }
             totalMyScore += myScore
             myCount++
-            if (entry.highestWordScore > bestWordScore) {
-                bestWordScore = entry.highestWordScore
-                bestWord = entry.highestWord
+            entry.bestWordOf(mySeat)?.let { (word, score) ->
+                if (score > bestWordScore) {
+                    bestWordScore = score
+                    bestWord = word
+                }
             }
+            if (entry.isCoop) continue
             for ((seat, pid) in entry.playerIdsBySeat) {
                 if (seat != mySeat) {
                     val prev = h2h[pid] ?: (0 to 0)
@@ -1493,8 +1516,9 @@ class LocalStorageRepository(
             val mySeat = entry.playerIdsBySeat.entries.firstOrNull { it.value == localPublicKeyHex }?.key
                 ?: return@mapNotNull null
             val myScore = entry.finalScores[mySeat] ?: 0
+            // A partner in a co-op game is no opponent, so there is nobody to win from or be rated against.
             val opponents = entry.playerIdsBySeat
-                .filterKeys { it != mySeat }
+                .filterKeys { it != mySeat && !entry.isCoop }
                 .map { (seat, pid) ->
                     val tier = if (pid.startsWith("ai-tier-")) pid.removePrefix("ai-tier-").toIntOrNull() else null
                     PlayerAnalyticsEngine.OpponentSummary(
@@ -1506,7 +1530,7 @@ class LocalStorageRepository(
                     )
                 }
             val topOppScore = entry.finalScores
-                .filterKeys { it != mySeat }
+                .filterKeys { it != mySeat && !entry.isCoop }
                 .values
                 .maxOrNull()
             var wordsPlayed = 0
@@ -1532,6 +1556,7 @@ class LocalStorageRepository(
                     bingosCount++
                 }
             }
+            val myBestWord = entry.bestWordOf(mySeat)
             PlayerAnalyticsEngine.CompletedMatchRecord(
                 matchId = entry.matchId,
                 completedEpochMs = entry.completedEpochMs,
@@ -1540,8 +1565,8 @@ class LocalStorageRepository(
                 myScore = myScore,
                 topOpponentScore = topOppScore,
                 opponents = opponents,
-                highestWord = entry.highestWord,
-                highestWordScore = entry.highestWordScore,
+                highestWord = myBestWord?.first ?: "—",
+                highestWordScore = myBestWord?.second ?: 0,
                 isReplay = entry.isReplay,
                 usedHints = entry.usedHints,
                 wordsPlayed = wordsPlayed,
@@ -2816,7 +2841,6 @@ class LocalStorageRepository(
             sections++
         }
         o.optJSONArray("history")?.let { arr ->
-            require(arr.length() <= 1000) { "Backup contains too many history entries" }
             if (o.optBoolean("deviceSecretsOmitted", false)) {
                 // The backup came from another phone's identity, and this phone keeps its own.
                 claimRestoredHistory(

@@ -76,6 +76,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -666,7 +669,22 @@ class AppViewModel(
                 loadSnapshotIntoActiveState(savedSnap.first, preloadedLexicon = savedSnap.second)
             }
         }
+        keepStatsInStepWithHistory()
         startCloudServices()
+    }
+
+    /** Every mode adds its finished games to the history; the stats follow from it, whichever mode it was. */
+    private fun keepStatsInStepWithHistory() {
+        viewModelScope.launch {
+            // Compared by reference: the list is replaced when it changes, and comparing long histories is slow.
+            _uiState.map { it.matchHistory }.distinctUntilChanged { old, new -> old === new }.drop(1).collect {
+                val pk = _uiState.value.profile.publicKeyHex
+                val (stats, analytics, ladder) = withContext(Dispatchers.IO) {
+                    Triple(storage.computeStats(pk), storage.computeAnalytics(pk), storage.computeAiLadderProgress(pk))
+                }
+                _uiState.update { it.copy(stats = stats, analytics = analytics, aiLadder = ladder) }
+            }
+        }
     }
 
     /** Starts turn polling and the account room/backup observers for the signed-in user. */
