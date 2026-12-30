@@ -490,26 +490,30 @@ internal object WasmGameController {
 
     fun previewMove(placementsJson: String): String = previewSeatMove(-1, placementsJson)
 
-    fun previewSeatMove(seatIndex: Int, placementsJson: String): String {
+    fun previewSeatMove(seatIndex: Int, playJson: String): String {
         val active = activeSession ?: return errorJson("No active match")
         if (active is ActiveSession.Standard) {
             val effSeat = if (seatIndex >= 0) seatIndex else active.state.activeSeatIndex
-            val placements = WasmModeHandlers.parsePlacementsOrNull(placementsJson)
-                ?: return errorJson("Malformed placements payload")
+            val play = WasmModeHandlers.parsePlayOrNull(playJson) ?: return errorJson("Malformed placements payload")
+            val placements = play.placements
             if (placements.isEmpty()) {
                 return WasmJson.obj {
                     bool("ok", true); bool("valid", false); str("reason", ""); int("totalScore", 0)
                 }
             }
-            val (_, res) = WasmModeHandlers.resolveLoopPreview(active.state, effSeat, TurnAction.PlayWords(placements), active.lexicon)
+            val (_, res) = WasmModeHandlers.resolveLoopPreview(active.state, effSeat, play, active.lexicon)
             if (res is MatchEngine.MovePreviewResult.Valid) {
-                val rackById = active.state.racks[effSeat].orEmpty().associateBy { it.id }
+                val rack = active.state.racks[effSeat].orEmpty()
+                val (boardWithLetters, rackWithBlanks) =
+                    MatchEngine.applyBlankExchanges(active.state.board, rack, play.blankExchanges) ?: (active.state.board to rack)
+                val stateToPlayOn = active.state.copy(board = boardWithLetters, racks = active.state.racks + (effSeat to rackWithBlanks))
+                val rackById = rackWithBlanks.associateBy { it.id }
                 val draftMap = LinkedHashMap<Coord, Tile>()
                 for (p in placements) {
                     val base = rackById[p.tileId] ?: continue
                     draftMap[p.coord] = if (base.isBlank && !p.assignedBlankSymbol.isNullOrBlank()) base.copy(symbol = p.assignedBlankSymbol) else base
                 }
-                val breakdowns = runCatching { TileInspector.buildDraftBreakdowns(active.state, draftMap, res) }.getOrDefault(emptyList())
+                val breakdowns = runCatching { TileInspector.buildDraftBreakdowns(stateToPlayOn, draftMap, res) }.getOrDefault(emptyList())
                 return WasmJson.obj {
                     bool("ok", true)
                     bool("valid", true)
@@ -524,7 +528,7 @@ internal object WasmGameController {
                 }
             }
         }
-        return WasmModeHandlers.previewForSeat(active, seatIndex, placementsJson)
+        return WasmModeHandlers.previewForSeat(active, seatIndex, playJson)
     }
 
     fun applySeatAction(seatIndex: Int, actionJson: String): String {
@@ -728,9 +732,12 @@ internal object WasmGameController {
         }
     }
 
-    fun suggestHint(budgetMs: Int): String {
+    fun suggestHint(budgetMs: Int): String = suggestSeatHint(-1, budgetMs)
+
+    /** A hint for one seat's rack; in Item Mode's frenzy everyone plays at once, whoever's turn it was. */
+    fun suggestSeatHint(seatIndex: Int, budgetMs: Int): String {
         val active = activeSession ?: return errorJson("No active match")
-        return WasmModeHandlers.suggestHint(active, -1, budgetMs, rng)
+        return WasmModeHandlers.suggestHint(active, seatIndex, budgetMs, rng)
     }
 
     fun sortRack(modeName: String): String = sortSeatRack(-1, modeName)
