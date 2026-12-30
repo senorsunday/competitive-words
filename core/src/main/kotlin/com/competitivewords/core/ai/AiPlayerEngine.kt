@@ -326,6 +326,7 @@ object AiPlayerEngine {
             searchDeadlineNs
         }
 
+        val firstWordGraceNs = minOf(budgetMs / 2L, 500L) * 1_000_000L
         var genResult = MoveGenerator(
             state = publicState,
             seatIndex = seatIndex,
@@ -339,7 +340,9 @@ object AiPlayerEngine {
             englishValues = englishValues,
             leaveWeightHint = profile.leaveWeight,
             preferLongerFirst = preferLongerFirst,
-            flipAxes = flipAxes
+            flipAxes = flipAxes,
+            // A limited search has the retry below, which gets the extra time instead.
+            firstWordGraceNs = if (mayNeedRetry) 0L else firstWordGraceNs
         ).generate(
             anchors = visibleAnchors,
             allAnchors = allAnchors,
@@ -370,7 +373,8 @@ object AiPlayerEngine {
                 englishValues = englishValues,
                 leaveWeightHint = 0.0,
                 preferLongerFirst = false,
-                flipAxes = flipAxes
+                flipAxes = flipAxes,
+                firstWordGraceNs = firstWordGraceNs
             ).generate(
                 anchors = allAnchors,
                 allAnchors = allAnchors,
@@ -1091,7 +1095,9 @@ object AiPlayerEngine {
         private val leaveWeightHint: Double,
         private val preferLongerFirst: Boolean,
         private val flipAxes: Boolean,
-        private val trackOnlyBest: Boolean = false
+        private val trackOnlyBest: Boolean = false,
+        /** Extra time to look for a first word, given once, when the deadline passes before any was found. */
+        private val firstWordGraceNs: Long = 0L
     ) {
         /**
          * Symbols this seat could put on a square: its rack tiles and, with a blank, every blank choice.
@@ -1212,9 +1218,19 @@ object AiPlayerEngine {
         }
 
         private var hitDeadline = false
+        private var currentDeadlineNs = deadlineNs
 
         private fun timeUp(): Boolean {
-            if (AiPlayerEngine.searchNowNs() >= deadlineNs) hitDeadline = true
+            val now = AiPlayerEngine.searchNowNs()
+            if (now >= currentDeadlineNs) {
+                if (currentDeadlineNs == deadlineNs && firstWordGraceNs > 0L && rawResults.isEmpty()) {
+                    // The device was busy elsewhere for most of the turn. Without a word yet, stopping here
+                    // would look as if the rack had none.
+                    currentDeadlineNs = now + firstWordGraceNs
+                } else {
+                    hitDeadline = true
+                }
+            }
             return hitDeadline
         }
         private fun offsetCapReached() = offsetAdded >= perOffsetCap || (!trackOnlyBest && rawResults.size >= rawGlobalCap)

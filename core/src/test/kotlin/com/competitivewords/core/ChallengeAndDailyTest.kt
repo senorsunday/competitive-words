@@ -2,6 +2,7 @@ package com.competitivewords.core
 
 import com.competitivewords.core.engine.DailyChallengeGenerator
 import com.competitivewords.core.engine.MatchEngine
+import com.competitivewords.core.engine.MatchReplay
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.*
 import org.junit.Assert.*
@@ -201,6 +202,12 @@ class ChallengeAndDailyTest {
         assertFalse(failed.upheld)
         assertEquals("Alice should gain +5 penalty pts", scoreBeforeChallenge + 5, failed.newState.scores[0])
         assertEquals("Bob keeps his turn under FIVE_POINT_PENALTY", 1, failed.newState.activeSeatIndex)
+
+        val state = failed.newState
+        val replayed = MatchReplay.buildFrames(
+            state.board, state.turnHistory, listOf(0, 1), scoreAdjustments = state.scoreAdjustments
+        ).last().scoresBySeat
+        assertEquals("A replay must end on the same scores as the match", state.scores, replayed)
     }
 
     @Test

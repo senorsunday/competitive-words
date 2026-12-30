@@ -2020,30 +2020,30 @@ object GrowingBoardEngine {
         )
 
         when (val action = decision.action) {
-            is TurnAction.PlayWords -> {
+            is TurnAction.PlayWords ->
                 applyPlay(working, seatIndex, action.placements, lexicon, rng, action.blankExchanges)?.let { return it.first }
-            }
-            is TurnAction.TileSwap -> {
+            is TurnAction.TileSwap ->
                 applySwap(working, seatIndex, action.tileIds, lexicon, rng)?.let { return it.first }
-            }
-            else -> {
-                // Prevent premature CLOSE_OUT_PASS in Growing Board: always play a legal word if one exists
-                val fallback = AiPlayerEngine.decide(
-                    state = synthetic,
-                    seatIndex = seatIndex,
-                    lexicon = lexicon,
-                    tier = tier,
-                    activeSymbols = activeSymbols,
-                    budgetMs = budgetMs,
-                    rng = rng,
-                    style = seat.aiStyle,
-                    coachMode = RackLeaveEvaluator.CoachMode.MAX_POINTS,
-                    context = aiContext
-                )
-                (fallback.action as? TurnAction.PlayWords)?.let { play ->
-                    applyPlay(working, seatIndex, play.placements, lexicon, rng, play.blankExchanges)?.let { return it.first }
-                }
-            }
+            else -> Unit
+        }
+
+        // A pass, or a swap the swap limit refuses, must not end the turn while a legal word exists: when no
+        // one else can move, the turn would come straight back to this seat, forever. The top level finds any
+        // legal play, including one that steals a blank, which the easiest levels never look for.
+        val fallback = AiPlayerEngine.decide(
+            state = synthetic,
+            seatIndex = seatIndex,
+            lexicon = lexicon,
+            tier = AiDifficulty.MAX_LEVEL,
+            activeSymbols = activeSymbols,
+            budgetMs = budgetMs,
+            rng = rng,
+            style = seat.aiStyle,
+            coachMode = RackLeaveEvaluator.CoachMode.MAX_POINTS,
+            context = aiContext
+        )
+        (fallback.action as? TurnAction.PlayWords)?.let { play ->
+            applyPlay(working, seatIndex, play.placements, lexicon, rng, play.blankExchanges)?.let { return it.first }
         }
 
         val slot = working.sharedSlot()
@@ -2053,7 +2053,12 @@ object GrowingBoardEngine {
             applySwap(working, seatIndex, swapIds, lexicon, rng)?.let { return it.first }
         }
 
-        return advanceTurnAndCheckLegalMoves(working, seatIndex, lexicon)
+        val next = advanceTurnAndCheckLegalMoves(working, seatIndex, lexicon)
+        return if (!next.isFinished && next.activeSeatIndex == seatIndex) {
+            advanceTurnAndCheckLegalMoves(working, seatIndex, lexicon, knownNoPlaySeat = seatIndex)
+        } else {
+            next
+        }
     }
 
     /**

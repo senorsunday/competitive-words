@@ -17,6 +17,8 @@ object MatchEngine {
     /** Upper bound for one play's score; keeps cumulative Int scores far from overflow. */
     const val MAX_SINGLE_PLAY_SCORE = 1_000_000
 
+    /** Points the mover gains when a challenge fails under [ChallengePolicy.FIVE_POINT_PENALTY]. */
+    private const val FAILED_CHALLENGE_BONUS = 5
 
     enum class InvalidMoveCode {
         MATCH_NOT_IN_PROGRESS,
@@ -863,18 +865,27 @@ object MatchEngine {
         return when (state.ruleset.challengePolicy) {
             ChallengePolicy.FIVE_POINT_PENALTY -> {
                 val updatedScores = state.scores.toMutableMap().apply {
-                    put(pending.moverSeatIndex, (get(pending.moverSeatIndex) ?: 0) + 5)
+                    put(pending.moverSeatIndex, (get(pending.moverSeatIndex) ?: 0) + FAILED_CHALLENGE_BONUS)
                 }
+                // The bonus has no turn record of its own, so replays need it here to reach the final scores.
+                val settled = state.copy(
+                    scores = updatedScores,
+                    scoreAdjustments = state.scoreAdjustments + ScoreAdjustmentRecord(
+                        turnNumber = pending.turnNumber,
+                        seatIndex = pending.moverSeatIndex,
+                        delta = FAILED_CHALLENGE_BONUS
+                    )
+                )
                 if (wentOut) {
                     return ChallengeOutcome(
-                        newState = finishGoingOut(state.copy(scores = updatedScores), pending.moverSeatIndex),
+                        newState = finishGoingOut(settled, pending.moverSeatIndex),
                         upheld = false,
                         invalidWords = emptyList(),
                         returnedDrawnTilesToBag = emptyList()
                     )
                 }
                 val postChallenge = ShiftyBoardEngine.advanceShiftIfDue(
-                    state.copy(scores = updatedScores, pendingChallenge = null),
+                    settled.copy(pendingChallenge = null),
                     completedTurnNumber = pending.turnNumber
                 )
                 ChallengeOutcome(
