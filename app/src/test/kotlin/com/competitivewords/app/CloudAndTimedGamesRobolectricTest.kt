@@ -13,16 +13,24 @@ import com.competitivewords.app.firebase.RoomStatus
 import com.competitivewords.app.ui.AppUiState
 import com.competitivewords.app.ui.AppViewModel
 import com.competitivewords.app.ui.ConnectionMode
+import com.competitivewords.core.engine.FreeForAllEngine
 import com.competitivewords.core.engine.GrowingBoardEngine
 import com.competitivewords.core.engine.ItemModeEngine
+import com.competitivewords.core.model.BlankExchange
+import com.competitivewords.core.model.Board
 import com.competitivewords.core.model.ChessOvertimePolicy
+import com.competitivewords.core.model.Coord
 import com.competitivewords.core.model.MatchClockConfig
 import com.competitivewords.core.model.MatchClockMode
 import com.competitivewords.core.model.MatchState
 import com.competitivewords.core.model.MatchStatus
+import com.competitivewords.core.model.PlacedTile
 import com.competitivewords.core.model.PlayerKind
 import com.competitivewords.core.model.PlayerSeat
 import com.competitivewords.core.model.Ruleset
+import com.competitivewords.core.model.Tile
+import com.competitivewords.core.model.TilePlacementInput
+import com.competitivewords.core.protocol.PeerMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -187,5 +195,70 @@ class CloudAndTimedGamesRobolectricTest {
         other.resumeGrowingBoardSlot(mine.slotKey)
         waitFor("the saved game") { other.uiState.value.growingBoardSession?.sessionId != "with-ben" }
         assertEquals("My game against the computer", mine.sessionId, other.uiState.value.growingBoardSession?.sessionId)
+    }
+
+    // VAV with a blank for its first V. The guest swaps their own V for the blank, then adds it as the S of VAVS.
+    private val guestsV = Tile(904, "V", 4)
+
+    private fun withStealableBlank(board: Board): Pair<Board, Coord> {
+        val first = Coord(board.width / 2 - 2, board.height / 2)
+        val letters = listOf(Tile(901, "", 0, isBlank = true, assignedBlankSymbol = "V"), Tile(902, "A", 1), Tile(903, "V", 4))
+        val placed = letters.mapIndexed { i, tile -> PlacedTile(Coord(first.x + i, first.y), tile, placedOnTurn = 1) }
+        return board.copy(placedTiles = placed.associateBy { it.coord }) to first
+    }
+
+    private fun AppViewModel.guestPlaysTheBlank(handler: String, sessionId: String, boardWidth: Int, first: Coord) {
+        val request = PeerMessage.FfaActionRequest(
+            sessionId = sessionId,
+            requestId = "r1",
+            expectedBoardWidth = boardWidth,
+            actionKind = "PLAY",
+            placements = listOf(TilePlacementInput(Coord(first.x + 3, first.y), 901, "S")),
+            blankExchanges = listOf(BlankExchange(first, guestsV.id))
+        )
+        AppViewModel::class.java.getDeclaredMethod(handler, String::class.java, PeerMessage.FfaActionRequest::class.java)
+            .apply { isAccessible = true }.invoke(this, "guest", request)
+    }
+
+    @Test
+    fun aGuestCanTakeABlankOffTheHostsGrowingBoard() {
+        val viewModel = newViewModel()
+        viewModel.startGrowingBoardSession(GrowingBoardEngine.GrowingBoardMode.COMPETITIVE, playerCount = 2, humanCount = 1)
+        waitFor("the game") { viewModel.uiState.value.growingBoardSession != null && !viewModel.uiState.value.growingBoardBusy }
+        val dealt = viewModel.uiState.value.growingBoardSession!!
+        val (board, first) = withStealableBlank(dealt.sharedSlot().board)
+        val session = dealt.copy(
+            seats = listOf(viewModel.twoSeats()[0], PlayerSeat(1, "guest", "Ben", PlayerKind.HUMAN)),
+            slots = dealt.slots.mapValues { it.value.copy(board = board) },
+            racks = dealt.racks + (1 to listOf(guestsV) + dealt.racks.getValue(0).drop(1)),
+            activeSeatIndex = 1
+        )
+        viewModel.editState { it.copy(growingBoardSession = session) }
+
+        viewModel.guestPlaysTheBlank("handleHostGrowingHardSameRoomActionRequest", session.sessionId, board.width, first)
+        waitFor("the guest's play") { viewModel.uiState.value.growingBoardSession!!.sharedSlot().turnHistory.isNotEmpty() }
+        val record = viewModel.uiState.value.growingBoardSession!!.sharedSlot().turnHistory.first()
+        assertEquals(listOf("VAVS"), record.formedWords.map { it.word })
+    }
+
+    @Test
+    fun aGuestCanTakeABlankOffTheHostsFreeForAllBoard() {
+        val viewModel = newViewModel()
+        val ruleset = FreeForAllEngine.buildBalancedRuleset(
+            multiplayer = true, lexiconRefs = viewModel.uiState.value.activeRuleset.lexiconRefs
+        )
+        val dealt = FreeForAllEngine.startMultiplayerSession(
+            sessionId = "ffa",
+            baseRuleset = ruleset,
+            humanPlayers = listOf(viewModel.uiState.value.profile.publicKeyHex to "Ana", "guest" to "Ben"),
+            growingBoard = false
+        )
+        val (board, first) = withStealableBlank(dealt.board)
+        val session = dealt.copy(board = board, racks = dealt.racks + (1 to listOf(guestsV) + dealt.racks.getValue(1).drop(1)))
+        viewModel.editState { it.copy(freeForAllSession = session) }
+
+        viewModel.guestPlaysTheBlank("handleSameRoomHostActionRequest", "ffa", board.width, first)
+        waitFor("the guest's play") { viewModel.uiState.value.freeForAllSession!!.turnHistory.isNotEmpty() }
+        assertEquals(listOf("VAVS"), viewModel.uiState.value.freeForAllSession!!.turnHistory.first().formedWords.map { it.word })
     }
 }
