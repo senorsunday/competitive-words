@@ -1540,6 +1540,48 @@ internal object WasmModeHandlers {
         }
     }
 
+    /** Whose rack the page shows when it names no seat, or null in modes without a rack to sort. */
+    fun defaultRackSeat(active: ActiveSession): Int? = when (active) {
+        is ActiveSession.Standard -> active.state.activeSeatIndex
+        is ActiveSession.Special -> active.session.activeSeatIndex
+        is ActiveSession.ItemMode -> WasmStateSerializer.defaultItemModeSeat(active.session)
+        is ActiveSession.FreeForAll -> active.session.humanSeatIndex()
+        is ActiveSession.GrowingBoard -> active.session.activeSeatIndex
+        is ActiveSession.Duplicate, is ActiveSession.ClearBag,
+        is ActiveSession.SpeedBlitz, is ActiveSession.DailyBridge -> 0
+        else -> null
+    }
+
+    fun rackOf(active: ActiveSession, seat: Int): List<Tile>? = when (active) {
+        is ActiveSession.Standard -> active.state.racks[seat]
+        is ActiveSession.Duplicate -> active.session.sharedRack
+        is ActiveSession.Special -> active.session.matchState.racks[seat]
+        is ActiveSession.ItemMode -> active.session.racks[seat]
+        is ActiveSession.FreeForAll -> active.session.racks[seat]
+        is ActiveSession.GrowingBoard -> active.session.racks[seat]
+        is ActiveSession.ClearBag -> active.session.matchState.racks[seat]
+        is ActiveSession.SpeedBlitz -> active.session.matchState.racks[seat]
+        is ActiveSession.DailyBridge -> active.session.matchState.racks[seat]
+        else -> null
+    }
+
+    /** Puts [rack], the same tiles in another order, in front of [seat]. */
+    fun setRack(active: ActiveSession, seat: Int, rack: List<Tile>) {
+        fun MatchState.withRack() = copy(racks = racks + (seat to rack))
+        when (active) {
+            is ActiveSession.Standard -> active.state = active.state.withRack()
+            is ActiveSession.Duplicate -> active.session = active.session.copy(sharedRack = rack)
+            is ActiveSession.Special -> active.session = active.session.copy(matchState = active.session.matchState.withRack())
+            is ActiveSession.ItemMode -> active.session = active.session.copy(racks = active.session.racks + (seat to rack))
+            is ActiveSession.FreeForAll -> active.session = active.session.copy(racks = active.session.racks + (seat to rack))
+            is ActiveSession.GrowingBoard -> active.session = active.session.copy(racks = active.session.racks + (seat to rack))
+            is ActiveSession.ClearBag -> active.session = active.session.copy(matchState = active.session.matchState.withRack())
+            is ActiveSession.SpeedBlitz -> active.session = active.session.copy(matchState = active.session.matchState.withRack())
+            is ActiveSession.DailyBridge -> active.session = active.session.copy(matchState = active.session.matchState.withRack())
+            else -> Unit
+        }
+    }
+
     fun parsePlacementsOrNull(placementsJson: String): List<TilePlacementInput>? {
         val objects = WasmJson.parseObjectArrayOrNull(placementsJson) ?: return null
         val out = ArrayList<TilePlacementInput>(objects.size)

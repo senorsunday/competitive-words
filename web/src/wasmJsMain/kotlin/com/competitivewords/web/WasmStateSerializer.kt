@@ -202,6 +202,7 @@ internal object WasmStateSerializer {
             bool("wrapH", board.topology.wrapHorizontal)
             bool("wrapV", board.topology.wrapVertical)
             bool("shiftyEnabled", state.ruleset.isShiftyMode)
+            bool("eloFrozen", state.eloFrozen)
             str("languageCode", active.languageCode)
             str("clockMode", state.ruleset.matchClock.mode.name)
             if (state.ruleset.matchClock.mode != MatchClockMode.NONE) {
