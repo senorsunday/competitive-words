@@ -612,9 +612,10 @@ internal object WasmModeHandlers {
         return session
     }
 
-    fun previewForSeat(active: ActiveSession, seatIndex: Int, placementsJson: String): String {
+    /** [playJson] is a list of placements, or an object that also holds the blanks taken off the board. */
+    fun previewForSeat(active: ActiveSession, seatIndex: Int, playJson: String): String {
         if (active is ActiveSession.DailyBoardClear) {
-            val coords = parseCoordsOrNull(placementsJson)?.toSet()
+            val coords = parseCoordsOrNull(playJson)?.toSet()
                 ?: return errorJson("Malformed coordinates payload")
             return when (val p = DailyBoardClearEngine.evaluateRemoval(active.session, coords, active.lexicon)) {
                 is DailyBoardClearEngine.PeelPreview.Valid -> WasmJson.obj {
@@ -633,8 +634,8 @@ internal object WasmModeHandlers {
             }
         }
 
-        val placements = parsePlacementsOrNull(placementsJson)
-            ?: return errorJson("Malformed placements payload")
+        val play = parsePlayOrNull(playJson) ?: return errorJson("Malformed placements payload")
+        val placements = play.placements
         if (placements.isEmpty()) {
             return WasmJson.obj {
                 bool("ok", true)
@@ -647,7 +648,7 @@ internal object WasmModeHandlers {
         val preview: MatchEngine.MovePreviewResult = when (active) {
             is ActiveSession.Standard -> {
                 val effSeat = if (seatIndex >= 0) seatIndex else active.state.activeSeatIndex
-                resolveLoopPreview(active.state, effSeat, TurnAction.PlayWords(placements), active.lexicon).second
+                resolveLoopPreview(active.state, effSeat, play, active.lexicon).second
             }
             is ActiveSession.Duplicate -> DuplicateMatchEngine.previewHumanPlay(active.session, placements, active.lexicon)
             is ActiveSession.Special -> {
@@ -660,15 +661,15 @@ internal object WasmModeHandlers {
             }
             is ActiveSession.ItemMode -> {
                 val effSeat = if (seatIndex >= 0) seatIndex else WasmStateSerializer.defaultItemModeSeat(active.session)
-                ItemModeEngine.previewPlay(active.session, effSeat, placements, active.lexicon)
+                ItemModeEngine.previewPlay(active.session, effSeat, placements, active.lexicon, play.blankExchanges)
             }
             is ActiveSession.FreeForAll -> {
                 val effSeat = if (seatIndex >= 0) seatIndex else active.session.humanSeatIndex()
-                FreeForAllEngine.previewPlayForSeat(active.session, effSeat, placements, active.lexicon)
+                FreeForAllEngine.previewPlayForSeat(active.session, effSeat, placements, active.lexicon, play.blankExchanges)
             }
             is ActiveSession.GrowingBoard -> {
                 val effSeat = if (seatIndex >= 0) seatIndex else active.session.activeSeatIndex
-                GrowingBoardEngine.previewPlay(active.session, effSeat, placements, active.lexicon)
+                GrowingBoardEngine.previewPlay(active.session, effSeat, placements, active.lexicon, play.blankExchanges)
             }
             is ActiveSession.ClearBag -> ClearBagSolitaireEngine.previewPlay(active.session, placements, active.lexicon)
             is ActiveSession.SpeedBlitz -> SpeedBlitzEngine.previewPlay(active.session, placements, active.lexicon)
@@ -733,7 +734,10 @@ internal object WasmModeHandlers {
                         "PLAY" -> {
                             val placements = parsePlacementsOrNull(actionMap["placements"] ?: "[]")
                                 ?: return Result.failure(IllegalArgumentException("Malformed placements payload"))
-                            val (resolvedAction, preview) = resolveLoopPreview(state, effSeat, TurnAction.PlayWords(placements), active.lexicon)
+                            val exchanges = parseBlankExchangesOrNull(actionMap["blankExchanges"])
+                                ?: return Result.failure(IllegalArgumentException("Malformed blank exchanges payload"))
+                            val play = TurnAction.PlayWords(placements, blankExchanges = exchanges)
+                            val (resolvedAction, preview) = resolveLoopPreview(state, effSeat, play, active.lexicon)
                             if (preview !is MatchEngine.MovePreviewResult.Valid) {
                                 val msg = (preview as? MatchEngine.MovePreviewResult.Invalid)?.reason ?: "Invalid move"
                                 return Result.failure(IllegalArgumentException(msg))
@@ -895,7 +899,9 @@ internal object WasmModeHandlers {
                         "PLAY" -> {
                             val placements = parsePlacementsOrNull(actionMap["placements"] ?: "[]")
                                 ?: return Result.failure(IllegalArgumentException("Malformed placements payload"))
-                            val next = ItemModeEngine.applyPlay(s, effSeat, placements, active.lexicon, rng = rng)
+                            val exchanges = parseBlankExchangesOrNull(actionMap["blankExchanges"])
+                                ?: return Result.failure(IllegalArgumentException("Malformed blank exchanges payload"))
+                            val next = ItemModeEngine.applyPlay(s, effSeat, placements, active.lexicon, exchanges, rng)
                                 ?: return Result.failure(IllegalArgumentException("Invalid Item Mode play"))
                             active.session = next
                             Result.success(next.recentEvents.lastOrNull()?.message)
@@ -946,7 +952,9 @@ internal object WasmModeHandlers {
                         "PLAY" -> {
                             val placements = parsePlacementsOrNull(actionMap["placements"] ?: "[]")
                                 ?: return Result.failure(IllegalArgumentException("Malformed placements payload"))
-                            val res = FreeForAllEngine.applyPlayForSeat(s, effSeat, placements, active.lexicon, rng = rng)
+                            val exchanges = parseBlankExchangesOrNull(actionMap["blankExchanges"])
+                                ?: return Result.failure(IllegalArgumentException("Malformed blank exchanges payload"))
+                            val res = FreeForAllEngine.applyPlayForSeat(s, effSeat, placements, active.lexicon, blankExchanges = exchanges, rng = rng)
                                 ?: return Result.failure(IllegalArgumentException("Invalid or colliding real-time play"))
                             active.session = res.session
                             Result.success(res.session.recentEvents.lastOrNull()?.let { "${it.actorName}: ${it.summaryWord} (+${it.scoreDelta})" })
@@ -975,7 +983,9 @@ internal object WasmModeHandlers {
                         "PLAY" -> {
                             val placements = parsePlacementsOrNull(actionMap["placements"] ?: "[]")
                                 ?: return Result.failure(IllegalArgumentException("Malformed placements payload"))
-                            val res = GrowingBoardEngine.applyPlay(s, effSeat, placements, active.lexicon, rng)
+                            val exchanges = parseBlankExchangesOrNull(actionMap["blankExchanges"])
+                                ?: return Result.failure(IllegalArgumentException("Malformed blank exchanges payload"))
+                            val res = GrowingBoardEngine.applyPlay(s, effSeat, placements, active.lexicon, rng, exchanges)
                                 ?: return Result.failure(IllegalArgumentException("Invalid Growing Board play"))
                             active.pendingDecayMs = 0L
                             active.session = res.first
@@ -1463,12 +1473,7 @@ internal object WasmModeHandlers {
                     placements = parsePlacementsOrNull(m["placements"] ?: "[]") ?: return null,
                     chosenLoopStarts = (WasmJson.parseObjectArrayOrNull(m["loopStarts"] ?: "[]") ?: return null)
                         .associate { (it["span"] ?: return null) to (it["start"]?.toIntOrNull() ?: return null) },
-                    blankExchanges = (WasmJson.parseObjectArrayOrNull(m["blankExchanges"] ?: "[]") ?: return null).map {
-                        BlankExchange(
-                            boardCoord = Coord(it["x"]?.toIntOrNull() ?: return null, it["y"]?.toIntOrNull() ?: return null),
-                            rackTileId = it["tileId"]?.toIntOrNull() ?: return null
-                        )
-                    }
+                    blankExchanges = parseBlankExchangesOrNull(m["blankExchanges"]) ?: return null
                 )
                 "SWAP" -> TurnAction.TileSwap(WasmJson.parseIntArrayOrNull(m["tileIds"] ?: "[]") ?: return null)
                 "PASS" -> TurnAction.Pass
@@ -1537,7 +1542,82 @@ internal object WasmModeHandlers {
                     }
                 }
             }
+            blankExchanges(play.blankExchanges)
         }
+    }
+
+    /** Whose rack the page shows when it names no seat, or null in modes without a rack to sort. */
+    fun defaultRackSeat(active: ActiveSession): Int? = when (active) {
+        is ActiveSession.Standard -> active.state.activeSeatIndex
+        is ActiveSession.Special -> active.session.activeSeatIndex
+        is ActiveSession.ItemMode -> WasmStateSerializer.defaultItemModeSeat(active.session)
+        is ActiveSession.FreeForAll -> active.session.humanSeatIndex()
+        is ActiveSession.GrowingBoard -> active.session.activeSeatIndex
+        is ActiveSession.Duplicate, is ActiveSession.ClearBag,
+        is ActiveSession.SpeedBlitz, is ActiveSession.DailyBridge -> 0
+        else -> null
+    }
+
+    fun rackOf(active: ActiveSession, seat: Int): List<Tile>? = when (active) {
+        is ActiveSession.Standard -> active.state.racks[seat]
+        is ActiveSession.Duplicate -> active.session.sharedRack
+        is ActiveSession.Special -> active.session.matchState.racks[seat]
+        is ActiveSession.ItemMode -> active.session.racks[seat]
+        is ActiveSession.FreeForAll -> active.session.racks[seat]
+        is ActiveSession.GrowingBoard -> active.session.racks[seat]
+        is ActiveSession.ClearBag -> active.session.matchState.racks[seat]
+        is ActiveSession.SpeedBlitz -> active.session.matchState.racks[seat]
+        is ActiveSession.DailyBridge -> active.session.matchState.racks[seat]
+        else -> null
+    }
+
+    /** Puts [rack], the same tiles in another order, in front of [seat]. */
+    fun setRack(active: ActiveSession, seat: Int, rack: List<Tile>) {
+        fun MatchState.withRack() = copy(racks = racks + (seat to rack))
+        when (active) {
+            is ActiveSession.Standard -> active.state = active.state.withRack()
+            is ActiveSession.Duplicate -> active.session = active.session.copy(sharedRack = rack)
+            is ActiveSession.Special -> active.session = active.session.copy(matchState = active.session.matchState.withRack())
+            is ActiveSession.ItemMode -> active.session = active.session.copy(racks = active.session.racks + (seat to rack))
+            is ActiveSession.FreeForAll -> active.session = active.session.copy(racks = active.session.racks + (seat to rack))
+            is ActiveSession.GrowingBoard -> active.session = active.session.copy(racks = active.session.racks + (seat to rack))
+            is ActiveSession.ClearBag -> active.session = active.session.copy(matchState = active.session.matchState.withRack())
+            is ActiveSession.SpeedBlitz -> active.session = active.session.copy(matchState = active.session.matchState.withRack())
+            is ActiveSession.DailyBridge -> active.session = active.session.copy(matchState = active.session.matchState.withRack())
+            else -> Unit
+        }
+    }
+
+    private fun WasmJson.ObjBuilder.blankExchanges(exchanges: List<BlankExchange>) {
+        arr("blankExchanges") {
+            for (ex in exchanges) {
+                obj {
+                    int("x", ex.boardCoord.x)
+                    int("y", ex.boardCoord.y)
+                    int("tileId", ex.rackTileId)
+                }
+            }
+        }
+    }
+
+    /** The blanks a play takes off the board, each for the matching letter tile put in its place. */
+    fun parseBlankExchangesOrNull(json: String?): List<BlankExchange>? {
+        val objects = WasmJson.parseObjectArrayOrNull(json ?: "[]") ?: return null
+        return objects.map {
+            BlankExchange(
+                boardCoord = Coord(it["x"]?.toIntOrNull() ?: return null, it["y"]?.toIntOrNull() ?: return null),
+                rackTileId = it["tileId"]?.toIntOrNull() ?: return null
+            )
+        }
+    }
+
+    fun parsePlayOrNull(playJson: String): TurnAction.PlayWords? {
+        val fields = WasmJson.parseFlatObjectOrNull(playJson)
+            ?: return parsePlacementsOrNull(playJson)?.let { TurnAction.PlayWords(it) }
+        return TurnAction.PlayWords(
+            placements = parsePlacementsOrNull(fields["placements"] ?: "[]") ?: return null,
+            blankExchanges = parseBlankExchangesOrNull(fields["blankExchanges"]) ?: return null
+        )
     }
 
     fun parsePlacementsOrNull(placementsJson: String): List<TilePlacementInput>? {
@@ -1639,17 +1719,7 @@ internal object WasmModeHandlers {
                     for ((span, start) in action.chosenLoopStarts) obj { str("span", span); int("start", start) }
                 }
             }
-            if (action.blankExchanges.isNotEmpty()) {
-                arr("blankExchanges") {
-                    for (ex in action.blankExchanges) {
-                        obj {
-                            int("x", ex.boardCoord.x)
-                            int("y", ex.boardCoord.y)
-                            int("tileId", ex.rackTileId)
-                        }
-                    }
-                }
-            }
+            if (action.blankExchanges.isNotEmpty()) blankExchanges(action.blankExchanges)
         }
         is TurnAction.TileSwap -> WasmJson.obj {
             str("type", "SWAP")

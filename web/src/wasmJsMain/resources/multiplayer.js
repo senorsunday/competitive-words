@@ -1904,7 +1904,9 @@
           if (this.status === 'IN_MATCH') this.awaitSeat();
           if (seatToken) {
             await this.sendRelay(this.hostPeerId, { kind: 'reclaim_seat', seatToken });
-          } else if (this.guestReady) {
+          }
+          // The seat may be from a match that is over, while this player waits in the lobby for the next one.
+          if (this.guestReady && this.status !== 'IN_MATCH') {
             await this.sendRelay(this.hostPeerId, { kind: 'set_ready', ready: true });
           }
           break;

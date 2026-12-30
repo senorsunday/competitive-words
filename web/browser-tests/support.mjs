@@ -121,3 +121,25 @@ export async function saveScreenshot(page, name) {
   mkdirSync(screenshotDir, { recursive: true });
   await page.screenshot({ path: path.join(screenshotDir, `${name}.png`) }).catch(() => {});
 }
+
+/**
+ * Gives each match started on this page the next seed: 1, 2, 3… Pass it to a context's addInitScript. With a
+ * seed from the clock, about 1 deal in 100 has no word in it, and a test that plays a hint then fails.
+ */
+export function useFixedSeeds() {
+  let seed = 0;
+  window.addEventListener('cw-wasm-ready', ({ detail: engine }) => {
+    const startMode = engine.startMode;
+    engine.startMode = (config) => startMode(JSON.stringify({ ...JSON.parse(config), seed: ++seed }));
+  });
+}
+
+/** Presses Hint and waits until the suggested word can be played. If none comes, the error says what the game said. */
+export async function takeHint(page) {
+  await page.locator('#btn-hint:not([disabled])').click();
+  await page.locator('#btn-play:not([disabled])').waitFor().catch(async (err) => {
+    const [said, rack, points] = await Promise.all(['#commentary-body', '#rack-row', '#preview-bar']
+      .map(async (part) => (await page.locator(part).textContent()).replace(/\s+/g, ' ').trim()));
+    throw new Error(`Nothing to play after Hint. The game said "${said}", rack ${rack}, "${points}"`, { cause: err });
+  });
+}

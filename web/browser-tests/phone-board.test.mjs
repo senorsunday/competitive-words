@@ -4,7 +4,7 @@
 // Run it the same way as two-player-room.test.mjs. It needs no relay.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { launchChrome, saveScreenshot, startSite } from './support.mjs';
+import { launchChrome, saveScreenshot, startSite, takeHint, useFixedSeeds } from './support.mjs';
 
 let site;
 let browser;
@@ -22,6 +22,7 @@ after(async () => {
 async function startGame(t, viewport, launch = (page) => page.locator('#btn-quick-play').click()) {
   const context = await browser.newContext({ viewport, hasTouch: true, isMobile: true });
   context.setDefaultTimeout(15000);
+  await context.addInitScript(useFixedSeeds);
   const page = await context.newPage();
   const problems = [];
   const outcome = { passed: false };
@@ -125,8 +126,7 @@ for (const [name, viewport] of [
     t.diagnostic(JSON.stringify(start));
     assert.deepEqual(await shows(), [true, false], 'The tip stands in for the message line');
 
-    await page.locator('#btn-hint').tap();
-    await page.waitForFunction(() => !document.getElementById('btn-play').disabled);
+    await takeHint(page);
     assert.deepEqual(await shows(), [false, true], 'A word on the board shows its points');
     const placed = await layout(page);
     assert.equal(placed.cell, start.cell, 'The board did not change size');

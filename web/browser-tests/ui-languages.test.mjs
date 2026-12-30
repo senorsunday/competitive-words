@@ -4,7 +4,7 @@
 // Run it the same way as two-player-room.test.mjs. It needs no relay.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { launchChrome, saveScreenshot, startSite } from './support.mjs';
+import { launchChrome, saveScreenshot, startSite, takeHint, useFixedSeeds } from './support.mjs';
 
 let site;
 let browser;
@@ -22,6 +22,7 @@ after(async () => {
 async function openGame(t, options) {
   const context = await browser.newContext(options);
   context.setDefaultTimeout(15000);
+  await context.addInitScript(useFixedSeeds);
   const page = await context.newPage();
   const problems = [];
   const outcome = { passed: false };
@@ -47,8 +48,8 @@ async function startGame(page) {
 
 async function playHint(page) {
   await page.locator('#btn-pass:not([disabled])').waitFor();
-  await page.locator('#btn-hint').click();
-  await page.locator('#btn-play:not([disabled])').click();
+  await takeHint(page);
+  await page.locator('#btn-play').click();
   await page.locator('#btn-pass:not([disabled])').waitFor();
 }
 
@@ -111,8 +112,7 @@ for (const locale of ['de-DE', 'el-GR', 'ru-RU', 'pl-PL', 'zh-CN']) {
     });
     await startGame(page);
     await playHint(page);
-    await page.locator('#btn-hint').click();
-    await page.locator('#btn-play:not([disabled])').waitFor();
+    await takeHint(page);
     const seen = await page.evaluate(() => ({
       pageWidth: document.documentElement.scrollWidth,
       ...Object.fromEntries(['board-viewport', 'rack-row', 'btn-play', 'btn-hint', 'btn-pass'].map((id) => {
