@@ -24,6 +24,12 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
+env:
+  # actions/checkout runs "git init", which prints a hint about the default branch name unless one is set.
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
 jobs:
   build:
     name: Build Wasm App & Stage Site
@@ -34,7 +40,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up JDK 21
         uses: actions/setup-java@v6
@@ -49,9 +55,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           cache-provider: basic
+          # The core job in android.yml saves this cache. A second save under the same name fails with a warning.
+          cache-read-only: true
 
       - name: Cache Kotlin/Wasm toolchains (Node, Yarn, Binaryen)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.gradle/nodejs
@@ -65,7 +73,7 @@ jobs:
         run: ./gradlew :web:wasmJsBrowserDistribution --max-workers=$(nproc) -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx3g -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -95,7 +103,7 @@ jobs:
           site-dir: _site
 
       - name: Upload site artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: _site
 
@@ -114,4 +122,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
