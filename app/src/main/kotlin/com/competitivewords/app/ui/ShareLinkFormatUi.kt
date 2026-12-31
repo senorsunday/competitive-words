@@ -45,7 +45,7 @@ fun ShareLinkFormatSelector(
             FilterChip(
                 selected = !useWebRedirect,
                 onClick = { onToggle(false) },
-                label = { Text(tr(R.string.share_link_format_direct)) },
+                label = { Text(tr(R.string.share_link_format_direct), Modifier.padding(vertical = 4.dp)) },
                 modifier = Modifier
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("${tagPrefix}_direct_chip")
@@ -53,7 +53,7 @@ fun ShareLinkFormatSelector(
             FilterChip(
                 selected = useWebRedirect,
                 onClick = { onToggle(true) },
-                label = { Text(tr(R.string.share_link_format_web)) },
+                label = { Text(tr(R.string.share_link_format_web), Modifier.padding(vertical = 4.dp)) },
                 modifier = Modifier
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("${tagPrefix}_web_chip")

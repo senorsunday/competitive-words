@@ -759,7 +759,8 @@ fun CrosswordExportDialog(
                                 }
                             }
                         },
-                        contentPadding = SharedLineButtonPadding,
+                        shape = ExportButtonShape,
+                        contentPadding = ExportButtonPadding,
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("crossword_save_png_btn")
@@ -798,7 +799,8 @@ fun CrosswordExportDialog(
                                 }
                             }
                         },
-                        contentPadding = SharedLineButtonPadding,
+                        shape = ExportButtonShape,
+                        contentPadding = ExportButtonPadding,
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("crossword_save_html_btn")
@@ -833,6 +835,8 @@ fun CrosswordExportDialog(
                             }
                         }
                     },
+                    shape = ExportButtonShape,
+                    contentPadding = ExportButtonPadding,
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp)
@@ -872,6 +876,8 @@ fun CrosswordExportDialog(
                             }
                         }
                     },
+                    shape = ExportButtonShape,
+                    contentPadding = ExportButtonPadding,
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp)
@@ -899,7 +905,8 @@ fun CrosswordExportDialog(
                                 Toast.makeText(context, res.getString(R.string.crossword_export_error), Toast.LENGTH_SHORT).show()
                             }
                         },
-                        contentPadding = SharedLineButtonPadding,
+                        shape = ExportButtonShape,
+                        contentPadding = ExportButtonPadding,
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("crossword_share_text_btn")
@@ -914,7 +921,8 @@ fun CrosswordExportDialog(
                             onPuzzleExported()
                             Toast.makeText(context, res.getString(R.string.crossword_copied_toast), Toast.LENGTH_SHORT).show()
                         },
-                        contentPadding = SharedLineButtonPadding,
+                        shape = ExportButtonShape,
+                        contentPadding = ExportButtonPadding,
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("crossword_copy_text_btn")

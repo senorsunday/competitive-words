@@ -405,7 +405,8 @@ fun GifExportOptionsDialog(
                                     }
                                 }
                             },
-                            contentPadding = SharedLineButtonPadding,
+                            shape = ExportButtonShape,
+                            contentPadding = ExportButtonPadding,
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("gif_studio_save_btn")
@@ -441,7 +442,8 @@ fun GifExportOptionsDialog(
                                     }
                                 }
                             },
-                            contentPadding = SharedLineButtonPadding,
+                            shape = ExportButtonShape,
+                            contentPadding = ExportButtonPadding,
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("gif_studio_share_btn")

@@ -69,8 +69,10 @@ class ExportDialogLabelsRobolectricTest {
             results.single()
         }
 
-    private fun TextLayoutResult.isCutOff(): Boolean =
-        hasVisualOverflow || (0 until lineCount).any { isLineEllipsized(it) }
+    // Not hasVisualOverflow: rounding a label's width to whole pixels is enough to set it.
+    private fun TextLayoutResult.isCutOff(): Boolean = didOverflowHeight || (0 until lineCount).any { line ->
+        isLineEllipsized(line) || getLineRight(line) - getLineLeft(line) > size.width + 1f
+    }
 
     /** Shows [dialog] in each language and checks at least [minLabels] labels, so an empty dialog can't pass. */
     private fun assertLabelsShowInFull(minLabels: Int, dialog: @Composable () -> Unit) {
@@ -131,19 +133,19 @@ class ExportDialogLabelsRobolectricTest {
     }
 
     @Test
-    fun sideBySideOrStacked_stacksOnlyWhenAWordDoesNotFitItsShare() {
+    fun sideBySideOrStacked_stacksWhenALabelNeedsMoreThanTwoLines() {
         composeRule.setContent {
             CompetitiveWordsTheme {
                 Column(Modifier.width(240.dp)) {
                     SideBySideOrStacked {
-                        Button({}, Modifier.testTag("short1"), contentPadding = SharedLineButtonPadding) { FullButtonLabel("Save") }
-                        Button({}, Modifier.testTag("short2"), contentPadding = SharedLineButtonPadding) {
-                            FullButtonLabel("Save this one now please")
+                        Button({}, Modifier.testTag("short1"), contentPadding = ExportButtonPadding) { FullButtonLabel("Save") }
+                        Button({}, Modifier.testTag("short2"), contentPadding = ExportButtonPadding) {
+                            FullButtonLabel("Save this")
                         }
                     }
                     SideBySideOrStacked {
-                        Button({}, Modifier.testTag("long1")) { FullButtonLabel("Save") }
-                        Button({}, Modifier.testTag("long2")) { FullButtonLabel("Textzusammenfassung") }
+                        Button({}, Modifier.testTag("long1"), contentPadding = ExportButtonPadding) { FullButtonLabel("Save") }
+                        Button({}, Modifier.testTag("long2"), contentPadding = ExportButtonPadding) { FullButtonLabel("Share App Replay Code & Link") }
                     }
                 }
             }

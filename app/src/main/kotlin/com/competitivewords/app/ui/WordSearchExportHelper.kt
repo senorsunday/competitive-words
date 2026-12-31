@@ -399,7 +399,8 @@ fun WordSearchExportDialog(
                         )
                         OutlinedButton(
                             onClick = { seedOffset++ },
-                            contentPadding = SharedLineButtonPadding,
+                            shape = ExportButtonShape,
+                            contentPadding = ExportButtonPadding,
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("word_search_reshuffle_btn")
@@ -451,7 +452,8 @@ fun WordSearchExportDialog(
                                     }
                                 }
                             },
-                            contentPadding = SharedLineButtonPadding,
+                            shape = ExportButtonShape,
+                            contentPadding = ExportButtonPadding,
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("word_search_save_png_btn")
@@ -488,7 +490,8 @@ fun WordSearchExportDialog(
                                     }
                                 }
                             },
-                            contentPadding = SharedLineButtonPadding,
+                            shape = ExportButtonShape,
+                            contentPadding = ExportButtonPadding,
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("word_search_save_html_btn")
@@ -526,6 +529,8 @@ fun WordSearchExportDialog(
                                 }
                             }
                         },
+                        shape = ExportButtonShape,
+                        contentPadding = ExportButtonPadding,
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
@@ -564,6 +569,8 @@ fun WordSearchExportDialog(
                                 }
                             }
                         },
+                        shape = ExportButtonShape,
+                        contentPadding = ExportButtonPadding,
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
@@ -585,7 +592,8 @@ fun WordSearchExportDialog(
                                     Toast.makeText(context, res.getString(R.string.word_search_export_error), Toast.LENGTH_SHORT).show()
                                 }
                             },
-                            contentPadding = SharedLineButtonPadding,
+                            shape = ExportButtonShape,
+                            contentPadding = ExportButtonPadding,
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("word_search_export_text_btn")
@@ -605,7 +613,8 @@ fun WordSearchExportDialog(
                                     Toast.LENGTH_SHORT
                                 ).show()
                             },
-                            contentPadding = SharedLineButtonPadding,
+                            shape = ExportButtonShape,
+                            contentPadding = ExportButtonPadding,
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("word_search_copy_text_btn")
