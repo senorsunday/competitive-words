@@ -129,7 +129,7 @@ Competitive Words supports **6 multiplayer & sharing workflows** spanning cloud 
 
 ## 7. Progression, Training, Accessibility & Data Ownership
 
-- **Achievements & Badges (`AchievementsScreen`)**: Unlockable badges across milestones (wins, high-scoring words, Full-Rack Bonuses, topologies, cumulative Daily Challenges, multi-language play, AI tiers) with **partial progress bars** for in-progress achievements. Matches in which the player took a hint don't count.
+- **Achievements & Badges (`AchievementsScreen`)**: Unlockable badges across milestones (wins, high-scoring words, Full-Rack Bonuses, topologies, cumulative Daily Challenges, multi-language play, AI tiers) with **partial progress bars** for in-progress achievements. Matches in which the player took a hint don't count, and three stars on the Daily One-Move Puzzle count only on the first play, because the best play is shown after it.
 - **Independent Board Themes & Tile Themes (`BoardTheme`, `TileTheme`)**: Mix and match 6 Board Themes (Classic Ivory, Emerald Felt, Walnut Study, Ocean Slate, High-Contrast Ink, Royal Slate) with 5 Tile Themes (Classic Ivory, Warm Wood, High-Contrast Pure, Slate Dark, Ocean Porcelain) — synchronized automatically to Local Wi-Fi Web Host clients.
 - **Competitive Stats & Unofficial Elo Analytics (`StatsAnalyticsScreen`)**: Tracks local, self-reported Elo rating progression (excluding replayed matches, and matches against other people unless they were live over the cheat-proof tile bag), win/loss/draw rates, average score, highest word, per-opponent breakdown, and recent performance trends.
 - **Word Lookup & Rack Trainer (`WordLookupAndPracticeScreen`)**:

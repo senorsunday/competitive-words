@@ -188,11 +188,15 @@ data class DailyChallengeProgress(
     /** Daily Matches finished only with hints: shown as done, but not counted for achievements. */
     val hintedDates: Set<String> = emptySet(),
     /** Best Solitaire score without hints, the one achievements go by. */
-    val solitaireBestHintFreeScore: Int = solitaireBestScore
+    val solitaireBestHintFreeScore: Int = solitaireBestScore,
+    /** One-Move Puzzles that got their three stars only on a retry, once the best play had been shown. */
+    val puzzleRetriedDates: Set<String> = emptySet()
 ) {
     val totalCompleted: Int get() = completedDates.size
     val totalCompletedHintFree: Int get() = completedDates.count { it !in hintedDates }
     fun isDateCompleted(isoDate: String): Boolean = isoDate in completedDates || lastCompletedDate == isoDate
+    /** Three stars on the first play, the ones achievements go by. */
+    val firstTryThreeStarPuzzles: Int get() = puzzleStarsByDate.count { it.value >= 3 && it.key !in puzzleRetriedDates }
     val totalPuzzlesSolved: Int get() = puzzleStarsByDate.count { it.value > 0 }
     fun puzzleStarsFor(isoDate: String): Int = puzzleStarsByDate[isoDate] ?: 0
     fun puzzleBestScoreFor(isoDate: String): Int = puzzleBestScoreByDate[isoDate] ?: 0
@@ -2059,14 +2063,15 @@ class LocalStorageRepository(
                 boardClearBestScoreByDate = boardClearScores,
                 clearBagBestTurns = o.optInt("clearBagBestTurns", 0),
                 clearBagBestScore = o.optInt("clearBagBestScore", 0),
-                hintedDates = decodeHintedDates(o),
-                solitaireBestHintFreeScore = decodeSolitaireBestHintFree(o)
+                hintedDates = decodeDates(o, "hintedDates"),
+                solitaireBestHintFreeScore = decodeSolitaireBestHintFree(o),
+                puzzleRetriedDates = decodeDates(o, "puzzleRetried")
             )
         }.getOrDefault(DailyChallengeProgress())
     }
 
-    private fun decodeHintedDates(o: JSONObject): Set<String> {
-        val arr = o.optJSONArray("hintedDates") ?: return emptySet()
+    private fun decodeDates(o: JSONObject, key: String): Set<String> {
+        val arr = o.optJSONArray(key) ?: return emptySet()
         return (0 until arr.length()).map { arr.optString(it, "") }.filter { it.isNotBlank() }.toSet()
     }
 
@@ -2091,13 +2096,19 @@ class LocalStorageRepository(
         return updated
     }
 
+    /** Every valid play is answered with the best one, so only the first play of a date can earn the achievement. */
     fun recordDailyPuzzleAttempt(isoDate: String, score: Int, stars: Int): DailyChallengeProgress {
         val cur = loadDailyProgress()
         val prevStars = cur.puzzleStarsByDate[isoDate] ?: 0
         val prevScore = cur.puzzleBestScoreByDate[isoDate] ?: 0
         val updated = cur.copy(
             puzzleStarsByDate = cur.puzzleStarsByDate + (isoDate to maxOf(prevStars, stars.coerceIn(0, 3))),
-            puzzleBestScoreByDate = cur.puzzleBestScoreByDate + (isoDate to maxOf(prevScore, score.coerceAtLeast(0)))
+            puzzleBestScoreByDate = cur.puzzleBestScoreByDate + (isoDate to maxOf(prevScore, score.coerceAtLeast(0))),
+            puzzleRetriedDates = if (isoDate in cur.puzzleStarsByDate && prevStars < 3 && stars >= 3) {
+                cur.puzzleRetriedDates + isoDate
+            } else {
+                cur.puzzleRetriedDates
+            }
         )
         saveDailyProgress(updated)
         return updated
@@ -2181,6 +2192,7 @@ class LocalStorageRepository(
             put("solitaireBestScore", progress.solitaireBestScore)
             put("solitaireBestHintFree", progress.solitaireBestHintFreeScore)
             if (progress.hintedDates.isNotEmpty()) put("hintedDates", JSONArray(progress.hintedDates.sorted()))
+            if (progress.puzzleRetriedDates.isNotEmpty()) put("puzzleRetried", JSONArray(progress.puzzleRetriedDates.sorted()))
             put("blitzBestScore", progress.blitzBestScore)
             put("clearBagBestTurns", progress.clearBagBestTurns)
             put("clearBagBestScore", progress.clearBagBestScore)
@@ -2398,7 +2410,7 @@ class LocalStorageRepository(
             boardClearPerfectCount = maxOf(record.stats.boardClearPerfectCount, daily.boardClearStarsByDate.count { it.value >= 3 }),
             clearBagClearedCount = maxOf(record.stats.clearBagClearedCount, if (daily.clearBagBestTurns > 0) 1 else 0),
             bestSpeedBlitzScore = maxOf(record.stats.bestSpeedBlitzScore, daily.blitzBestScore),
-            dailyPuzzleThreeStars = maxOf(record.stats.dailyPuzzleThreeStars, daily.puzzleStarsByDate.count { it.value >= 3 })
+            dailyPuzzleThreeStars = maxOf(record.stats.dailyPuzzleThreeStars, daily.firstTryThreeStarPuzzles)
         )
         val eval = AchievementEngine.evaluate(mergedStats, record.unlockedAtById)
         if (mergedStats != record.stats || eval.updatedUnlockMap != record.unlockedAtById) {
@@ -3231,7 +3243,11 @@ class LocalStorageRepository(
                 return out
             }
             // A date counts for achievements if either copy has it finished without hints.
-            val hintFreeDates = (localDp.completedDates - localDp.hintedDates) + (cloudDates - decodeHintedDates(dp))
+            val hintFreeDates = (localDp.completedDates - localDp.hintedDates) + (cloudDates - decodeDates(dp, "hintedDates"))
+            // Likewise, a puzzle keeps its first-try stars if either copy has them.
+            val cloudRetried = decodeDates(dp, "puzzleRetried")
+            val firstTryPuzzles = localDp.puzzleStarsByDate.filter { it.value >= 3 }.keys - localDp.puzzleRetriedDates +
+                mergeMaxIntMap(emptyMap(), dp.optJSONObject("puzzleStars"), 3).filter { it.value >= 3 }.keys.minus(cloudRetried)
             val mergedDp = DailyChallengeProgress(
                 lastCompletedDate = latestDate,
                 completedDates = mergedDates,
@@ -3250,7 +3266,8 @@ class LocalStorageRepository(
                 clearBagBestTurns = listOf(localDp.clearBagBestTurns, dp.optInt("clearBagBestTurns", 0)).filter { it > 0 }.minOrNull() ?: 0,
                 clearBagBestScore = maxOf(localDp.clearBagBestScore, dp.optInt("clearBagBestScore", 0)),
                 hintedDates = mergedDates - hintFreeDates,
-                solitaireBestHintFreeScore = maxOf(localDp.solitaireBestHintFreeScore, decodeSolitaireBestHintFree(dp))
+                solitaireBestHintFreeScore = maxOf(localDp.solitaireBestHintFreeScore, decodeSolitaireBestHintFree(dp)),
+                puzzleRetriedDates = localDp.puzzleRetriedDates + cloudRetried - firstTryPuzzles
             )
             saveDailyProgress(mergedDp)
             mergedSections++

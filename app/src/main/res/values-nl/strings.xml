@@ -2098,7 +2098,7 @@
     <string name="ach_speed_blitz_250_title">Supersonische schrijver</string>
     <string name="ach_speed_blitz_250_desc">Scoor 250 punten of meer in één Speed Blitz-ronde.</string>
     <string name="ach_daily_puzzle_three_stars_title">Perfecte zet</string>
-    <string name="ach_daily_puzzle_three_stars_desc">Behaal 3 sterren bij een dagelijkse één-zet-puzzel.</string>
+    <string name="ach_daily_puzzle_three_stars_desc">Behaal bij de eerste poging 3 sterren bij een dagelijkse één-zet-puzzel.</string>
     <string name="gridlock_result_meta_unlimited">Zetten: %1$d • Beste woord: %2$s • Beste vandaag: %3$d pt</string>
     <string name="crossword_generating_clues_status">Woordenboekaanwijzingen opzoeken…</string>
     <string name="crossword_clues_wiktionary_attribution">Extra aanwijzingen van Wiktionary (CC BY-SA 4.0)</string>
