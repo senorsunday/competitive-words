@@ -127,7 +127,7 @@ jobs:
           cache-read-only: ${{ github.event.pull_request.head.repo.fork == true }}
 
       - name: Run core unit tests
-        run: ./gradlew :core:test --max-workers=$(nproc) -Pkotlin.incremental=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx2g -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace --warning-mode all
+        run: ./gradlew :core:test --max-workers=$(nproc) -Pkotlin.incremental=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx2g -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace
 
       - name: Upload Core Test Reports on Failure
         if: failure()
@@ -176,7 +176,7 @@ jobs:
             wasm-toolchains-${{ runner.os }}-
 
       - name: Build Kotlin/Wasm browser distribution
-        run: ./gradlew :web:wasmJsBrowserDistribution --max-workers=$(nproc) -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx3g -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace --warning-mode all
+        run: ./gradlew :web:wasmJsBrowserDistribution --max-workers=$(nproc) -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx3g -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace
 
       - name: Set up Node.js 22
         uses: actions/setup-node@v7
@@ -212,10 +212,10 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      # "yes" always ends with a broken-pipe message once sdkmanager has its answers, so its errors are dropped.
       - name: Accept Android SDK licenses
         run: |
           if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
-            # "yes" always ends with a broken pipe once sdkmanager has its answers.
             yes 2> /dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           fi
 
@@ -309,7 +309,7 @@ jobs:
             robolectric-sdk-${{ runner.os }}-
 
       - name: Run app unit tests & assemble Debug APK
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --max-workers=$(nproc) -Pkotlin.incremental=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx3584m -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace --warning-mode all
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --max-workers=$(nproc) -Pkotlin.incremental=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx3584m -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace
 
       - name: Assemble Release APK & AAB (release tags only)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -328,7 +328,7 @@ jobs:
           export KEYSTORE_PATH="$RUNNER_TEMP/upload.jks"
           export STORE_PASSWORD="$RELEASE_STORE_PASSWORD"
           export KEY_PASSWORD="$RELEASE_KEY_PASSWORD"
-          ./gradlew :app:assembleRelease :app:bundleRelease --max-workers=$(nproc) -Pkotlin.incremental=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx3584m -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace --warning-mode all
+          ./gradlew :app:assembleRelease :app:bundleRelease --max-workers=$(nproc) -Pkotlin.incremental=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx3584m -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v7
@@ -424,8 +424,8 @@ jobs:
             firestore-rules-tools-${{ runner.os }}-
 
       - name: Install Firebase CLI & Rules Unit Testing SDK
-        run: |
-          npm install --no-save @firebase/rules-unit-testing firebase-tools
+        # --loglevel=error: npm warns about old packages that only firebase-tools itself can replace.
+        run: npm install --no-save --loglevel=error @firebase/rules-unit-testing firebase-tools
 
       - name: Run Firestore Security Rules Test Suite
         run: |
