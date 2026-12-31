@@ -600,7 +600,7 @@ fun CrosswordExportDialog(
                         FilterChip(
                             selected = hintStyle == style,
                             onClick = { hintStyle = style },
-                            label = { Text(tr(labelRes), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            label = { Text(tr(labelRes)) },
                             modifier = Modifier.defaultMinSize(minHeight = 44.dp).testTag("crossword_style_${style.name.lowercase()}")
                         )
                     }
@@ -727,10 +727,7 @@ fun CrosswordExportDialog(
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                SideBySideOrStacked {
                     FilledTonalButton(
                         enabled = !renderingPng,
                         onClick = {
@@ -762,14 +759,14 @@ fun CrosswordExportDialog(
                                 }
                             }
                         },
+                        contentPadding = SharedLineButtonPadding,
                         modifier = Modifier
-                            .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("crossword_save_png_btn")
                     ) {
                         Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(tr(R.string.export_save_png_short), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.export_save_png_short))
                     }
                     FilledTonalButton(
                         enabled = !renderingPng,
@@ -801,14 +798,14 @@ fun CrosswordExportDialog(
                                 }
                             }
                         },
+                        contentPadding = SharedLineButtonPadding,
                         modifier = Modifier
-                            .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("crossword_save_html_btn")
                     ) {
                         Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(tr(R.string.export_save_html_short), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.export_save_html_short))
                     }
                 }
 
@@ -848,10 +845,8 @@ fun CrosswordExportDialog(
                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text(
-                        text = if (showAnswerKey) tr(R.string.crossword_share_key_png_btn) else tr(R.string.crossword_share_png_btn),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    FullButtonLabel(
+                        if (showAnswerKey) tr(R.string.crossword_share_key_png_btn) else tr(R.string.crossword_share_png_btn)
                     )
                 }
 
@@ -884,13 +879,10 @@ fun CrosswordExportDialog(
                 ) {
                     Icon(AppIcons.Language, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(tr(R.string.crossword_share_html_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FullButtonLabel(tr(R.string.crossword_share_html_btn))
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                SideBySideOrStacked {
                     OutlinedButton(
                         enabled = !renderingPng,
                         onClick = {
@@ -907,12 +899,12 @@ fun CrosswordExportDialog(
                                 Toast.makeText(context, res.getString(R.string.crossword_export_error), Toast.LENGTH_SHORT).show()
                             }
                         },
+                        contentPadding = SharedLineButtonPadding,
                         modifier = Modifier
-                            .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("crossword_share_text_btn")
                     ) {
-                        Text(tr(R.string.crossword_share_text_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.crossword_share_text_btn))
                     }
                     OutlinedButton(
                         enabled = !renderingPng,
@@ -922,12 +914,12 @@ fun CrosswordExportDialog(
                             onPuzzleExported()
                             Toast.makeText(context, res.getString(R.string.crossword_copied_toast), Toast.LENGTH_SHORT).show()
                         },
+                        contentPadding = SharedLineButtonPadding,
                         modifier = Modifier
-                            .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("crossword_copy_text_btn")
                     ) {
-                        Text(tr(R.string.crossword_copy_text_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.crossword_copy_text_btn))
                     }
                 }
             }

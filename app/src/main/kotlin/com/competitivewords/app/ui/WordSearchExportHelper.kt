@@ -21,7 +21,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -33,7 +32,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.competitivewords.app.R
@@ -390,35 +388,25 @@ fun WordSearchExportDialog(
                     )
 
                     // Controls: Answer Key toggle + Reshuffle Filler letters
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    SideBySideOrStacked {
                         FilterChip(
                             selected = showAnswerKey,
                             onClick = { showAnswerKey = !showAnswerKey },
-                            label = {
-                                Text(
-                                    tr(R.string.word_search_show_answers),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
+                            label = { Text(tr(R.string.word_search_show_answers)) },
                             modifier = Modifier
-                                .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("word_search_answer_toggle")
                         )
                         OutlinedButton(
                             onClick = { seedOffset++ },
+                            contentPadding = SharedLineButtonPadding,
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("word_search_reshuffle_btn")
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr(R.string.word_search_reshuffle_filler), maxLines = 1)
+                            FullButtonLabel(tr(R.string.word_search_reshuffle_filler))
                         }
                     }
 
@@ -429,10 +417,7 @@ fun WordSearchExportDialog(
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    SideBySideOrStacked {
                         FilledTonalButton(
                             enabled = !exportingPng,
                             onClick = {
@@ -466,14 +451,14 @@ fun WordSearchExportDialog(
                                     }
                                 }
                             },
+                            contentPadding = SharedLineButtonPadding,
                             modifier = Modifier
-                                .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("word_search_save_png_btn")
                         ) {
                             Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr(R.string.export_save_png_short), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.export_save_png_short))
                         }
                         FilledTonalButton(
                             enabled = !exportingPng,
@@ -503,14 +488,14 @@ fun WordSearchExportDialog(
                                     }
                                 }
                             },
+                            contentPadding = SharedLineButtonPadding,
                             modifier = Modifier
-                                .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("word_search_save_html_btn")
                         ) {
                             Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr(R.string.export_save_html_short), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.export_save_html_short))
                         }
                     }
 
@@ -557,11 +542,8 @@ fun WordSearchExportDialog(
                             Icon(AppIcons.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                         }
-                        Text(
-                            text = if (showAnswerKey) tr(R.string.word_search_share_answers_png_btn)
-                            else tr(R.string.word_search_share_png_btn),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        FullButtonLabel(
+                            if (showAnswerKey) tr(R.string.word_search_share_answers_png_btn) else tr(R.string.word_search_share_png_btn)
                         )
                     }
 
@@ -589,17 +571,10 @@ fun WordSearchExportDialog(
                     ) {
                         Icon(AppIcons.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(
-                            tr(R.string.word_search_share_html_btn),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        FullButtonLabel(tr(R.string.word_search_share_html_btn))
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    SideBySideOrStacked {
                         OutlinedButton(
                             enabled = !exportingPng,
                             onClick = {
@@ -610,14 +585,14 @@ fun WordSearchExportDialog(
                                     Toast.makeText(context, res.getString(R.string.word_search_export_error), Toast.LENGTH_SHORT).show()
                                 }
                             },
+                            contentPadding = SharedLineButtonPadding,
                             modifier = Modifier
-                                .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("word_search_export_text_btn")
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr(R.string.word_search_share_text_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.word_search_share_text_btn))
                         }
                         OutlinedButton(
                             enabled = !exportingPng,
@@ -630,14 +605,14 @@ fun WordSearchExportDialog(
                                     Toast.LENGTH_SHORT
                                 ).show()
                             },
+                            contentPadding = SharedLineButtonPadding,
                             modifier = Modifier
-                                .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("word_search_copy_text_btn")
                         ) {
                             Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr(R.string.word_search_copy_text_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.word_search_copy_text_btn))
                         }
                     }
                 }
