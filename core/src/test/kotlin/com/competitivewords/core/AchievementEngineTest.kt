@@ -188,6 +188,11 @@ class AchievementEngineTest {
         assertEquals(0, contrib.solitaireScore)
         assertEquals(setOf("zh", "yue", "en"), contrib.languages)
 
+        // The same match with a hint taken counts for nothing at all.
+        val hinted = AchievementEngine.extractMatchContribution(state, localId, tookHint = true)
+        val before = AchievementStatsSnapshot(matchesPlayed = 3, totalPointsScored = 900)
+        assertEquals(before, AchievementEngine.applyMatchContribution(before, hinted))
+
         val updated = AchievementEngine.applyMatchContribution(AchievementStatsSnapshot(), contrib)
         val eval = AchievementEngine.evaluate(updated, nowEpochMs = 42L)
         val unlockedIds = eval.newlyUnlocked.map { it.id }.toSet()

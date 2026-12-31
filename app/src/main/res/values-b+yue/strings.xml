@@ -913,9 +913,11 @@
     <string name="match_hint_anchor_suggestion">試下由第 %2$d 行、第 %3$d 列向 %1$s 砌詞</string>
     <string name="match_hint_reveal_btn">顯示著法</string>
     <string name="match_hint_elo_frozen_note">已用提示 — 今局唔會影響 Elo 評分</string>
+    <string name="match_hint_no_achievements_note">已用提示 — 今局唔會影響 Elo 評分，亦唔計入成就</string>
     <string name="match_hints_unrated_badge">提示 • 唔計分</string>
     <string name="history_unrated_hints_badge">提示 • 唔計分</string>
     <string name="match_summary_hints_unrated">今局用咗提示 — 你嘅 Elo 評分冇變動。</string>
+    <string name="match_summary_hints_no_achievements">你今局用咗提示 — Elo 評分同成就都冇變動。</string>
     <string name="match_popup_palindrome">回文詞 ×3！%1$s (+%2$d)</string>
     <string name="match_popup_bidirectional">鏡像雙詞 ×2！%1$s (+%2$d)</string>
     <string name="match_coach_house_bonus_tag">鏡像 / 回文加分</string>
@@ -929,8 +931,8 @@
     <string name="guide_four_way_title">四向砌詞同特色規則</string>
     <string name="guide_four_way_body">喺自訂規則或者「鏡像與回文」預設開啟向左（←）或向上（↑），就可以四個方向砌詞。當相反方向同時開啟，順讀逆讀都成立嘅詞可以雙倍計分（↔×2），回文詞更加係三倍計分（×3）。</string>
     <string name="guide_modes_rating_title">對戰模式、提示同 Elo 評分</string>
-    <string name="guide_modes_rating_body">可以即時離線對戰 AI、單人挑戰或者輪流同玩，亦可以登入 Google 玩網上雲端對戰同雲端備份。局內提示教練好適合練習，用過之後今局會自動唔計分，保持 Elo 排名公平。</string>
-    <string name="guide_modes_rating_body_no_cloud">可以即時離線對戰 AI、單人挑戰或者輪流同玩，亦可以用 Wi-Fi、附近連線或者中轉房間碼同朋友對局。局內提示教練好適合練習，用過之後今局會自動唔計分，保持 Elo 排名公平。</string>
+    <string name="guide_modes_rating_body">可以即時離線對戰 AI、單人挑戰或者輪流同玩，亦可以登入 Google 玩網上雲端對戰同雲端備份。局內提示教練好適合練習，用過之後今局會自動唔計分，保持 Elo 排名公平。用過提示嘅對局亦唔會計入你嘅成就。</string>
+    <string name="guide_modes_rating_body_no_cloud">可以即時離線對戰 AI、單人挑戰或者輪流同玩，亦可以用 Wi-Fi、附近連線或者中轉房間碼同朋友對局。局內提示教練好適合練習，用過之後今局會自動唔計分，保持 Elo 排名公平。用過提示嘅對局亦唔會計入你嘅成就。</string>
     <string name="theme_board_mirror_prism">鏡面稜鏡</string>
     <string name="ach_hint_free_streak_5_title">純粹戰術家</string>
     <string name="ach_hint_free_streak_5_desc">唔用任何提示連續贏得 5 場計分對局。</string>

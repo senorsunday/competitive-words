@@ -913,9 +913,11 @@
     <string name="match_hint_anchor_suggestion">Essayez %1$s depuis Ligne %2$d, Col %3$d</string>
     <string name="match_hint_reveal_btn">Révéler le coup</string>
     <string name="match_hint_elo_frozen_note">Indices utilisés — classement Elo inchangé pour cette partie</string>
+    <string name="match_hint_no_achievements_note">Indices utilisés — cette partie ne compte ni pour l\'Elo ni pour les succès</string>
     <string name="match_hints_unrated_badge">Indices • Non classée</string>
     <string name="history_unrated_hints_badge">Indices • Non classée</string>
     <string name="match_summary_hints_unrated">Des indices ont été utilisés — votre classement Elo reste inchangé.</string>
+    <string name="match_summary_hints_no_achievements">Vous avez utilisé des indices — votre classement Elo et vos succès restent inchangés.</string>
     <string name="match_popup_palindrome">PALINDROME ×3 ! %1$s (+%2$d)</string>
     <string name="match_popup_bidirectional">PAIRE MIROIR ×2 ! %1$s (+%2$d)</string>
     <string name="match_coach_house_bonus_tag">Bonus miroir / palindrome</string>
@@ -929,8 +931,8 @@
     <string name="guide_four_way_title">4 directions &amp; règles maison</string>
     <string name="guide_four_way_body">Activez Gauche (←) ou Haut (↑) dans les règles personnalisées ou le préréglage Miroir &amp; Palindromes pour former des mots dans quatre directions. Lorsque deux sens opposés sont actifs, les mots valides dans les deux sens comptent double (↔×2) et les palindromes comptent triple (×3).</string>
     <string name="guide_modes_rating_title">Modes de jeu, indices &amp; classement Elo</string>
-    <string name="guide_modes_rating_body">Jouez hors ligne contre l\'IA, en Solitaire ou en Passe-appareil, ou connectez-vous avec Google pour les parties en ligne et la sauvegarde cloud. L\'usage d\'un indice en partie est idéal pour apprendre et rend la partie non classée pour préserver l\'Elo.</string>
-    <string name="guide_modes_rating_body_no_cloud">Jouez hors ligne contre l\'IA, en Solitaire ou en Passe-appareil, ou retrouvez vos amis en Wi-Fi, à proximité ou avec un code de salon relais. L\'usage d\'un indice en partie est idéal pour apprendre et rend la partie non classée pour préserver l\'Elo.</string>
+    <string name="guide_modes_rating_body">Jouez hors ligne contre l\'IA, en Solitaire ou en Passe-appareil, ou connectez-vous avec Google pour les parties en ligne et la sauvegarde cloud. L\'usage d\'un indice en partie est idéal pour apprendre et rend la partie non classée pour préserver l\'Elo. Si vous prenez un indice, la partie ne compte pas non plus pour vos succès.</string>
+    <string name="guide_modes_rating_body_no_cloud">Jouez hors ligne contre l\'IA, en Solitaire ou en Passe-appareil, ou retrouvez vos amis en Wi-Fi, à proximité ou avec un code de salon relais. L\'usage d\'un indice en partie est idéal pour apprendre et rend la partie non classée pour préserver l\'Elo. Si vous prenez un indice, la partie ne compte pas non plus pour vos succès.</string>
     <string name="theme_board_mirror_prism">Prisme miroir</string>
     <string name="ach_hint_free_streak_5_title">Tacticien pur</string>
     <string name="ach_hint_free_streak_5_desc">Remportez 5 parties classées d\'affilée sans utiliser d\'indice.</string>

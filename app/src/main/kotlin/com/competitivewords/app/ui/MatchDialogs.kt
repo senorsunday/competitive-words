@@ -1140,6 +1140,7 @@ internal fun MatchSummaryDialog(
     activeSeries: BestOfSeriesState? = null,
     isReplay: Boolean = false,
     usedHints: Boolean = false,
+    ownerUsedHints: Boolean = false,
     canReplaySameTiles: Boolean = false,
     onReplaySameTiles: (() -> Unit)? = null,
     onRematch: () -> Unit,
@@ -1255,7 +1256,10 @@ internal fun MatchSummaryDialog(
                             }
                             if (usedHints) {
                                 Text(
-                                    text = tr(R.string.match_summary_hints_unrated),
+                                    text = tr(
+                                        if (ownerUsedHints) R.string.match_summary_hints_no_achievements
+                                        else R.string.match_summary_hints_unrated
+                                    ),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.tertiary,

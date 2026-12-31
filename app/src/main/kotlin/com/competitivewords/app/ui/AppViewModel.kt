@@ -294,6 +294,8 @@ data class AppUiState(
     val showOnboarding: Boolean = false,
     val isReplayingSameTiles: Boolean = false,
     val usedHintsInActiveMatch: Boolean = false,
+    /** Matches in which this phone's own player took a hint: they count for no achievement. */
+    val hintedMatchIds: Set<String> = emptySet(),
     val savedMatches: List<ActiveMatchSnapshot> = emptyList(),
     val quickPlaySettings: QuickPlaySettings = QuickPlaySettings(),
     val playGamesStatus: PlayGamesStatus = PlayGamesStatus(),
@@ -514,6 +516,7 @@ class AppViewModel(
             lobbySeats = defaultLobbySeats(initialProfile, initialResources, initialQuickPlay.aiTier, initialQuickPlay.aiStyle),
             dailyProgress = storage.loadDailyProgress(),
             achievements = initialAchievementsEval.items,
+            hintedMatchIds = storage.loadHintedMatchIds(),
             analytics = storage.computeAnalytics(initialProfile.publicKeyHex),
             aiLadder = storage.computeAiLadderProgress(initialProfile.publicKeyHex),
             duplicateStats = storage.loadDuplicateStats(),
@@ -761,6 +764,7 @@ class AppViewModel(
             aiLadder = storage.computeAiLadderProgress(prof.publicKeyHex),
             dailyProgress = storage.loadDailyProgress(),
             achievements = achEval.items,
+            hintedMatchIds = storage.loadHintedMatchIds(),
             duplicateStats = storage.loadDuplicateStats(),
             growingBoardStats = storage.loadGrowingBoardStats(),
             itemModeProgress = syncedItemProg,
@@ -964,6 +968,8 @@ class AppViewModel(
         )
         val restoredMode = runCatching { ConnectionMode.valueOf(snap.connectionModeName) }
             .getOrDefault(ConnectionMode.PASS_AND_PLAY)
+        // Games saved before hints were noted by player: with one person playing, the hint was theirs.
+        if (snap.usedHints && snap.state.seats.count { it.kind == PlayerKind.HUMAN } <= 1) noteOwnHint(snap.state.matchId)
         synchronized(hostStateLock) {
             activeLexicon = lex
             localBagTiles = ArrayDeque(snap.remainingBagTiles)
@@ -2740,7 +2746,7 @@ class AppViewModel(
                 activeHint = null,
                 hintLoading = false,
                 isReplayingSameTiles = false,
-                usedHintsInActiveMatch = false
+                usedHintsInActiveMatch = match.matchId in _uiState.value.hintedMatchIds
             )
             if (isKeptInCloudRoom(match) && _uiState.value.savedMatches.any { it.state.matchId == match.matchId }) {
                 removeSavedMatchSlot(match.matchId)
@@ -2798,7 +2804,9 @@ class AppViewModel(
         if (match.status != MatchStatus.FINISHED) return
         removeSavedMatchSlot(match.matchId)
         if (storage.loadHistory().any { it.matchId == match.matchId }) return
-        storage.recordCompletedMatch(match, cloudRoomId = cloudRoomId)
+        storage.recordCompletedMatch(
+            match, usedHints = match.matchId in _uiState.value.hintedMatchIds, cloudRoomId = cloudRoomId
+        )
         refreshHistoryAndStats()
         recordMatchAchievements(match)
         syncCloudBackupNow(showStatus = false)
@@ -4439,6 +4447,13 @@ class AppViewModel(
         }
     }
 
+    /** Keeps [matchId] from counting toward this player's achievements, now and after the game is reopened. */
+    private fun noteOwnHint(matchId: String) {
+        if (matchId in _uiState.value.hintedMatchIds) return
+        val hinted = storage.markHintTaken(_uiState.value.profile.publicKeyHex, matchId)
+        _uiState.value = _uiState.value.copy(hintedMatchIds = hinted)
+    }
+
     fun requestSoloHint(forceRefresh: Boolean = false) {
         val match = _uiState.value.activeMatch ?: return
         val lex = activeLexicon ?: return
@@ -4462,6 +4477,8 @@ class AppViewModel(
             activeHint = null,
             usedHintsInActiveMatch = true
         )
+        // On a shared phone, another player's hint leaves this player's achievements alone.
+        if (match.activePlayerSeat.playerId == _uiState.value.profile.publicKeyHex) noteOwnHint(match.matchId)
         if (!alreadyFlagged) {
             persistCurrentMatch(match)
         }
@@ -5601,15 +5618,16 @@ class AppViewModel(
                 usedHints = _uiState.value.usedHintsInActiveMatch,
                 cloudRoomId = activeFbRoom?.id
             )
+            val tookHint = updated.matchId in _uiState.value.hintedMatchIds
             val dailyIso = activeDailyIsoDate
             if (dailyIso != null) {
                 val humanScore = updated.scores[0] ?: 0
-                val nextProgress = storage.recordDailyCompletion(dailyIso, humanScore)
+                val nextProgress = storage.recordDailyCompletion(dailyIso, humanScore, tookHint)
                 activeDailyIsoDate = null
                 _uiState.value = _uiState.value.copy(dailyProgress = nextProgress)
             } else if (updated.seats.size == 1) {
                 val soloScore = updated.scores[0] ?: 0
-                val nextProgress = storage.recordSolitaireScore(soloScore)
+                val nextProgress = storage.recordSolitaireScore(soloScore, tookHint)
                 _uiState.value = _uiState.value.copy(dailyProgress = nextProgress)
             }
             refreshHistoryAndStats()
@@ -6044,6 +6062,7 @@ class AppViewModel(
                     achievements = storage.loadAchievements(prof.publicKeyHex).also { ev ->
                         storage.syncItemProgressWithAchievements(ev.updatedUnlockMap.keys)
                     }.items,
+                    hintedMatchIds = storage.loadHintedMatchIds(),
                     duplicateStats = storage.loadDuplicateStats(),
                     growingBoardStats = storage.loadGrowingBoardStats(),
                     itemModeProgress = storage.loadItemUnlockProgress(),
@@ -6102,6 +6121,7 @@ class AppViewModel(
                 aiLadder = AiLadderProgress(),
                 dailyProgress = DailyChallengeProgress(),
                 achievements = storage.loadAchievements(prof.publicKeyHex).items,
+                hintedMatchIds = storage.loadHintedMatchIds(),
                 newlyUnlockedBadges = emptyList(),
                 newlyUnlockedMatchId = null,
                 duplicateSession = null,
@@ -10497,6 +10517,7 @@ class AppViewModel(
                             achievements = storage.loadAchievements(prof.publicKeyHex).also { ev ->
                                 storage.syncItemProgressWithAchievements(ev.updatedUnlockMap.keys)
                             }.items,
+                            hintedMatchIds = storage.loadHintedMatchIds(),
                             duplicateStats = storage.loadDuplicateStats(),
                             growingBoardStats = storage.loadGrowingBoardStats(),
                             itemModeProgress = storage.loadItemUnlockProgress(),
@@ -10685,6 +10706,8 @@ class AppViewModel(
             currentMatchInitialBag = emptyList()
 
             val branchMatchId = "branch-${UUID.randomUUID().toString().take(12)}"
+            // The branch starts with the points and words of the original, so it starts with its hints too.
+            if (entry.ownerUsedHints) noteOwnHint(branchMatchId)
             val nextTurnNumber = (turnNumberAtFrame + 1).coerceAtLeast(1)
             val branchPendingShift = if (ruleset.isShiftyMode) {
                 com.competitivewords.core.engine.ShiftyBoardEngine.pickNextShift(
@@ -10736,7 +10759,7 @@ class AppViewModel(
                 newlyUnlockedBadges = emptyList(),
                 newlyUnlockedMatchId = null,
                 isReplayingSameTiles = true, // Sandbox branches are always unrated for Elo
-                usedHintsInActiveMatch = false,
+                usedHintsInActiveMatch = entry.usedHints,
                 statusMessage = res().getString(R.string.replay_branch_started)
             )
             persistCurrentMatch(state)
@@ -12507,7 +12530,7 @@ class AppViewModel(
                 missedPlayCoaching = null,
                 coachingEvaluatedMatchId = null,
                 isReplayingSameTiles = false,
-                usedHintsInActiveMatch = false,
+                usedHintsInActiveMatch = hydratedState.matchId in _uiState.value.hintedMatchIds,
                 statusMessage = statusText
             )
             if (hydratedState.status == MatchStatus.FINISHED) {

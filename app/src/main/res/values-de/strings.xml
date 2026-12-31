@@ -913,9 +913,11 @@
     <string name="match_hint_anchor_suggestion">Versuche %1$s ab Zeile %2$d, Spalte %3$d</string>
     <string name="match_hint_reveal_btn">Zug zeigen</string>
     <string name="match_hint_elo_frozen_note">Hinweise genutzt — Elo-Wertung bleibt in dieser Partie unverändert</string>
+    <string name="match_hint_no_achievements_note">Hinweise genutzt — diese Partie zählt weder für Elo noch für Erfolge</string>
     <string name="match_hints_unrated_badge">Hinweise • Ungewertet</string>
     <string name="history_unrated_hints_badge">Hinweise • Ungewertet</string>
     <string name="match_summary_hints_unrated">In dieser Partie wurden Hinweise genutzt — deine Elo-Wertung blieb unverändert.</string>
+    <string name="match_summary_hints_no_achievements">Du hast in dieser Partie Hinweise genutzt — Elo-Wertung und Erfolge blieben unverändert.</string>
     <string name="match_popup_palindrome">PALINDROM ×3! %1$s (+%2$d)</string>
     <string name="match_popup_bidirectional">SPIEGELPAAR ×2! %1$s (+%2$d)</string>
     <string name="match_coach_house_bonus_tag">Spiegel- / Palindrom-Bonus</string>
@@ -929,8 +931,8 @@
     <string name="guide_four_way_title">4 Richtungen &amp; Hausregeln</string>
     <string name="guide_four_way_body">Aktiviere Links (←) oder Hoch (↑) in eigenen Regeln oder der Vorlage Spiegel &amp; Palindrome für Wörter in bis zu vier Richtungen. Sind Gegenrichtungen aktiv, zählen vorwärts und rückwärts gültige Wörter doppelt (↔×2) und Palindrome dreifach (×3).</string>
     <string name="guide_modes_rating_title">Spielmodi, Hinweise &amp; Elo-Wertung</string>
-    <string name="guide_modes_rating_body">Spiele sofort offline gegen KI, Solitär oder Lokal — oder melde dich mit Google für Online-Partien und Cloud-Backup an. Der Hinweis-Coach eignet sich ideal zum Üben und stuft die Partie automatisch als ungewertet ein, sodass deine Elo fair bleibt.</string>
-    <string name="guide_modes_rating_body_no_cloud">Spiele sofort offline gegen KI, Solitär oder Lokal, oder triff Freunde über WLAN, Nearby oder einen Relay-Raumcode. Der Hinweis-Coach eignet sich ideal zum Üben und stuft die Partie automatisch als ungewertet ein, sodass deine Elo fair bleibt.</string>
+    <string name="guide_modes_rating_body">Spiele sofort offline gegen KI, Solitär oder Lokal — oder melde dich mit Google für Online-Partien und Cloud-Backup an. Der Hinweis-Coach eignet sich ideal zum Üben und stuft die Partie automatisch als ungewertet ein, sodass deine Elo fair bleibt. Nimmst du einen Hinweis, zählt die Partie auch nicht für deine Erfolge.</string>
+    <string name="guide_modes_rating_body_no_cloud">Spiele sofort offline gegen KI, Solitär oder Lokal, oder triff Freunde über WLAN, Nearby oder einen Relay-Raumcode. Der Hinweis-Coach eignet sich ideal zum Üben und stuft die Partie automatisch als ungewertet ein, sodass deine Elo fair bleibt. Nimmst du einen Hinweis, zählt die Partie auch nicht für deine Erfolge.</string>
     <string name="theme_board_mirror_prism">Spiegelprisma</string>
     <string name="ach_hint_free_streak_5_title">Reiner Taktiker</string>
     <string name="ach_hint_free_streak_5_desc">Gewinne 5 gewertete Partien in Folge ohne Hinweise.</string>

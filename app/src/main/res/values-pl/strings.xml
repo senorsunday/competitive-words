@@ -913,9 +913,11 @@
     <string name="match_hint_anchor_suggestion">Spróbuj ułożyć %1$s od wiersza %2$d, kol. %3$d</string>
     <string name="match_hint_reveal_btn">Pokaż ruch</string>
     <string name="match_hint_elo_frozen_note">Użyto podpowiedzi — ranking Elo nie zmieni się w tej partii</string>
+    <string name="match_hint_no_achievements_note">Użyto podpowiedzi — ta partia nie liczy się do Elo ani osiągnięć</string>
     <string name="match_hints_unrated_badge">Podpowiedzi • Bez Elo</string>
     <string name="history_unrated_hints_badge">Podpowiedzi • Bez Elo</string>
     <string name="match_summary_hints_unrated">W tej partii użyto podpowiedzi — Twój ranking Elo pozostał bez zmian.</string>
+    <string name="match_summary_hints_no_achievements">Skorzystano z podpowiedzi w tej partii — Twój ranking Elo i osiągnięcia pozostały bez zmian.</string>
     <string name="match_popup_palindrome">PALINDROM ×3! %1$s (+%2$d)</string>
     <string name="match_popup_bidirectional">PARA LUSTRZANA ×2! %1$s (+%2$d)</string>
     <string name="match_coach_house_bonus_tag">Premia lustrzana / palindrom</string>
@@ -929,8 +931,8 @@
     <string name="guide_four_way_title">4 kierunki i zasady domowe</string>
     <string name="guide_four_way_body">Włącz kierunek W lewo (←) lub W górę (↑) w Własnych zasadach lub trybie Lustra i palindromy, aby układać słowa w czterech kierunkach. Gdy aktywne są dwa przeciwne kierunki, słowa poprawne w obie strony liczą się podwójnie (↔×2), a palindromy potrójnie (×3).</string>
     <string name="guide_modes_rating_title">Tryby gry, podpowiedzi i Elo</string>
-    <string name="guide_modes_rating_body">Graj natychmiast offline z SI, w Solitaire lub na jednym urządzeniu, albo zaloguj się przez Google do gier online i kopii w chmurze. Trener podpowiedzi pomaga w nauce i automatycznie wyłącza zmianę Elo dla tej partii.</string>
-    <string name="guide_modes_rating_body_no_cloud">Graj natychmiast offline z SI, w Solitaire lub na jednym urządzeniu, albo ze znajomymi przez Wi-Fi, połączenie w pobliżu lub kod pokoju relay. Trener podpowiedzi pomaga w nauce i automatycznie wyłącza zmianę Elo dla tej partii.</string>
+    <string name="guide_modes_rating_body">Graj natychmiast offline z SI, w Solitaire lub na jednym urządzeniu, albo zaloguj się przez Google do gier online i kopii w chmurze. Trener podpowiedzi pomaga w nauce i automatycznie wyłącza zmianę Elo dla tej partii. Jeśli skorzystasz z podpowiedzi, partia nie liczy się też do Twoich osiągnięć.</string>
+    <string name="guide_modes_rating_body_no_cloud">Graj natychmiast offline z SI, w Solitaire lub na jednym urządzeniu, albo ze znajomymi przez Wi-Fi, połączenie w pobliżu lub kod pokoju relay. Trener podpowiedzi pomaga w nauce i automatycznie wyłącza zmianę Elo dla tej partii. Jeśli skorzystasz z podpowiedzi, partia nie liczy się też do Twoich osiągnięć.</string>
     <string name="theme_board_mirror_prism">Lustrzany pryzmat</string>
     <string name="ach_hint_free_streak_5_title">Czysty taktyk</string>
     <string name="ach_hint_free_streak_5_desc">Wygraj 5 partii rankingowych z rzędu bez użycia podpowiedzi.</string>

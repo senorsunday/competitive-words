@@ -913,9 +913,11 @@
     <string name="match_hint_anchor_suggestion">Try building %1$s from Row %2$d, Col %3$d</string>
     <string name="match_hint_reveal_btn">Reveal Move</string>
     <string name="match_hint_elo_frozen_note">Hints used — Elo rating unchanged for this match</string>
+    <string name="match_hint_no_achievements_note">Hints used — no Elo or achievement progress for this match</string>
     <string name="match_hints_unrated_badge">Hints • Unrated</string>
     <string name="history_unrated_hints_badge">Hints • Unrated</string>
     <string name="match_summary_hints_unrated">Hints were used in this match — your Elo rating was unchanged.</string>
+    <string name="match_summary_hints_no_achievements">You used hints in this match — your Elo rating and achievements didn\'t change.</string>
     <string name="match_popup_palindrome">PALINDROME ×3! %1$s (+%2$d)</string>
     <string name="match_popup_bidirectional">MIRROR PAIR ×2! %1$s (+%2$d)</string>
     <string name="match_coach_house_bonus_tag">Mirror / Palindrome Bonus</string>
@@ -929,8 +931,8 @@
     <string name="guide_four_way_title">4-Way Directions &amp; House Rules</string>
     <string name="guide_four_way_body">Enable Left (←) or Up (↑) in Custom Rulesets or the Mirror &amp; Palindromes preset to build words in up to four directions. When opposite directions are both active, you can score double (↔×2) for words valid forward and backward (like STAR / RATS) and triple (×3) for palindromes (like RADAR).</string>
     <string name="guide_modes_rating_title">Play Modes, Hints &amp; Elo Ratings</string>
-    <string name="guide_modes_rating_body">Play instantly offline against AI, Solitaire, or Pass &amp; Play — or sign in with Google for Online Cloud Matches and backup sync. Using the in-match Hint Coach is great for learning and automatically keeps that match unrated so your Elo stays fair.</string>
-    <string name="guide_modes_rating_body_no_cloud">Play instantly offline against AI, Solitaire, or Pass &amp; Play, or meet friends over Wi-Fi, Nearby, or a Relay Room Code. Using the in-match Hint Coach is great for learning and automatically keeps that match unrated so your Elo stays fair.</string>
+    <string name="guide_modes_rating_body">Play instantly offline against AI, Solitaire, or Pass &amp; Play — or sign in with Google for Online Cloud Matches and backup sync. Using the in-match Hint Coach is great for learning and automatically keeps that match unrated so your Elo stays fair. If you take a hint, that match doesn’t count toward your achievements either.</string>
+    <string name="guide_modes_rating_body_no_cloud">Play instantly offline against AI, Solitaire, or Pass &amp; Play, or meet friends over Wi-Fi, Nearby, or a Relay Room Code. Using the in-match Hint Coach is great for learning and automatically keeps that match unrated so your Elo stays fair. If you take a hint, that match doesn’t count toward your achievements either.</string>
     <string name="theme_board_mirror_prism">Mirror Prism</string>
     <string name="ach_hint_free_streak_5_title">Pure Tactician</string>
     <string name="ach_hint_free_streak_5_desc">Win 5 rated matches in a row without using any hints.</string>
