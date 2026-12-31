@@ -79,7 +79,7 @@ class StatsFromHistoryRobolectricTest {
         })
 
         val restored = AppTestFixtures.tempStorageRepo()
-        restored.importBackupJson(backup.toString()).getOrThrow()
+        val _ = restored.importBackupJson(backup.toString()).getOrThrow()
         assertEquals(1_001, restored.loadHistory().size)
     }
 

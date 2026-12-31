@@ -12,8 +12,10 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Suppress Node 24 [DEP0040] punycode deprecation warnings emitted by transitive action dependencies.
-  NODE_OPTIONS: --no-deprecation
+  # actions/checkout runs "git init", which prints a hint about the default branch name unless one is set.
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
 
 jobs:
   # A push to a branch that already has an open pull request is built by the
@@ -160,10 +162,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           cache-provider: basic
-          cache-read-only: ${{ github.event.pull_request.head.repo.fork == true }}
+          # The core job saves this cache for every job. A second save under the same name fails with a warning.
+          cache-read-only: true
 
       - name: Cache Kotlin/Wasm toolchains (Node, Yarn, Binaryen)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.gradle/nodejs
@@ -177,7 +180,7 @@ jobs:
         run: ./gradlew :web:wasmJsBrowserDistribution --max-workers=$(nproc) -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx3g -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace
 
       - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 
@@ -210,10 +213,11 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      # "yes" always ends with a broken-pipe message once sdkmanager has its answers, so its errors are dropped.
       - name: Accept Android SDK licenses
         run: |
           if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+            yes 2> /dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           fi
 
       - name: Prepare debug keystore & Gradle wrapper
@@ -294,10 +298,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           cache-provider: basic
-          cache-read-only: ${{ github.event.pull_request.head.repo.fork == true }}
+          # The core job saves this cache for every job. A second save under the same name fails with a warning.
+          cache-read-only: true
 
       - name: Cache Robolectric Android SDK jars
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.m2/repository/org/robolectric
           key: robolectric-sdk-api36-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
@@ -406,12 +411,12 @@ jobs:
           java-version: "25" # firebase-tools needs Java 25+ for the emulator
 
       - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 
       - name: Cache npm and Firestore Emulator
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.npm
@@ -421,8 +426,8 @@ jobs:
             firestore-rules-tools-${{ runner.os }}-
 
       - name: Install Firebase CLI & Rules Unit Testing SDK
-        run: |
-          npm install --no-save @firebase/rules-unit-testing firebase-tools
+        # --loglevel=error: npm warns about old packages that only firebase-tools itself can replace.
+        run: npm install --no-save --loglevel=error @firebase/rules-unit-testing firebase-tools
 
       - name: Run Firestore Security Rules Test Suite
         run: |

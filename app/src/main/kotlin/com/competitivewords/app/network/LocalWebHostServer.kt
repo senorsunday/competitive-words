@@ -1419,7 +1419,7 @@ private class DeadlineInputStream(
         if (remaining <= 0) {
             throw java.net.SocketTimeoutException("Request read deadline exceeded")
         }
-        socket?.let { runCatching { it.soTimeout = remaining.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt() } }
+        socket?.let { val _ = runCatching { it.soTimeout = remaining.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt() } }
     }
 
     override fun read(): Int {

@@ -3,8 +3,13 @@ const {
   assertFails,
   assertSucceeds,
 } = require("@firebase/rules-unit-testing");
+const { setLogLevel } = require("firebase/firestore");
 const { test, before, after, beforeEach } = require("node:test");
 const fs = require("node:fs");
+
+// These tests make the rules refuse writes on purpose, and the client logs a warning for each refusal.
+// assertFails checks the refusals, so only log errors.
+setLogLevel("error");
 
 let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";

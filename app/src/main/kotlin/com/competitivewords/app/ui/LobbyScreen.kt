@@ -149,7 +149,7 @@ fun LobbyScreen(
     LaunchedEffect(uiState.liveP2pMatchId, activeMatchId) {
         if (activeMatchId != null &&
             activeMatchId == uiState.liveP2pMatchId &&
-            uiState.activeMatch?.status != MatchStatus.FINISHED &&
+            uiState.activeMatch.status != MatchStatus.FINISHED &&
             navigatedToOnlineMatchId != activeMatchId
         ) {
             navigatedToOnlineMatchId = activeMatchId

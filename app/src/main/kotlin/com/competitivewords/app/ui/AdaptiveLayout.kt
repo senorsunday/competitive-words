@@ -98,7 +98,7 @@ fun rememberSeparatingVerticalHinge(): Rect? {
     val activity = remember(context) { context.findActivity() }
     val hinge by produceState<Rect?>(initialValue = null, activity) {
         if (activity == null) return@produceState
-        runCatching {
+        val _ = runCatching {
             WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).collect { info ->
                 value = info.displayFeatures
                     .filterIsInstance<FoldingFeature>()

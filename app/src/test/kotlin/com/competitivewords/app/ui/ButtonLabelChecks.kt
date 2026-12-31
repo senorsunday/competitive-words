@@ -17,7 +17,7 @@ private val buttonOrChipLabel = SemanticsMatcher.keyIsDefined(SemanticsActions.G
 internal fun ComposeContentTestRule.labelLayouts(): List<TextLayoutResult> =
     onAllNodes(buttonOrChipLabel, useUnmergedTree = true).fetchSemanticsNodes().map { node ->
         val results = mutableListOf<TextLayoutResult>()
-        node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(results)
+        check(node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(results))
         results.single()
     }
 
