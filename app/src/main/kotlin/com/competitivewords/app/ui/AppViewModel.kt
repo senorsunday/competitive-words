@@ -1111,7 +1111,7 @@ class AppViewModel(
             postStatus(res().getString(R.string.settings_signaling_url_save_failed))
             return false
         }
-        _uiState.value = _uiState.value.copy(networkSettings = settings)
+        _uiState.update { it.copy(networkSettings = settings) }
         return true
     }
 
@@ -1587,13 +1587,16 @@ class AppViewModel(
         }
         viewModelScope.launch(Dispatchers.IO) {
             wasmBundleRepo.deleteBundle()
-            _uiState.value = _uiState.value.copy(
-                wasmBundleStatus = WasmBundleStatus(),
-                wasmBundleDownloading = false,
-                wasmBundleProgressText = null,
-                wasmBundleError = null,
-                statusMessage = res().getString(R.string.wasm_host_deleted)
-            )
+            // Off the main thread: a plain copy could undo a setting changed while the files were deleted.
+            _uiState.update {
+                it.copy(
+                    wasmBundleStatus = WasmBundleStatus(),
+                    wasmBundleDownloading = false,
+                    wasmBundleProgressText = null,
+                    wasmBundleError = null,
+                    statusMessage = res().getString(R.string.wasm_host_deleted)
+                )
+            }
         }
     }
 
