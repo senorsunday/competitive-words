@@ -22,7 +22,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.competitivewords.app.R
@@ -329,8 +328,11 @@ fun ReplayExportDialog(
             )
         },
         text = {
+            val scrollState = rememberScrollState()
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier
+                    .fadeWhileMoreBelow(scrollState, AlertDialogDefaults.containerColor)
+                    .verticalScroll(scrollState),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
@@ -347,10 +349,7 @@ fun ReplayExportDialog(
                     color = MaterialTheme.colorScheme.primary
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                SideBySideOrStacked {
                     FilledTonalButton(
                         enabled = !busyWork,
                         onClick = {
@@ -363,27 +362,29 @@ fun ReplayExportDialog(
                                 showSaveFeedback(res)
                             }
                         },
+                        shape = ExportButtonShape,
+                        contentPadding = ExportButtonPadding,
                         modifier = Modifier
-                            .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("replay_save_card_png_btn")
                     ) {
                         Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(tr(R.string.export_save_board_png_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.export_save_board_png_btn))
                     }
                     if (canExportReplay) {
                         FilledTonalButton(
                             enabled = !busyWork,
                             onClick = { showGifOptionsDialog = true },
+                            shape = ExportButtonShape,
+                            contentPadding = ExportButtonPadding,
                             modifier = Modifier
-                                .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("replay_save_gif_btn")
                         ) {
                             Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr(R.string.export_save_gif_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.export_save_gif_btn))
                         }
                     }
                 }
@@ -401,6 +402,8 @@ fun ReplayExportDialog(
                                 showSaveFeedback(result)
                             }
                         },
+                        shape = ExportButtonShape,
+                        contentPadding = ExportButtonPadding,
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
@@ -408,14 +411,11 @@ fun ReplayExportDialog(
                     ) {
                         Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(tr(R.string.export_save_html_replay_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.export_save_html_replay_btn))
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                SideBySideOrStacked(spacing = 6.dp) {
                     OutlinedButton(
                         enabled = !busyWork,
                         onClick = {
@@ -428,13 +428,13 @@ fun ReplayExportDialog(
                                 showSaveFeedback(result)
                             }
                         },
+                        shape = ExportButtonShape,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                         modifier = Modifier
-                            .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("replay_save_txt_btn")
                     ) {
-                        Text(tr(R.string.export_save_txt_short), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.export_save_txt_short))
                     }
                     OutlinedButton(
                         enabled = !busyWork,
@@ -448,13 +448,13 @@ fun ReplayExportDialog(
                                 showSaveFeedback(result)
                             }
                         },
+                        shape = ExportButtonShape,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                         modifier = Modifier
-                            .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("replay_save_csv_btn")
                     ) {
-                        Text(tr(R.string.export_save_csv_short), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.export_save_csv_short))
                     }
                     OutlinedButton(
                         enabled = !busyWork,
@@ -468,13 +468,13 @@ fun ReplayExportDialog(
                                 showSaveFeedback(result)
                             }
                         },
+                        shape = ExportButtonShape,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                         modifier = Modifier
-                            .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("replay_save_json_btn")
                     ) {
-                        Text(tr(R.string.export_save_json_short), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.export_save_json_short))
                     }
                 }
 
@@ -490,6 +490,8 @@ fun ReplayExportDialog(
                     FilledTonalButton(
                         enabled = !busyWork,
                         onClick = { showWordSearchDialog = true },
+                        shape = ExportButtonShape,
+                        contentPadding = ExportButtonPadding,
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
@@ -497,11 +499,13 @@ fun ReplayExportDialog(
                     ) {
                         Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(tr(R.string.replay_export_word_search_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.replay_export_word_search_btn))
                     }
                     FilledTonalButton(
                         enabled = !busyWork,
                         onClick = { showCrosswordDialog = true },
+                        shape = ExportButtonShape,
+                        contentPadding = ExportButtonPadding,
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
@@ -509,7 +513,7 @@ fun ReplayExportDialog(
                     ) {
                         Icon(AppIcons.Spellcheck, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(tr(R.string.replay_export_crossword_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.replay_export_crossword_btn))
                     }
                 }
 
@@ -526,6 +530,8 @@ fun ReplayExportDialog(
                     Button(
                         enabled = !busyWork,
                         onClick = { showGifOptionsDialog = true },
+                        shape = ExportButtonShape,
+                        contentPadding = ExportButtonPadding,
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
@@ -533,7 +539,7 @@ fun ReplayExportDialog(
                     ) {
                         Icon(AppIcons.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(tr(R.string.replay_export_gif_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.replay_export_gif_btn))
                     }
 
                     FilledTonalButton(
@@ -548,6 +554,8 @@ fun ReplayExportDialog(
                                 if (started) onDismiss() else showExportFailed()
                             }
                         },
+                        shape = ExportButtonShape,
+                        contentPadding = ExportButtonPadding,
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
@@ -555,7 +563,7 @@ fun ReplayExportDialog(
                     ) {
                         Icon(AppIcons.Language, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(tr(R.string.replay_export_html_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.replay_export_html_btn))
                     }
                 }
 
@@ -572,6 +580,8 @@ fun ReplayExportDialog(
                             showExportFailed()
                         }
                     },
+                    shape = ExportButtonShape,
+                    contentPadding = ExportButtonPadding,
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp)
@@ -579,14 +589,11 @@ fun ReplayExportDialog(
                 ) {
                     Icon(AppIcons.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(tr(R.string.share_card_image_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FullButtonLabel(tr(R.string.share_card_image_btn))
                 }
 
                 // Share Rich Text Report + Copy Text Report
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                SideBySideOrStacked {
                     OutlinedButton(
                         enabled = !busyWork,
                         onClick = {
@@ -599,14 +606,15 @@ fun ReplayExportDialog(
                                 showExportFailed()
                             }
                         },
+                        shape = ExportButtonShape,
+                        contentPadding = ExportButtonPadding,
                         modifier = Modifier
-                            .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("replay_share_text_report_btn")
                     ) {
                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(tr(R.string.replay_export_text_summary_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.replay_export_text_summary_btn))
                     }
                     OutlinedButton(
                         enabled = !busyWork,
@@ -618,14 +626,15 @@ fun ReplayExportDialog(
                                 Toast.LENGTH_SHORT
                             ).show()
                         },
+                        shape = ExportButtonShape,
+                        contentPadding = ExportButtonPadding,
                         modifier = Modifier
-                            .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("replay_copy_text_report_btn")
                     ) {
                         Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(tr(R.string.export_copy_report_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.export_copy_report_btn))
                     }
                 }
 
@@ -636,10 +645,7 @@ fun ReplayExportDialog(
                         compact = true,
                         tagPrefix = "replay_dialog_link_format"
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    SideBySideOrStacked {
                         OutlinedButton(
                             enabled = !busyWork,
                             onClick = {
@@ -650,14 +656,15 @@ fun ReplayExportDialog(
                                 )
                                 if (started) onDismiss() else showExportFailed()
                             },
+                            shape = ExportButtonShape,
+                            contentPadding = ExportButtonPadding,
                             modifier = Modifier
-                                .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("replay_export_code_share_btn")
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr(R.string.replay_export_code_share_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.replay_export_code_share_btn))
                         }
                         OutlinedButton(
                             enabled = !busyWork,
@@ -675,14 +682,15 @@ fun ReplayExportDialog(
                                     showExportFailed()
                                 }
                             },
+                            shape = ExportButtonShape,
+                            contentPadding = ExportButtonPadding,
                             modifier = Modifier
-                                .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("replay_export_copy_code_btn")
                         ) {
                             Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr(R.string.replay_export_copy_code_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.replay_export_copy_code_btn))
                         }
                     }
                 }

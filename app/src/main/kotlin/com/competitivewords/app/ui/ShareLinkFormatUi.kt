@@ -7,7 +7,6 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.competitivewords.app.R
 import com.competitivewords.core.util.ShareLinkFormat
@@ -42,37 +41,20 @@ fun ShareLinkFormatSelector(
             style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        SideBySideOrStacked {
             FilterChip(
                 selected = !useWebRedirect,
                 onClick = { onToggle(false) },
-                label = {
-                    Text(
-                        tr(R.string.share_link_format_direct),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
+                label = { Text(tr(R.string.share_link_format_direct), Modifier.padding(vertical = 4.dp)) },
                 modifier = Modifier
-                    .weight(1f)
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("${tagPrefix}_direct_chip")
             )
             FilterChip(
                 selected = useWebRedirect,
                 onClick = { onToggle(true) },
-                label = {
-                    Text(
-                        tr(R.string.share_link_format_web),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
+                label = { Text(tr(R.string.share_link_format_web), Modifier.padding(vertical = 4.dp)) },
                 modifier = Modifier
-                    .weight(1f)
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("${tagPrefix}_web_chip")
             )

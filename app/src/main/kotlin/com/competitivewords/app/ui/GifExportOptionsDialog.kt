@@ -131,7 +131,7 @@ fun GifExportOptionsDialog(
                             selected = heatmapMode == mode,
                             enabled = !busy,
                             onClick = { heatmapMode = mode },
-                            label = { Text(tr(labelRes), maxLines = 1) },
+                            label = { Text(tr(labelRes)) },
                             modifier = Modifier.testTag("gif_heatmap_${mode.name.lowercase()}")
                         )
                     }
@@ -157,7 +157,7 @@ fun GifExportOptionsDialog(
                             selected = highlightMode == mode,
                             enabled = !busy,
                             onClick = { highlightMode = mode },
-                            label = { Text(tr(labelRes), maxLines = 1) },
+                            label = { Text(tr(labelRes)) },
                             modifier = Modifier.testTag("gif_highlight_${mode.name.lowercase()}")
                         )
                     }
@@ -184,10 +184,7 @@ fun GifExportOptionsDialog(
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                SideBySideOrStacked(spacing = 6.dp) {
                     listOf(
                         ReplayGifExporter.GifSizePreset.COMPACT to R.string.gif_opt_size_small,
                         ReplayGifExporter.GifSizePreset.STANDARD to R.string.gif_opt_size_medium,
@@ -197,8 +194,8 @@ fun GifExportOptionsDialog(
                             selected = sizePreset == preset,
                             enabled = !busy,
                             onClick = { sizePreset = preset },
-                            label = { Text(tr(labelRes), maxLines = 1) },
-                            modifier = Modifier.weight(1f).testTag("gif_size_${preset.name.lowercase()}")
+                            label = { Text(tr(labelRes)) },
+                            modifier = Modifier.testTag("gif_size_${preset.name.lowercase()}")
                         )
                     }
                 }
@@ -208,9 +205,9 @@ fun GifExportOptionsDialog(
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(
                         600 to "0.6s",
@@ -222,8 +219,8 @@ fun GifExportOptionsDialog(
                             selected = frameDelayMs == ms,
                             enabled = !busy,
                             onClick = { frameDelayMs = ms },
-                            label = { Text(label, maxLines = 1) },
-                            modifier = Modifier.weight(1f).testTag("gif_speed_$ms")
+                            label = { Text(label) },
+                            modifier = Modifier.testTag("gif_speed_$ms")
                         )
                     }
                 }
@@ -370,10 +367,7 @@ fun GifExportOptionsDialog(
                         Text(tr(R.string.replay_export_gif_generating), fontWeight = FontWeight.Medium)
                     }
                 } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    SideBySideOrStacked {
                         FilledTonalButton(
                             onClick = {
                                 busy = true
@@ -411,14 +405,15 @@ fun GifExportOptionsDialog(
                                     }
                                 }
                             },
+                            shape = ExportButtonShape,
+                            contentPadding = ExportButtonPadding,
                             modifier = Modifier
-                                .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("gif_studio_save_btn")
                         ) {
                             Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr(R.string.gif_studio_save_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.gif_studio_save_btn))
                         }
                         Button(
                             onClick = {
@@ -447,14 +442,15 @@ fun GifExportOptionsDialog(
                                     }
                                 }
                             },
+                            shape = ExportButtonShape,
+                            contentPadding = ExportButtonPadding,
                             modifier = Modifier
-                                .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("gif_studio_share_btn")
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr(R.string.gif_studio_share_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.gif_studio_share_btn))
                         }
                     }
                 }
