@@ -356,17 +356,16 @@ fun FinishedMatchBoardScreen(
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            shape = FullLabelShape,
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("replay_branch_from_here_btn")
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(
+                            FullButtonLabel(
                                 tr(R.string.replay_branch_from_here_btn),
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                style = MaterialTheme.typography.labelMedium
                             )
                         }
                     }
@@ -711,7 +710,7 @@ fun FinishedMatchBoardScreen(
                                         onClick = { showMomentumSheet = !showMomentumSheet },
                                         modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("replay_momentum_toggle_btn")
                                     ) {
-                                        Text(tr(R.string.replay_momentum_title), maxLines = 1)
+                                        FullButtonLabel(tr(R.string.replay_momentum_title))
                                     }
                                 }
                                 if (entry.missedPlays.isNotEmpty()) {

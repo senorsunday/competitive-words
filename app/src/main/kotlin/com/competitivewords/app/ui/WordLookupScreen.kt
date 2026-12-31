@@ -126,11 +126,7 @@ fun WordLookupScreen(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
                     text = {
-                        Text(
-                            tr(R.string.practice_tab_lookup),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Text(tr(R.string.practice_tab_lookup))
                     },
                     modifier = Modifier.testTag("lookup_tab_search")
                 )
@@ -138,11 +134,7 @@ fun WordLookupScreen(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
                     text = {
-                        Text(
-                            "${tr(R.string.wordbank_title)} (${uiState.wordBank.size})",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Text("${tr(R.string.wordbank_title)} (${uiState.wordBank.size})")
                     },
                     modifier = Modifier.testTag("lookup_tab_wordbank")
                 )

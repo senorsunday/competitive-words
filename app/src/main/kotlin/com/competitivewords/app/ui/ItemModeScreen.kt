@@ -762,16 +762,16 @@ fun ItemModeScreen(
                             containerColor = MaterialTheme.colorScheme.errorContainer,
                             contentColor = MaterialTheme.colorScheme.onErrorContainer
                         ),
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 44.dp)
                             .testTag("item_free_swap_banned_btn")
                     ) {
-                        Text(
+                        FullButtonLabel(
                             tr(R.string.item_free_swap_banned_btn),
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
@@ -984,15 +984,17 @@ fun ItemModeScreen(
                 if (swapMode) {
                     val maxSwappable = session.tileBag.size
                     val swapCount = selectedSwapIds.size
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SideBySideOrStacked {
                         OutlinedButton(
                             onClick = {
                                 swapMode = false
                                 selectedSwapIds = emptySet()
                             },
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionBtnSize)
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = actionBtnSize)
                         ) {
-                            Text(tr(R.string.action_cancel), maxLines = 1)
+                            FullButtonLabel(tr(R.string.action_cancel))
                         }
                         Button(
                             onClick = {
@@ -1005,9 +1007,11 @@ fun ItemModeScreen(
                                 }
                             },
                             enabled = swapCount in 1..maxSwappable && !busy,
-                            modifier = Modifier.weight(1.3f).defaultMinSize(minHeight = actionBtnSize).testTag("item_confirm_swap_btn")
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = actionBtnSize).testTag("item_confirm_swap_btn")
                         ) {
-                            Text(tr(R.string.gb_swap_confirm_btn, swapCount), maxLines = 1)
+                            FullButtonLabel(tr(R.string.gb_swap_confirm_btn, swapCount))
                         }
                     }
                 } else {
@@ -1075,29 +1079,15 @@ fun ItemModeScreen(
                             viewModel.submitItemModePlay()
                         }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (a11y.leftHandedControls) {
-                            Button(
-                                onClick = onItemPlayClick,
-                                enabled = isHumanTurn && preview is MatchEngine.MovePreviewResult.Valid && !busy,
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionBtnSize).testTag("item_play_btn")
-                            ) {
-                                Text(tr(R.string.gb_play_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            ItemSecondaryActions()
-                        } else {
-                            ItemSecondaryActions()
-                            Button(
-                                onClick = onItemPlayClick,
-                                enabled = isHumanTurn && preview is MatchEngine.MovePreviewResult.Valid && !busy,
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionBtnSize).testTag("item_play_btn")
-                            ) {
-                                Text(tr(R.string.gb_play_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
+                    MainButtonRow(mainFirst = a11y.leftHandedControls, otherButtons = { ItemSecondaryActions() }) {
+                        Button(
+                            onClick = onItemPlayClick,
+                            enabled = isHumanTurn && preview is MatchEngine.MovePreviewResult.Valid && !busy,
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = actionBtnSize).testTag("item_play_btn")
+                        ) {
+                            FullButtonLabel(tr(R.string.gb_play_btn))
                         }
                     }
                 }
@@ -1604,19 +1594,18 @@ private fun ItemMenuLauncherBar(
                         MaterialTheme.colorScheme.error
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    }
                 )
             }
             FilledTonalButton(
                 onClick = onOpenMenu,
+                shape = FullLabelShape,
+                contentPadding = FullLabelPadding,
                 modifier = Modifier.defaultMinSize(minHeight = 44.dp)
             ) {
-                Text(
+                FullButtonLabel(
                     text = tr(R.string.item_menu_open_short),
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
+                    fontWeight = FontWeight.Bold
                 )
             }
         }

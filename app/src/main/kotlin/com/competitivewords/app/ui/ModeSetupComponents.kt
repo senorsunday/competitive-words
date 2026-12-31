@@ -27,14 +27,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -50,7 +46,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.competitivewords.app.R
 import com.competitivewords.core.model.PlayerSeat
@@ -112,16 +107,12 @@ internal fun ModeLauncherCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    fontWeight = FontWeight.ExtraBold
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Icon(
@@ -267,7 +258,6 @@ internal data class ModeSetupTabOption<T>(
  * Unified top-level play-format segmented switcher placed directly beneath the hero card
  * on every mode setup screen.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun <T> ModeSetupPlayModeTabs(
     options: List<ModeSetupTabOption<T>>,
@@ -277,30 +267,14 @@ internal fun <T> ModeSetupPlayModeTabs(
     rowTestTag: String? = null,
     modifier: Modifier = Modifier
 ) {
-    SingleChoiceSegmentedButtonRow(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(if (rowTestTag != null) Modifier.testTag(rowTestTag) else Modifier)
-    ) {
-        options.forEachIndexed { idx, option ->
-            val isSelected = selected == option.value
-            SegmentedButton(
-                selected = isSelected,
-                onClick = { if (!locked) onSelect(option.value) },
-                enabled = !locked || isSelected,
-                shape = SegmentedButtonDefaults.itemShape(index = idx, count = options.size),
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag(option.testTag)
-            ) {
-                Text(
-                    text = option.label,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
+    SingleChoiceButtons(
+        options = options.map { option ->
+            SingleChoiceOption(option.value, option.label, option.testTag, enabled = !locked || option.value == selected)
+        },
+        selected = selected,
+        onSelect = { if (!locked) onSelect(it) },
+        modifier = if (rowTestTag != null) modifier.testTag(rowTestTag) else modifier
+    )
 }
 
 /**
@@ -384,23 +358,13 @@ internal fun <T> ModeSetupChipRow(
     modifier: Modifier = Modifier
 ) {
     if (equalWidth) {
-        Row(
-            modifier = modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        SideBySideOrStacked(modifier) {
             options.forEach { option ->
                 FilterChip(
                     selected = selected == option.value,
                     onClick = { onSelect(option.value) },
-                    label = {
-                        Text(
-                            text = option.label,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
+                    label = { ChipLabel(option.label) },
                     modifier = Modifier
-                        .weight(1f)
                         .defaultMinSize(minHeight = 48.dp)
                         .then(if (option.testTag != null) Modifier.testTag(option.testTag) else Modifier)
                 )
@@ -416,7 +380,7 @@ internal fun <T> ModeSetupChipRow(
                 FilterChip(
                     selected = selected == option.value,
                     onClick = { onSelect(option.value) },
-                    label = { Text(option.label) },
+                    label = { ChipLabel(option.label) },
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
                         .then(if (option.testTag != null) Modifier.testTag(option.testTag) else Modifier)
@@ -684,6 +648,8 @@ internal fun ModeMultiplayerLobbyCard(
             Button(
                 onClick = onOpenLobby,
                 enabled = enabled,
+                shape = FullLabelShape,
+                contentPadding = FullLabelPadding,
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 52.dp)
@@ -695,12 +661,10 @@ internal fun ModeMultiplayerLobbyCard(
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(
+                FullButtonLabel(
                     text = tr(R.string.mode_setup_mp_open_lobby_btn),
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    fontWeight = FontWeight.ExtraBold
                 )
             }
         }
@@ -723,6 +687,8 @@ internal fun ModeSetupPrimaryActionButton(
     Button(
         onClick = onClick,
         enabled = enabled && !busy,
+        shape = FullLabelShape,
+        contentPadding = FullLabelPadding,
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
@@ -740,12 +706,10 @@ internal fun ModeSetupPrimaryActionButton(
                 modifier = Modifier.size(20.dp)
             )
             Spacer(Modifier.width(8.dp))
-            Text(
+            FullButtonLabel(
                 text = text,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                fontWeight = FontWeight.ExtraBold
             )
         }
     }

@@ -221,11 +221,7 @@ fun PracticeToolsScreen(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
                     text = {
-                        Text(
-                            tr(R.string.practice_tab_drill),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Text(tr(R.string.practice_tab_drill))
                     },
                     modifier = Modifier.testTag("practice_tab_drill")
                 )
@@ -233,11 +229,7 @@ fun PracticeToolsScreen(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
                     text = {
-                        Text(
-                            tr(R.string.practice_tab_coach_lab),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Text(tr(R.string.practice_tab_coach_lab))
                     },
                     modifier = Modifier.testTag("practice_tab_coach_lab")
                 )

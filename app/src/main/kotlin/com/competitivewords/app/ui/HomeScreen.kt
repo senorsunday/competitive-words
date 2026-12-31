@@ -334,9 +334,7 @@ fun HomeScreen(
                             )
                             Text(
                                 quickPlaySummaryText(uiState, viewModel),
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                style = MaterialTheme.typography.bodySmall
                             )
                         }
                     }
@@ -790,13 +788,11 @@ fun HomeScreen(
                                     onResumeMatch()
                                 }
                             },
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
                             modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
                         ) {
-                            Text(
-                                if (dailyDoneToday) tr(R.string.home_daily_done_btn) else tr(R.string.home_daily_play_btn),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            FullButtonLabel(if (dailyDoneToday) tr(R.string.home_daily_done_btn) else tr(R.string.home_daily_play_btn))
                         }
                     }
                 }
@@ -861,10 +857,7 @@ fun HomeScreen(
                 testTag = "home_practice_section",
                 icon = AppIcons.School
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                SideBySideOrStacked {
                     DailyChallengeActionButton(
                         icon = AppIcons.Style,
                         label = if (clearBagBestTurns > 0) {
@@ -876,7 +869,6 @@ fun HomeScreen(
                         },
                         testTag = "home_clear_bag_btn",
                         onClick = onOpenClearBag,
-                        modifier = Modifier.weight(1f),
                         iconSize = 16.dp
                     )
                     DailyChallengeActionButton(
@@ -888,14 +880,10 @@ fun HomeScreen(
                         },
                         testTag = "home_speed_blitz_btn",
                         onClick = onOpenSpeedBlitz,
-                        modifier = Modifier.weight(1f),
                         iconSize = 16.dp
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                SideBySideOrStacked {
                     OutlinedButton(
                         onClick = {
                             launchNewGame {
@@ -903,30 +891,28 @@ fun HomeScreen(
                                 onResumeMatch()
                             }
                         },
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text(
-                            tr(R.string.home_solitaire_btn),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        FullButtonLabel(tr(R.string.home_solitaire_btn))
                     }
                     OutlinedButton(
                         onClick = {
                             viewModel.openDuplicate(currentAiTier)
                             onOpenDuplicate()
                         },
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text(
-                            tr(R.string.dup_home_btn),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        FullButtonLabel(tr(R.string.dup_home_btn))
                     }
                 }
                 FilledTonalButton(
                     onClick = onOpenPractice,
+                    shape = FullLabelShape,
+                    contentPadding = FullLabelPadding,
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp)
@@ -934,7 +920,7 @@ fun HomeScreen(
                 ) {
                     Icon(AppIcons.School, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(tr(R.string.practice_tools_home_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FullButtonLabel(tr(R.string.practice_tools_home_btn))
                 }
             }
         }
@@ -994,19 +980,14 @@ fun HomeScreen(
                             }
                         }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    SideBySideOrStacked {
                         Button(
                             onClick = { launchNewGame { onQuickPlayVsComputer(ladder.nextTargetLevel) } },
-                            modifier = Modifier.weight(1.2f).defaultMinSize(minHeight = 48.dp)
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                         ) {
-                            Text(
-                                tr(R.string.ladder_challenge_next, ladder.nextTargetLevel),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            FullButtonLabel(tr(R.string.ladder_challenge_next, ladder.nextTargetLevel))
                         }
                         FilledTonalButton(
                             onClick = {
@@ -1015,13 +996,11 @@ fun HomeScreen(
                                     onResumeMatch()
                                 }
                             },
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                         ) {
-                            Text(
-                                tr(R.string.series_best_of_3_btn),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            FullButtonLabel(tr(R.string.series_best_of_3_btn))
                         }
                     }
             }

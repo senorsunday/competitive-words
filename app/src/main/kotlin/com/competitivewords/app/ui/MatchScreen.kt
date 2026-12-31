@@ -2233,10 +2233,7 @@ fun MatchScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(seat.displayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
+                                SideBySideOrStacked(spacing = 6.dp) {
                                     listOf(
                                         SeatControlScope.THIS_DEVICE to tr(R.string.seat_scope_this_device),
                                         SeatControlScope.SAME_ROOM to tr(R.string.seat_scope_same_room),
@@ -2253,8 +2250,8 @@ fun MatchScreen(
                                                     showSeatScopeSwitchDialog = false
                                                 }
                                             },
-                                            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                            label = { ChipLabel(label) },
+                                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                         )
                                     }
                                 }

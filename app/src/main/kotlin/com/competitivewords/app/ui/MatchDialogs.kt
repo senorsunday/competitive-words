@@ -749,22 +749,14 @@ internal fun BagAndHistoryDialog(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+            SideBySideOrStacked(spacing = 6.dp) {
                 FilterChip(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
                     label = {
-                        Text(
-                            tr(R.string.match_tab_tile_bag, unseen.totalUnseen),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Text(tr(R.string.match_tab_tile_bag, unseen.totalUnseen))
                     },
                     modifier = Modifier
-                        .weight(1f)
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("match_tab_tile_bag")
                 )
@@ -772,14 +764,9 @@ internal fun BagAndHistoryDialog(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
                     label = {
-                        Text(
-                            tr(R.string.match_tab_turn_history, match.turnHistory.size),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Text(tr(R.string.match_tab_turn_history, match.turnHistory.size))
                     },
                     modifier = Modifier
-                        .weight(1f)
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("match_tab_turn_history")
                 )
@@ -787,11 +774,7 @@ internal fun BagAndHistoryDialog(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
                     label = {
-                        Text(
-                            tr(R.string.match_tab_rules),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Text(tr(R.string.match_tab_rules))
                     },
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
@@ -1344,12 +1327,14 @@ internal fun MatchSummaryDialog(
                     if (onShowScoreBreakdown != null) {
                         OutlinedButton(
                             onClick = { onShowScoreBreakdown(rankedSeats.firstOrNull()?.seatIndex ?: 0) },
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 44.dp)
                                 .testTag("match_summary_score_breakdown_btn")
                         ) {
-                            Text(tr(R.string.score_breakdown_open_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.score_breakdown_open_btn))
                         }
                     }
 
@@ -1472,10 +1457,7 @@ internal fun MatchSummaryDialog(
 
                     // Secondary share & replay actions cleanly stacked in 2-column rows
                     HorizontalDivider()
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    SideBySideOrStacked {
                         OutlinedButton(
                             onClick = {
                                 ShareCardRenderer.shareMatchStateCard(
@@ -1486,42 +1468,35 @@ internal fun MatchSummaryDialog(
                                 )
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            shape = FullLabelShape,
                             modifier = Modifier
-                                .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("match_summary_share_png_btn")
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(
+                            FullButtonLabel(
                                 tr(R.string.share_card_image_btn),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
                         OutlinedButton(
                             onClick = { showExportReplay = true },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            shape = FullLabelShape,
                             modifier = Modifier
-                                .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("match_summary_export_replay_btn")
                         ) {
                             Icon(AppIcons.PlayCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(
+                            FullButtonLabel(
                                 tr(R.string.replay_export_btn),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    SideBySideOrStacked {
                         OutlinedButton(
                             onClick = {
                                 val card = MatchShareCardFormatter.format(
@@ -1540,16 +1515,14 @@ internal fun MatchSummaryDialog(
                                 } catch (_: Throwable) {}
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            shape = FullLabelShape,
                             modifier = Modifier
-                                .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(
+                            FullButtonLabel(
                                 tr(R.string.action_share_result),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
@@ -1557,16 +1530,14 @@ internal fun MatchSummaryDialog(
                             OutlinedButton(
                                 onClick = onReplaySameTiles,
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                shape = FullLabelShape,
                                 modifier = Modifier
-                                    .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp)
                             ) {
                                 Icon(AppIcons.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text(
+                                FullButtonLabel(
                                     tr(R.string.replay_same_tiles_btn),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.labelMedium
                                 )
                             }
@@ -1580,39 +1551,28 @@ internal fun MatchSummaryDialog(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    SideBySideOrStacked {
                         if (canRematch) {
                             Button(
                                 onClick = onRematch,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                shape = FullLabelShape,
                                 modifier = Modifier
-                                    .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp)
                             ) {
                                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(
-                                    tr(R.string.match_btn_rematch),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                FullButtonLabel(tr(R.string.match_btn_rematch))
                             }
                         }
                         FilledTonalButton(
                             onClick = onInspectBoard,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            shape = FullLabelShape,
                             modifier = Modifier
-                                .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                         ) {
-                            Text(
-                                tr(R.string.match_summary_inspect_board),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            FullButtonLabel(tr(R.string.match_summary_inspect_board))
                         }
                     }
                     if (onBackToLobby != null) {

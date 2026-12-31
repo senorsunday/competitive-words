@@ -165,31 +165,30 @@ internal fun FirebaseOnlineRoomPanel(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                SideBySideOrStacked {
                     OutlinedButton(
                         onClick = { onCopyCode(activeRoom.roomCode) },
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
                         modifier = Modifier
-                            .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("copy_room_code_button")
                     ) {
                         Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(tr(R.string.fb_room_copy_code), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.fb_room_copy_code))
                     }
                     OutlinedButton(
                         onClick = { onShareCode(activeRoom.roomCode) },
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
                         modifier = Modifier
-                            .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("share_room_code_button")
                     ) {
                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(tr(R.string.action_share), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.action_share))
                     }
                 }
 

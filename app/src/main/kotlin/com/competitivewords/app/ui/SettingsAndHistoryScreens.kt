@@ -418,31 +418,30 @@ fun ProfileAndSettingsScreen(
                                             )
                                         }
                                     }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
+                                    SideBySideOrStacked {
                                         Button(
                                             onClick = { viewModel.syncCloudBackupNow(showStatus = true) },
                                             enabled = !uiState.cloudBackupSyncing,
+                                            shape = FullLabelShape,
+                                            contentPadding = FullLabelPadding,
                                             modifier = Modifier
-                                                .weight(1f)
                                                 .defaultMinSize(minHeight = 48.dp)
                                         ) {
                                             Icon(AppIcons.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
-                                            Text(tr(R.string.pgs_cloud_save_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            FullButtonLabel(tr(R.string.pgs_cloud_save_btn))
                                         }
                                         OutlinedButton(
                                             onClick = { viewModel.restoreCloudBackupNow() },
                                             enabled = !uiState.cloudBackupSyncing,
+                                            shape = FullLabelShape,
+                                            contentPadding = FullLabelPadding,
                                             modifier = Modifier
-                                                .weight(1f)
                                                 .defaultMinSize(minHeight = 48.dp)
                                         ) {
                                             Icon(AppIcons.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
-                                            Text(tr(R.string.pgs_cloud_restore_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            FullButtonLabel(tr(R.string.pgs_cloud_restore_btn))
                                         }
                                     }
                                 }
@@ -490,31 +489,34 @@ fun ProfileAndSettingsScreen(
                                 }
                             }
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
+                        SideBySideOrStacked(spacing = 10.dp) {
                             FilledTonalButton(
                                 onClick = { showBackupExportPassphraseDialog = true },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                shape = FullLabelShape,
+                                contentPadding = FullLabelPadding,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
                                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(tr(R.string.backup_export_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                FullButtonLabel(tr(R.string.backup_export_btn))
                             }
                             OutlinedButton(
                                 onClick = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                shape = FullLabelShape,
+                                contentPadding = FullLabelPadding,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
                                 Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(tr(R.string.backup_import_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                FullButtonLabel(tr(R.string.backup_import_btn))
                             }
                         }
                         OutlinedButton(
                             onClick = { showClearLocalDataDialog = true },
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp)
@@ -522,7 +524,7 @@ fun ProfileAndSettingsScreen(
                         ) {
                             Icon(AppIcons.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(tr(R.string.settings_clear_local_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.settings_clear_local_btn))
                         }
 
                         val pgs = uiState.playGamesStatus
@@ -1636,38 +1638,36 @@ fun ProfileAndSettingsScreen(
                                         )
                                     }
 
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
+                                    SideBySideOrStacked {
                                         OutlinedButton(
                                             onClick = { viewModel.downloadOrUpdateWasmBundle() },
                                             enabled = !uiState.wasmBundleDownloading,
+                                            shape = FullLabelShape,
+                                            contentPadding = FullLabelPadding,
                                             modifier = Modifier
-                                                .weight(1f)
                                                 .defaultMinSize(minHeight = 48.dp)
                                                 .testTag("settings_wasm_download_btn")
                                         ) {
                                             Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
-                                            Text(
+                                            FullButtonLabel(
                                                 if (status.isInstalled) tr(R.string.wasm_host_update_btn)
-                                                else tr(R.string.wasm_host_download_btn),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                else tr(R.string.wasm_host_download_btn)
                                             )
                                         }
                                         if (status.isInstalled) {
                                             OutlinedButton(
                                                 onClick = { viewModel.deleteWasmBundle() },
                                                 enabled = !uiState.wasmBundleDownloading,
+                                                shape = FullLabelShape,
+                                                contentPadding = FullLabelPadding,
                                                 modifier = Modifier
                                                     .defaultMinSize(minHeight = 48.dp)
                                                     .testTag("settings_wasm_delete_btn")
                                             ) {
                                                 Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.width(6.dp))
-                                                Text(tr(R.string.wasm_host_delete_btn))
+                                                FullButtonLabel(tr(R.string.wasm_host_delete_btn))
                                             }
                                         }
                                     }
@@ -1720,20 +1720,18 @@ fun ProfileAndSettingsScreen(
                                                 }
                                             }
                                             WebHostCertificateNote(uiState.wasmHostCertFingerprint)
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
+                                            SideBySideOrStacked {
                                                 OutlinedButton(
                                                     onClick = { clipboard.setText(AnnotatedString(primaryWasmUrl)) },
+                                                    shape = FullLabelShape,
+                                                    contentPadding = FullLabelPadding,
                                                     modifier = Modifier
-                                                        .weight(1f)
                                                         .defaultMinSize(minHeight = 48.dp)
                                                         .testTag("settings_wasm_copy_url_btn")
                                                 ) {
                                                     Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                                                     Spacer(Modifier.width(6.dp))
-                                                    Text(tr(R.string.action_copy_link), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    FullButtonLabel(tr(R.string.action_copy_link))
                                                 }
                                                 OutlinedButton(
                                                     onClick = {
@@ -1743,14 +1741,15 @@ fun ProfileAndSettingsScreen(
                                                         }
                                                         context.startActivity(Intent.createChooser(shareIntent, res.getString(R.string.wasm_host_share_chooser)))
                                                     },
+                                                    shape = FullLabelShape,
+                                                    contentPadding = FullLabelPadding,
                                                     modifier = Modifier
-                                                        .weight(1f)
                                                         .defaultMinSize(minHeight = 48.dp)
                                                         .testTag("settings_wasm_share_url_btn")
                                                 ) {
                                                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                                                     Spacer(Modifier.width(6.dp))
-                                                    Text(tr(R.string.action_share), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    FullButtonLabel(tr(R.string.action_share))
                                                 }
                                             }
                                             OutlinedButton(

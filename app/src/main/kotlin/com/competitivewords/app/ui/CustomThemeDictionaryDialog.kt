@@ -19,7 +19,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.competitivewords.app.R
 import com.competitivewords.core.engine.ThemeModeEngine
@@ -192,25 +191,29 @@ fun CustomThemeDictionaryDialog(
                 ) {
                     FilledTonalButton(
                         onClick = { importLauncher.launch(arrayOf("text/plain", "text/*")) },
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("custom_theme_import_txt_btn")
                     ) {
                         Icon(AppIcons.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(tr(R.string.custom_theme_import_txt_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.custom_theme_import_txt_btn))
                     }
 
                     Box {
                         OutlinedButton(
                             onClick = { showStarterMenu = true },
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("custom_theme_starter_btn")
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr(R.string.custom_theme_copy_builtin_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.custom_theme_copy_builtin_btn))
                         }
                         DropdownMenu(
                             expanded = showStarterMenu,
@@ -241,17 +244,15 @@ fun CustomThemeDictionaryDialog(
                                 clipboard.setText(AnnotatedString(parsed.words.joinToString("\n")))
                                 copiedFeedback = true
                             },
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("custom_theme_copy_words_btn")
                         ) {
                             Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(
-                                tr(if (copiedFeedback) R.string.custom_theme_copied_btn else R.string.custom_theme_copy_words_btn),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            FullButtonLabel(tr(if (copiedFeedback) R.string.custom_theme_copied_btn else R.string.custom_theme_copy_words_btn))
                         }
                     }
                 }

@@ -591,20 +591,24 @@ fun SpecialModesScreen(
                             }
                             Text(tr(R.string.territory_end_bonus_line, bonusSummary), style = MaterialTheme.typography.bodySmall)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SideBySideOrStacked {
                             OutlinedButton(
                                 onClick = { showExportDialog = true },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                shape = FullLabelShape,
+                                contentPadding = FullLabelPadding,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
                                 Icon(Icons.Default.Share, null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(tr(R.string.replay_export_dialog_title), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                FullButtonLabel(tr(R.string.replay_export_dialog_title))
                             }
                             Button(
                                 onClick = { drafts = emptyList(); viewModel.restartSpecialMode() },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                shape = FullLabelShape,
+                                contentPadding = FullLabelPadding,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
-                                Text(tr(R.string.match_btn_rematch), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                FullButtonLabel(tr(R.string.match_btn_rematch))
                             }
                         }
                     }
@@ -768,29 +772,32 @@ fun SpecialModesScreen(
                         onSelectTile = { t -> selectedTileId = if (selectedTileId == t.id) null else t.id }
                     )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+                    SideBySideOrStacked(spacing = 6.dp) {
                         OutlinedButton(
                             enabled = drafts.isNotEmpty(),
                             onClick = { drafts = emptyList(); selectedTileId = null },
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
-                        ) { Text(tr(R.string.match_recall), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) { FullButtonLabel(tr(R.string.match_recall)) }
 
                         OutlinedButton(
                             enabled = !session.awaitingDraftPick,
                             onClick = { drafts = emptyList(); selectedTileId = null; viewModel.passSpecialModeTurn() },
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
-                        ) { Text(tr(R.string.match_pass), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) { FullButtonLabel(tr(R.string.match_pass)) }
 
                         if (session.modeKind == SpecialModeKind.COOP_CROSSWORD) {
                             val giftsLeft = session.giftsRemainingBySeat[session.activeSeatIndex] ?: 0
                             FilledTonalButton(
                                 enabled = giftsLeft > 0 && !session.giftedThisTurn && activeRack.isNotEmpty(),
                                 onClick = { showGiftDialog = true },
-                                modifier = Modifier.weight(1.1f).defaultMinSize(minHeight = 48.dp).testTag("coop_gift_btn")
-                            ) { Text(tr(R.string.coop_gift_btn, giftsLeft), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                shape = FullLabelShape,
+                                contentPadding = FullLabelPadding,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("coop_gift_btn")
+                            ) { FullButtonLabel(tr(R.string.coop_gift_btn, giftsLeft)) }
                         }
 
                         Button(
@@ -800,33 +807,36 @@ fun SpecialModesScreen(
                                 drafts = emptyList()
                                 selectedTileId = null
                             },
-                            modifier = Modifier.weight(1.3f).defaultMinSize(minHeight = 48.dp).testTag("special_mode_play_btn")
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("special_mode_play_btn")
                         ) {
                             Icon(Icons.Default.Check, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr(R.string.match_play_word), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.match_play_word))
                         }
                     }
 
                     if (session.modeKind == SpecialModeKind.THEME_MODE) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        SideBySideOrStacked {
                             FilledTonalButton(
                                 enabled = session.remainingBag.isNotEmpty() && activeRack.isNotEmpty(),
                                 onClick = { showSwapDialog = true },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("theme_swap_btn")
+                                shape = FullLabelShape,
+                                contentPadding = FullLabelPadding,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("theme_swap_btn")
                             ) {
-                                Text(tr(R.string.theme_swap_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                FullButtonLabel(tr(R.string.theme_swap_btn))
                             }
                             OutlinedButton(
                                 onClick = { showThemeWordsDialog = true },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("theme_words_btn")
+                                shape = FullLabelShape,
+                                contentPadding = FullLabelPadding,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("theme_words_btn")
                             ) {
                                 Icon(AppIcons.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(tr(R.string.theme_words_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                FullButtonLabel(tr(R.string.theme_words_btn))
                             }
                         }
                     }
@@ -1113,7 +1123,7 @@ internal fun ThemeModeSetupPanel(
                 FilterChip(
                     selected = activeCustom == null && selectedCategory == cat,
                     onClick = { onSelectCategory(cat) },
-                    label = { Text(tr(themeCategoryLabelRes(cat)), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    label = { ChipLabel(tr(themeCategoryLabelRes(cat))) },
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("theme_cat_${cat.name.lowercase()}")
@@ -1130,20 +1140,23 @@ internal fun ThemeModeSetupPanel(
             Text(
                 text = tr(R.string.custom_themes_section_heading),
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
             )
             FilledTonalButton(
                 onClick = {
                     editingDictionary = null
                     showEditorDialog = true
                 },
+                shape = FullLabelShape,
+                contentPadding = FullLabelPadding,
                 modifier = Modifier
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("theme_create_custom_btn")
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(tr(R.string.custom_theme_new_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                FullButtonLabel(tr(R.string.custom_theme_new_btn))
             }
         }
 
@@ -1164,11 +1177,7 @@ internal fun ThemeModeSetupPanel(
                         selected = isSelected,
                         onClick = { onSelectCustomTheme(dict.id) },
                         label = {
-                            Text(
-                                text = "${dict.name} (${dict.words.size})",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Text("${dict.name} (${dict.words.size})")
                         },
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
@@ -1182,13 +1191,15 @@ internal fun ThemeModeSetupPanel(
                         editingDictionary = activeCustom
                         showEditorDialog = true
                     },
+                    shape = FullLabelShape,
+                    contentPadding = FullLabelPadding,
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("theme_edit_custom_btn")
                 ) {
                     Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(tr(R.string.custom_theme_edit_selected_btn, activeCustom.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FullButtonLabel(tr(R.string.custom_theme_edit_selected_btn, activeCustom.name))
                 }
             }
         }
@@ -1198,17 +1209,13 @@ internal fun ThemeModeSetupPanel(
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        SideBySideOrStacked {
             (ThemeModeEngine.MIN_RACK_SIZE..ThemeModeEngine.MAX_RACK_SIZE).forEach { sz ->
                 FilterChip(
                     selected = selectedRackSize == sz,
                     onClick = { onSelectRackSize(sz) },
-                    label = { Text(tr(R.string.theme_rack_size_chip, sz)) },
+                    label = { ChipLabel(tr(R.string.theme_rack_size_chip, sz)) },
                     modifier = Modifier
-                        .weight(1f)
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("theme_rack_size_$sz")
                 )

@@ -1322,18 +1322,17 @@ fun GrowingBoardScreen(
                     if (swapMode) {
                         val maxSwappable = displaySlot.tileBag.size
                         val swapCount = selectedSwapIds.size
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        SideBySideOrStacked {
                             OutlinedButton(
                                 onClick = {
                                     swapMode = false
                                     selectedSwapIds = emptySet()
                                 },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionBtnSize)
+                                shape = FullLabelShape,
+                                contentPadding = FullLabelPadding,
+                                modifier = Modifier.defaultMinSize(minHeight = actionBtnSize)
                             ) {
-                                Text(tr(R.string.action_cancel), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                FullButtonLabel(tr(R.string.action_cancel))
                             }
                             Button(
                                 onClick = {
@@ -1346,13 +1345,11 @@ fun GrowingBoardScreen(
                                     }
                                 },
                                 enabled = swapCount in 1..maxSwappable && !busy,
-                                modifier = Modifier.weight(1.3f).defaultMinSize(minHeight = actionBtnSize).testTag("gb_confirm_swap_btn")
+                                shape = FullLabelShape,
+                                contentPadding = FullLabelPadding,
+                                modifier = Modifier.defaultMinSize(minHeight = actionBtnSize).testTag("gb_confirm_swap_btn")
                             ) {
-                                Text(
-                                    tr(R.string.gb_swap_confirm_btn, swapCount),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                FullButtonLabel(tr(R.string.gb_swap_confirm_btn, swapCount))
                             }
                         }
                     } else {
@@ -1405,36 +1402,18 @@ fun GrowingBoardScreen(
                                 viewModel.submitGrowingBoardPlay()
                             }
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (a11y.leftHandedControls) {
-                                Button(
-                                    onClick = onGbPlayClick,
-                                    enabled = preview is MatchEngine.MovePreviewResult.Valid && !busy,
-                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionBtnSize).testTag("gb_play_btn")
-                                ) {
-                                    if (busy) {
-                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                    } else {
-                                        Text(tr(R.string.gb_play_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-                                GbSecondaryActions()
-                            } else {
-                                GbSecondaryActions()
-                                Button(
-                                    onClick = onGbPlayClick,
-                                    enabled = preview is MatchEngine.MovePreviewResult.Valid && !busy,
-                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionBtnSize).testTag("gb_play_btn")
-                                ) {
-                                    if (busy) {
-                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                    } else {
-                                        Text(tr(R.string.gb_play_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
+                        MainButtonRow(mainFirst = a11y.leftHandedControls, otherButtons = { GbSecondaryActions() }) {
+                            Button(
+                                onClick = onGbPlayClick,
+                                enabled = preview is MatchEngine.MovePreviewResult.Valid && !busy,
+                                shape = FullLabelShape,
+                                contentPadding = FullLabelPadding,
+                                modifier = Modifier.defaultMinSize(minHeight = actionBtnSize).testTag("gb_play_btn")
+                            ) {
+                                if (busy) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                } else {
+                                    FullButtonLabel(tr(R.string.gb_play_btn))
                                 }
                             }
                         }
@@ -1703,11 +1682,12 @@ private fun GrowingBoardSetupContent(
                                 FilledTonalButton(
                                     onClick = { onResumeSlot(slot.slotKey) },
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    shape = FullLabelShape,
                                     modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("gb_resume_${slot.slotKey}")
                                 ) {
                                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text(tr(R.string.action_resume), maxLines = 1)
+                                    FullButtonLabel(tr(R.string.action_resume))
                                 }
                             }
                         }
@@ -2367,7 +2347,7 @@ private fun GrowingBoardHudCard(
                                 modifier = Modifier.size(16.dp)
                             )
                         },
-                        label = { Text(tr(R.string.gb_show_all_racks_chip), maxLines = 1) },
+                        label = { ChipLabel(tr(R.string.gb_show_all_racks_chip)) },
                         modifier = Modifier.testTag("gb_toggle_all_racks_chip")
                     )
                 }
@@ -2524,50 +2504,54 @@ internal fun GrowingBoardFinishedCard(
             }
             OutlinedButton(
                 onClick = onShowScoreBreakdown,
+                shape = FullLabelShape,
+                contentPadding = FullLabelPadding,
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 44.dp)
                     .testTag("gb_score_breakdown_btn")
             ) {
-                Text(tr(R.string.score_breakdown_open_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                FullButtonLabel(tr(R.string.score_breakdown_open_btn))
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            SideBySideOrStacked {
                 FilledTonalButton(
                     onClick = onWatchReplay,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp).testTag("gb_watch_replay_btn")
+                    shape = FullLabelShape,
+                    contentPadding = FullLabelPadding,
+                    modifier = Modifier.defaultMinSize(minHeight = 44.dp).testTag("gb_watch_replay_btn")
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(tr(R.string.gb_watch_replay_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FullButtonLabel(tr(R.string.gb_watch_replay_btn))
                 }
                 OutlinedButton(
                     onClick = onExportReplay,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp).testTag("gb_export_replay_btn")
+                    shape = FullLabelShape,
+                    contentPadding = FullLabelPadding,
+                    modifier = Modifier.defaultMinSize(minHeight = 44.dp).testTag("gb_export_replay_btn")
                 ) {
                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(tr(R.string.replay_export_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FullButtonLabel(tr(R.string.replay_export_btn))
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            SideBySideOrStacked {
                 OutlinedButton(
                     onClick = onChangeMode,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
+                    shape = FullLabelShape,
+                    contentPadding = FullLabelPadding,
+                    modifier = Modifier.defaultMinSize(minHeight = 44.dp)
                 ) {
-                    Text(tr(R.string.gb_new_setup_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FullButtonLabel(tr(R.string.gb_new_setup_btn))
                 }
                 if (onPlayAgain != null) {
                     Button(
                         onClick = onPlayAgain,
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp).testTag("gb_play_again_btn")
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
+                        modifier = Modifier.defaultMinSize(minHeight = 44.dp).testTag("gb_play_again_btn")
                     ) {
-                        Text(tr(R.string.gb_play_again_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.gb_play_again_btn))
                     }
                 }
             }

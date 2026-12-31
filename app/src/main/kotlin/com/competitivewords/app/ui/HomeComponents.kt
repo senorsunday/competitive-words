@@ -76,16 +76,12 @@ internal fun HomeActionTile(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                fontWeight = FontWeight.Bold
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -280,16 +276,14 @@ internal fun DailyChallengeActionButton(
 ) {
     FilledTonalButton(
         onClick = onClick,
+        shape = FullLabelShape,
+        contentPadding = FullLabelPadding,
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
             .testTag(testTag)
     ) {
         Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(iconSize))
         Spacer(Modifier.width(6.dp))
-        Text(
-            text = label,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        FullButtonLabel(label)
     }
 }

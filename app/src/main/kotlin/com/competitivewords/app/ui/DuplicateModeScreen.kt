@@ -456,22 +456,28 @@ fun DuplicateModeScreen(
                     ) {
                         Icon(AppIcons.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
-                    OutlinedButton(
-                        onClick = { viewModel.submitDuplicateRound(isPass = true) },
-                        enabled = !uiState.duplicateLoading,
-                        modifier = Modifier.weight(0.9f).defaultMinSize(minHeight = 48.dp)
-                    ) {
-                        Text(tr(R.string.dup_pass_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Button(
-                        onClick = { viewModel.submitDuplicateRound(isPass = false) },
-                        enabled = preview is MatchEngine.MovePreviewResult.Valid && !uiState.duplicateLoading,
-                        modifier = Modifier.weight(1.2f).defaultMinSize(minHeight = 48.dp)
-                    ) {
-                        if (uiState.duplicateLoading) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        } else {
-                            Text(tr(R.string.dup_play_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    SideBySideOrStacked(Modifier.weight(1f)) {
+                        OutlinedButton(
+                            onClick = { viewModel.submitDuplicateRound(isPass = true) },
+                            enabled = !uiState.duplicateLoading,
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            FullButtonLabel(tr(R.string.dup_pass_btn))
+                        }
+                        Button(
+                            onClick = { viewModel.submitDuplicateRound(isPass = false) },
+                            enabled = preview is MatchEngine.MovePreviewResult.Valid && !uiState.duplicateLoading,
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            if (uiState.duplicateLoading) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            } else {
+                                FullButtonLabel(tr(R.string.dup_play_btn))
+                            }
                         }
                     }
                 }

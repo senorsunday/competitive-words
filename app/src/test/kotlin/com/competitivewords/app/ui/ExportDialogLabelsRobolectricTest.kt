@@ -14,16 +14,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -54,24 +49,9 @@ class ExportDialogLabelsRobolectricTest {
     private lateinit var context: Context
     private val entry = AppTestFixtures.sampleMatchHistoryEntry(matchId = "labels", withFinalBoard = true)
 
-    private val buttonOrChipLabel = SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)
-        .and(hasAnyAncestor(SemanticsMatcher.keyIsDefined(SemanticsProperties.Role)))
-
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-    }
-
-    private fun labelLayouts(): List<TextLayoutResult> =
-        composeRule.onAllNodes(buttonOrChipLabel, useUnmergedTree = true).fetchSemanticsNodes().map { node ->
-            val results = mutableListOf<TextLayoutResult>()
-            node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(results)
-            results.single()
-        }
-
-    // Not hasVisualOverflow: rounding a label's width to whole pixels is enough to set it.
-    private fun TextLayoutResult.isCutOff(): Boolean = didOverflowHeight || (0 until lineCount).any { line ->
-        isLineEllipsized(line) || getLineRight(line) - getLineLeft(line) > size.width + 1f
     }
 
     /** Shows [dialog] in each language and checks at least [minLabels] labels, so an empty dialog can't pass. */
@@ -92,7 +72,7 @@ class ExportDialogLabelsRobolectricTest {
         languages.forEach { code ->
             language = code
             composeRule.waitForIdle()
-            val layouts = labelLayouts()
+            val layouts = composeRule.labelLayouts()
             assertTrue("Expected $minLabels labels in $code, found ${layouts.size}", layouts.size >= minLabels)
             layouts.filter { it.isCutOff() }.mapTo(cutOff) { "$code: ${it.layoutInput.text}" }
         }
@@ -138,14 +118,14 @@ class ExportDialogLabelsRobolectricTest {
             CompetitiveWordsTheme {
                 Column(Modifier.width(240.dp)) {
                     SideBySideOrStacked {
-                        Button({}, Modifier.testTag("short1"), contentPadding = ExportButtonPadding) { FullButtonLabel("Save") }
-                        Button({}, Modifier.testTag("short2"), contentPadding = ExportButtonPadding) {
+                        Button({}, Modifier.testTag("short1"), contentPadding = FullLabelPadding) { FullButtonLabel("Save") }
+                        Button({}, Modifier.testTag("short2"), contentPadding = FullLabelPadding) {
                             FullButtonLabel("Save this")
                         }
                     }
                     SideBySideOrStacked {
-                        Button({}, Modifier.testTag("long1"), contentPadding = ExportButtonPadding) { FullButtonLabel("Save") }
-                        Button({}, Modifier.testTag("long2"), contentPadding = ExportButtonPadding) { FullButtonLabel("Share App Replay Code & Link") }
+                        Button({}, Modifier.testTag("long1"), contentPadding = FullLabelPadding) { FullButtonLabel("Save") }
+                        Button({}, Modifier.testTag("long2"), contentPadding = FullLabelPadding) { FullButtonLabel("Share App Replay Code & Link") }
                     }
                 }
             }
@@ -172,8 +152,6 @@ class ExportDialogLabelsRobolectricTest {
                 }
             }
         }
-        assertTrue(labelLayouts().single().isCutOff())
+        assertTrue(composeRule.labelLayouts().single().isCutOff())
     }
 }
-
-private const val NARROW_PHONE = "w320dp-h640dp-xhdpi"
