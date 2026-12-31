@@ -162,7 +162,8 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           cache-provider: basic
-          cache-read-only: ${{ github.event.pull_request.head.repo.fork == true }}
+          # The core job saves this cache for every job. A second save under the same name fails with a warning.
+          cache-read-only: true
 
       - name: Cache Kotlin/Wasm toolchains (Node, Yarn, Binaryen)
         uses: actions/cache@v6
@@ -297,7 +298,8 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           cache-provider: basic
-          cache-read-only: ${{ github.event.pull_request.head.repo.fork == true }}
+          # The core job saves this cache for every job. A second save under the same name fails with a warning.
+          cache-read-only: true
 
       - name: Cache Robolectric Android SDK jars
         uses: actions/cache@v6
