@@ -2098,7 +2098,7 @@
     <string name="ach_speed_blitz_250_title">超音速快手</string>
     <string name="ach_speed_blitz_250_desc">喺單局極速閃電戰攞到250分或以上。</string>
     <string name="ach_daily_puzzle_three_stars_title">完美一著</string>
-    <string name="ach_daily_puzzle_three_stars_desc">喺每日一招謎題攞到3星。</string>
+    <string name="ach_daily_puzzle_three_stars_desc">喺每日一招謎題第一次作答就攞到3星。</string>
     <string name="gridlock_result_meta_unlimited">步數：%1$d • 最佳單字：%2$s • 今日最高：%3$d 分</string>
     <string name="crossword_generating_clues_status">正在查詢詞典提示…</string>
     <string name="crossword_clues_wiktionary_attribution">額外提示來自 Wiktionary (CC BY-SA 4.0)</string>

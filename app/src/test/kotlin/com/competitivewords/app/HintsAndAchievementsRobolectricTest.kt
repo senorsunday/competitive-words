@@ -134,6 +134,37 @@ class HintsAndAchievementsRobolectricTest {
     }
 
     @Test
+    fun threeStarsOnTheDailyPuzzleCountOnlyBeforeItsAnswerWasShown() {
+        val repo = AppTestFixtures.tempStorageRepo()
+        repo.recordDailyPuzzleAttempt("2026-12-29", score = 10, stars = 1)
+        repo.recordDailyPuzzleAttempt("2026-12-29", score = 40, stars = 3)
+        assertEquals("The puzzle still shows its stars", 3, repo.loadDailyProgress().puzzleStarsFor("2026-12-29"))
+        assertEquals(0, repo.progress(AchievementId.DAILY_PUZZLE_THREE_STARS))
+
+        repo.recordDailyPuzzleAttempt("2026-12-30", score = 40, stars = 3)
+        assertEquals(1, repo.progress(AchievementId.DAILY_PUZZLE_THREE_STARS))
+        // Trying that one again takes nothing away.
+        repo.recordDailyPuzzleAttempt("2026-12-30", score = 10, stars = 1)
+        repo.recordDailyPuzzleAttempt("2026-12-30", score = 40, stars = 3)
+        assertEquals(1, repo.loadDailyProgress().firstTryThreeStarPuzzles)
+    }
+
+    @Test
+    fun aCloudBackupKeepsRetriedAndFirstTryPuzzlesApart() {
+        val old = AppTestFixtures.tempStorageRepo()
+        for (date in listOf("2026-12-28", "2026-12-29")) {
+            old.recordDailyPuzzleAttempt(date, score = 10, stars = 1)
+            old.recordDailyPuzzleAttempt(date, score = 40, stars = 3)
+        }
+        val phone = AppTestFixtures.tempStorageRepo()
+        phone.recordDailyPuzzleAttempt("2026-12-29", score = 40, stars = 3)
+        phone.mergeCloudBackupJson(old.exportCompactCloudBackupJson(me), me).getOrThrow()
+        assertEquals(3, phone.loadDailyProgress().puzzleStarsFor("2026-12-28"))
+        assertEquals(setOf("2026-12-28"), phone.loadDailyProgress().puzzleRetriedDates)
+        assertEquals(1, phone.loadDailyProgress().firstTryThreeStarPuzzles)
+    }
+
+    @Test
     fun aCloudBackupBringsTheHintsAlong() {
         val old = AppTestFixtures.tempStorageRepo()
         old.markHintTaken(me, "still-playing")
@@ -166,6 +197,32 @@ class HintsAndAchievementsRobolectricTest {
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(20)
         }
+    }
+
+    /** Plays the best move of the puzzle for [date] and says how far the three-star achievement is. */
+    private fun playBestMove(date: String): Int {
+        val viewModel = AppViewModel(application)
+        viewModel.loadDailyPuzzle(date)
+        val deadline = System.currentTimeMillis() + 60_000
+        while (viewModel.uiState.value.dailyPuzzleLoading) {
+            assertTrue("Timed out waiting for the puzzle", System.currentTimeMillis() < deadline)
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(20)
+        }
+        val puzzle = viewModel.uiState.value.dailyPuzzle!!
+        for (p in puzzle.optimalPlacements) {
+            assertTrue(viewModel.placeDailyPuzzleTile(puzzle.rack.first { it.id == p.tileId }, p.coord, p.assignedBlankSymbol))
+        }
+        viewModel.submitDailyPuzzleAttempt()
+        assertEquals(3, viewModel.uiState.value.dailyPuzzleAttempt!!.starsEarned)
+        return viewModel.uiState.value.achievements.first { it.id == AchievementId.DAILY_PUZZLE_THREE_STARS }.currentValue
+    }
+
+    @Test
+    fun replayingTheAnswerOfTheDailyPuzzleEarnsNoBadge() {
+        LocalStorageRepository(application).recordDailyPuzzleAttempt("2026-12-29", score = 1, stars = 0)
+        assertEquals(0, playBestMove("2026-12-29"))
+        assertEquals(1, playBestMove("2026-12-30"))
     }
 
     private fun startWithBen(viewModel: AppViewModel, mode: ConnectionMode, bensId: String) {

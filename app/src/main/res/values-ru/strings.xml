@@ -2098,7 +2098,7 @@
     <string name="ach_speed_blitz_250_title">Сверхзвуковой писарь</string>
     <string name="ach_speed_blitz_250_desc">Наберите 250 или более очков за один забег Скоростного блица.</string>
     <string name="ach_daily_puzzle_three_stars_title">Идеальный ход</string>
-    <string name="ach_daily_puzzle_three_stars_desc">Заработайте 3 звезды в ежедневной головоломке в один ход.</string>
+    <string name="ach_daily_puzzle_three_stars_desc">Заработайте 3 звезды с первой попытки в ежедневной головоломке в один ход.</string>
     <string name="gridlock_result_meta_unlimited">Ходов: %1$d • Лучшее слово: %2$s • Лучшее сегодня: %3$d очк.</string>
     <string name="crossword_generating_clues_status">Поиск подсказок в словаре…</string>
     <string name="crossword_clues_wiktionary_attribution">Дополнительные подсказки из Wiktionary (CC BY-SA 4.0)</string>

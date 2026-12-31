@@ -2098,7 +2098,7 @@
     <string name="ach_speed_blitz_250_title">Escriba supersônico</string>
     <string name="ach_speed_blitz_250_desc">Faça 250 pontos ou mais em uma única rodada de Speed Blitz.</string>
     <string name="ach_daily_puzzle_three_stars_title">Jogada perfeita</string>
-    <string name="ach_daily_puzzle_three_stars_desc">Ganhe 3 estrelas em um quebra-cabeça diário de uma jogada.</string>
+    <string name="ach_daily_puzzle_three_stars_desc">Ganhe 3 estrelas na primeira tentativa em um quebra-cabeça diário de uma jogada.</string>
     <string name="gridlock_result_meta_unlimited">Movimentos: %1$d • Melhor palavra: %2$s • Melhor hoje: %3$d pts</string>
     <string name="crossword_generating_clues_status">Buscando dicas no dicionário…</string>
     <string name="crossword_clues_wiktionary_attribution">Dicas extras do Wiktionary (CC BY-SA 4.0)</string>

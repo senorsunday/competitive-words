@@ -10951,7 +10951,7 @@ class AppViewModel(
             recordAchievementProgress {
                 it.copy(
                     dailyAnyCompleted = it.dailyAnyCompleted + 1,
-                    dailyPuzzleThreeStars = it.dailyPuzzleThreeStars + if (result.starsEarned >= 3) 1 else 0
+                    dailyPuzzleThreeStars = maxOf(it.dailyPuzzleThreeStars, nextProgress.firstTryThreeStarPuzzles)
                 )
             }
         } else {
