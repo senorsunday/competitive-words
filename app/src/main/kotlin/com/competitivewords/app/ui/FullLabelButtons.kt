@@ -6,12 +6,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
@@ -19,12 +24,14 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -49,6 +56,25 @@ internal val FullLabelPadding = PaddingValues(horizontal = 12.dp, vertical = 8.d
 @Composable
 internal fun FullButtonLabel(text: String, style: TextStyle = LocalTextStyle.current, fontWeight: FontWeight? = null) {
     Text(text, style = style, fontWeight = fontWeight, textAlign = TextAlign.Center)
+}
+
+/**
+ * A chip's label with an icon before it, for chips in [SideBySideOrStacked]. A chip's own `leadingIcon`
+ * won't do there: asked how tall it would be, the chip counts no width for the label and answers far too much.
+ * [highlightIcon] colors the icon as `leadingIcon` does on a chip that can still be chosen.
+ */
+@Composable
+internal fun IconChipLabel(icon: ImageVector, text: String, highlightIcon: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (highlightIcon) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(text)
+    }
 }
 
 /**

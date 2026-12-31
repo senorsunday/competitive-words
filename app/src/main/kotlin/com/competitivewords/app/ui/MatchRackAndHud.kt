@@ -901,7 +901,15 @@ internal fun MatchRackAndActionsPanel(
                         ) {
                             Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(6.dp))
-                            FullButtonLabel(if (validScore != null) tr(R.string.match_btn_play_word_pts, validScore) else tr(R.string.match_btn_play_word))
+                            FullButtonLabel(
+                                if (validScore != null) {
+                                    val label = tr(R.string.match_btn_play_word_pts, validScore)
+                                    // The points stay together on one line: "(+12 pts)".
+                                    label.substringBefore('(') + label.removePrefix(label.substringBefore('(')).replace(' ', '\u00A0')
+                                } else {
+                                    tr(R.string.match_btn_play_word)
+                                }
+                            )
                         }
                     }
                 }

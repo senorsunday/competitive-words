@@ -452,10 +452,9 @@ fun LobbyScreen(
                                         selected = uiState.lobbyGameVariant == LobbyGameVariant.SHIFTY,
                                         enabled = canEditVariant,
                                         onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.SHIFTY) },
-                                        leadingIcon = {
-                                            Icon(AppIcons.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        label = {
+                                            IconChipLabel(AppIcons.SwapHoriz, tr(R.string.lobby_variant_shifty), highlightIcon = canEditVariant && uiState.lobbyGameVariant != LobbyGameVariant.SHIFTY)
                                         },
-                                        label = { Text(tr(R.string.lobby_variant_shifty)) },
                                         modifier = Modifier
                                             .defaultMinSize(minHeight = 48.dp)
                                             .testTag("lobby_variant_shifty")
@@ -464,10 +463,9 @@ fun LobbyScreen(
                                         selected = uiState.lobbyGameVariant == LobbyGameVariant.ITEM_MODE,
                                         enabled = canEditVariant,
                                         onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.ITEM_MODE) },
-                                        leadingIcon = {
-                                            Icon(AppIcons.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        label = {
+                                            IconChipLabel(AppIcons.AutoAwesome, tr(R.string.lobby_variant_item_mode), highlightIcon = canEditVariant && uiState.lobbyGameVariant != LobbyGameVariant.ITEM_MODE)
                                         },
-                                        label = { Text(tr(R.string.lobby_variant_item_mode)) },
                                         modifier = Modifier
                                             .defaultMinSize(minHeight = 48.dp)
                                             .testTag("lobby_variant_item")
@@ -478,10 +476,9 @@ fun LobbyScreen(
                                         selected = uiState.lobbyGameVariant == LobbyGameVariant.GROWING_BOARD,
                                         enabled = canEditVariant,
                                         onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.GROWING_BOARD) },
-                                        leadingIcon = {
-                                            Icon(AppIcons.TrendingUp, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        label = {
+                                            IconChipLabel(AppIcons.TrendingUp, tr(R.string.lobby_variant_growing), highlightIcon = canEditVariant && uiState.lobbyGameVariant != LobbyGameVariant.GROWING_BOARD)
                                         },
-                                        label = { Text(tr(R.string.lobby_variant_growing)) },
                                         modifier = Modifier
                                             .defaultMinSize(minHeight = 48.dp)
                                             .testTag("lobby_variant_growing")
@@ -490,10 +487,9 @@ fun LobbyScreen(
                                         selected = uiState.lobbyGameVariant == LobbyGameVariant.FREE_FOR_ALL,
                                         enabled = canEditVariant,
                                         onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.FREE_FOR_ALL) },
-                                        leadingIcon = {
-                                            Icon(AppIcons.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        label = {
+                                            IconChipLabel(AppIcons.Bolt, tr(R.string.ffa_title), highlightIcon = canEditVariant && uiState.lobbyGameVariant != LobbyGameVariant.FREE_FOR_ALL)
                                         },
-                                        label = { Text(tr(R.string.ffa_title)) },
                                         modifier = Modifier
                                             .defaultMinSize(minHeight = 48.dp)
                                             .testTag("lobby_variant_ffa")
@@ -574,10 +570,9 @@ fun LobbyScreen(
                                                 selected = uiState.lobbyGameVariant == LobbyGameVariant.TERRITORY,
                                                 enabled = canEditVariant,
                                                 onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.TERRITORY) },
-                                                leadingIcon = {
-                                                    Icon(AppIcons.Map, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                label = {
+                                                    IconChipLabel(AppIcons.Map, tr(R.string.special_mode_territory_title), highlightIcon = canEditVariant && uiState.lobbyGameVariant != LobbyGameVariant.TERRITORY)
                                                 },
-                                                label = { Text(tr(R.string.special_mode_territory_title)) },
                                                 modifier = Modifier
                                                     .defaultMinSize(minHeight = 48.dp)
                                                     .testTag("lobby_variant_territory")
@@ -586,10 +581,9 @@ fun LobbyScreen(
                                                 selected = uiState.lobbyGameVariant == LobbyGameVariant.DRAFT,
                                                 enabled = canEditVariant,
                                                 onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.DRAFT) },
-                                                leadingIcon = {
-                                                    Icon(AppIcons.Style, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                label = {
+                                                    IconChipLabel(AppIcons.Style, tr(R.string.special_mode_draft_title), highlightIcon = canEditVariant && uiState.lobbyGameVariant != LobbyGameVariant.DRAFT)
                                                 },
-                                                label = { Text(tr(R.string.special_mode_draft_title)) },
                                                 modifier = Modifier
                                                     .defaultMinSize(minHeight = 48.dp)
                                                     .testTag("lobby_variant_draft")
@@ -600,10 +594,9 @@ fun LobbyScreen(
                                                 selected = uiState.lobbyGameVariant == LobbyGameVariant.BOMB_SQUARES,
                                                 enabled = canEditVariant,
                                                 onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.BOMB_SQUARES) },
-                                                leadingIcon = {
-                                                    Icon(AppIcons.Whatshot, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                label = {
+                                                    IconChipLabel(AppIcons.Whatshot, tr(R.string.special_mode_bomb_title), highlightIcon = canEditVariant && uiState.lobbyGameVariant != LobbyGameVariant.BOMB_SQUARES)
                                                 },
-                                                label = { Text(tr(R.string.special_mode_bomb_title)) },
                                                 modifier = Modifier
                                                     .defaultMinSize(minHeight = 48.dp)
                                                     .testTag("lobby_variant_bomb")
@@ -612,10 +605,9 @@ fun LobbyScreen(
                                                 selected = uiState.lobbyGameVariant == LobbyGameVariant.COOP_CROSSWORD,
                                                 enabled = canEditVariant,
                                                 onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.COOP_CROSSWORD) },
-                                                leadingIcon = {
-                                                    Icon(AppIcons.Groups, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                label = {
+                                                    IconChipLabel(AppIcons.Groups, tr(R.string.special_mode_coop_title), highlightIcon = canEditVariant && uiState.lobbyGameVariant != LobbyGameVariant.COOP_CROSSWORD)
                                                 },
-                                                label = { Text(tr(R.string.special_mode_coop_title)) },
                                                 modifier = Modifier
                                                     .defaultMinSize(minHeight = 48.dp)
                                                     .testTag("lobby_variant_coop")
@@ -626,10 +618,9 @@ fun LobbyScreen(
                                                 selected = uiState.lobbyGameVariant == LobbyGameVariant.KING_OF_THE_HILL,
                                                 enabled = canEditVariant,
                                                 onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.KING_OF_THE_HILL) },
-                                                leadingIcon = {
-                                                    Icon(AppIcons.WorkspacePremium, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                label = {
+                                                    IconChipLabel(AppIcons.WorkspacePremium, tr(R.string.special_mode_koth_title), highlightIcon = canEditVariant && uiState.lobbyGameVariant != LobbyGameVariant.KING_OF_THE_HILL)
                                                 },
-                                                label = { Text(tr(R.string.special_mode_koth_title)) },
                                                 modifier = Modifier
                                                     .defaultMinSize(minHeight = 48.dp)
                                                     .testTag("lobby_variant_koth")
@@ -638,10 +629,9 @@ fun LobbyScreen(
                                                 selected = uiState.lobbyGameVariant == LobbyGameVariant.THEME_MODE,
                                                 enabled = canEditVariant,
                                                 onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.THEME_MODE) },
-                                                leadingIcon = {
-                                                    Icon(AppIcons.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                label = {
+                                                    IconChipLabel(AppIcons.MenuBook, tr(R.string.special_mode_theme_title), highlightIcon = canEditVariant && uiState.lobbyGameVariant != LobbyGameVariant.THEME_MODE)
                                                 },
-                                                label = { Text(tr(R.string.special_mode_theme_title)) },
                                                 modifier = Modifier
                                                     .defaultMinSize(minHeight = 48.dp)
                                                     .testTag("lobby_variant_theme")
