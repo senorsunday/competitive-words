@@ -747,44 +747,46 @@ internal fun ItemModeFinishedCard(
             ) {
                 Text(tr(R.string.score_breakdown_open_btn), fontWeight = FontWeight.Bold)
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            SideBySideOrStacked {
                 OutlinedButton(
                     onClick = onWatchReplay,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                    shape = FullLabelShape,
+                    contentPadding = FullLabelPadding,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(tr(R.string.gb_watch_replay_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FullButtonLabel(tr(R.string.gb_watch_replay_btn))
                 }
                 OutlinedButton(
                     onClick = onExportReplay,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                    shape = FullLabelShape,
+                    contentPadding = FullLabelPadding,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(tr(R.string.replay_export_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FullButtonLabel(tr(R.string.replay_export_btn))
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            SideBySideOrStacked {
                 OutlinedButton(
                     onClick = onChangeSetup,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                    shape = FullLabelShape,
+                    contentPadding = FullLabelPadding,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(tr(R.string.gb_new_setup_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FullButtonLabel(tr(R.string.gb_new_setup_btn))
                 }
                 Button(
                     onClick = onPlayAgain,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                    shape = FullLabelShape,
+                    contentPadding = FullLabelPadding,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Text(tr(R.string.gb_play_again_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FullButtonLabel(tr(R.string.gb_play_again_btn))
                 }
             }
             if (onBackToLobby != null) BackToLobbyButton(onBackToLobby, Modifier.fillMaxWidth())

@@ -230,13 +230,12 @@ fun DailyPuzzleScreen(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        SideBySideOrStacked {
                             OutlinedButton(
                                 onClick = { viewModel.toggleDailyPuzzleOptimalOverlay() },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("daily_puzzle_optimal_toggle")
+                                shape = FullLabelShape,
+                                contentPadding = FullLabelPadding,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("daily_puzzle_optimal_toggle")
                             ) {
                                 Icon(
                                     imageVector = if (showOptimal) Icons.Default.Close else AppIcons.Lightbulb,
@@ -244,11 +243,9 @@ fun DailyPuzzleScreen(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(Modifier.width(6.dp))
-                                Text(
+                                FullButtonLabel(
                                     if (showOptimal) tr(R.string.daily_puzzle_hide_optimal)
-                                    else tr(R.string.daily_puzzle_show_optimal),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    else tr(R.string.daily_puzzle_show_optimal)
                                 )
                             }
                             Button(
@@ -256,11 +253,13 @@ fun DailyPuzzleScreen(
                                     viewModel.resetDailyPuzzleAttempt()
                                     selectedCursor = null
                                 },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("daily_puzzle_retry_btn")
+                                shape = FullLabelShape,
+                                contentPadding = FullLabelPadding,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("daily_puzzle_retry_btn")
                             ) {
                                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(tr(R.string.daily_puzzle_try_again), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                FullButtonLabel(tr(R.string.daily_puzzle_try_again))
                             }
                         }
                         FilledTonalButton(
@@ -273,11 +272,13 @@ fun DailyPuzzleScreen(
                                     tileTheme = tileTheme
                                 )
                             },
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
                             modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("daily_puzzle_share_png_btn")
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(tr(R.string.share_card_image_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.share_card_image_btn))
                         }
                     }
                 }
@@ -477,32 +478,33 @@ fun DailyPuzzleScreen(
             }
 
             // Action Controls Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            MainButtonRow(
+                otherButtons = {
+                    OutlinedButton(
+                        onClick = { viewModel.recallDailyPuzzleDrafts() },
+                        enabled = drafts.isNotEmpty(),
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("daily_puzzle_recall_btn")
+                    ) {
+                        Text(tr(R.string.match_btn_undo))
+                    }
+                    OutlinedButton(
+                        onClick = { viewModel.shuffleDailyPuzzleRack() },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("daily_puzzle_shuffle_btn")
+                    ) {
+                        Icon(AppIcons.Shuffle, contentDescription = tr(R.string.match_a11y_shuffle_rack), modifier = Modifier.size(18.dp))
+                    }
+                }
             ) {
-                OutlinedButton(
-                    onClick = { viewModel.recallDailyPuzzleDrafts() },
-                    enabled = drafts.isNotEmpty(),
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("daily_puzzle_recall_btn")
-                ) {
-                    Text(tr(R.string.match_btn_undo))
-                }
-                OutlinedButton(
-                    onClick = { viewModel.shuffleDailyPuzzleRack() },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("daily_puzzle_shuffle_btn")
-                ) {
-                    Icon(AppIcons.Shuffle, contentDescription = tr(R.string.match_a11y_shuffle_rack), modifier = Modifier.size(18.dp))
-                }
                 Button(
                     onClick = { viewModel.submitDailyPuzzleAttempt() },
                     enabled = preview is MatchEngine.MovePreviewResult.Valid,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("daily_puzzle_submit_btn")
+                    shape = FullLabelShape,
+                    contentPadding = FullLabelPadding,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("daily_puzzle_submit_btn")
                 ) {
                     Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(tr(R.string.match_btn_play_word), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FullButtonLabel(tr(R.string.match_btn_play_word))
                 }
             }
         }

@@ -15,7 +15,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.competitivewords.app.R
@@ -409,22 +408,20 @@ fun PrivacyPolicyDialog(
                     text = policyText,
                     style = MaterialTheme.typography.bodySmall
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                SideBySideOrStacked {
                     OutlinedButton(
                         onClick = {
                             try {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY_WEB_URL)))
                             } catch (_: Throwable) {}
                         },
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
                         modifier = Modifier
-                            .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("privacy_open_web_btn")
                     ) {
-                        Text(tr(R.string.settings_privacy_open_web), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.settings_privacy_open_web))
                     }
                     OutlinedButton(
                         onClick = {
@@ -432,12 +429,13 @@ fun PrivacyPolicyDialog(
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ACCOUNT_DELETION_WEB_URL)))
                             } catch (_: Throwable) {}
                         },
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
                         modifier = Modifier
-                            .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("privacy_open_deletion_web_btn")
                     ) {
-                        Text(tr(R.string.settings_privacy_deletion_web), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.settings_privacy_deletion_web))
                     }
                 }
             }

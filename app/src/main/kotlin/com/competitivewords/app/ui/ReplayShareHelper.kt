@@ -362,8 +362,8 @@ fun ReplayExportDialog(
                                 showSaveFeedback(res)
                             }
                         },
-                        shape = ExportButtonShape,
-                        contentPadding = ExportButtonPadding,
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("replay_save_card_png_btn")
@@ -376,8 +376,8 @@ fun ReplayExportDialog(
                         FilledTonalButton(
                             enabled = !busyWork,
                             onClick = { showGifOptionsDialog = true },
-                            shape = ExportButtonShape,
-                            contentPadding = ExportButtonPadding,
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("replay_save_gif_btn")
@@ -402,8 +402,8 @@ fun ReplayExportDialog(
                                 showSaveFeedback(result)
                             }
                         },
-                        shape = ExportButtonShape,
-                        contentPadding = ExportButtonPadding,
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
@@ -428,7 +428,7 @@ fun ReplayExportDialog(
                                 showSaveFeedback(result)
                             }
                         },
-                        shape = ExportButtonShape,
+                        shape = FullLabelShape,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
@@ -448,7 +448,7 @@ fun ReplayExportDialog(
                                 showSaveFeedback(result)
                             }
                         },
-                        shape = ExportButtonShape,
+                        shape = FullLabelShape,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
@@ -468,7 +468,7 @@ fun ReplayExportDialog(
                                 showSaveFeedback(result)
                             }
                         },
-                        shape = ExportButtonShape,
+                        shape = FullLabelShape,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
@@ -490,8 +490,8 @@ fun ReplayExportDialog(
                     FilledTonalButton(
                         enabled = !busyWork,
                         onClick = { showWordSearchDialog = true },
-                        shape = ExportButtonShape,
-                        contentPadding = ExportButtonPadding,
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
@@ -504,8 +504,8 @@ fun ReplayExportDialog(
                     FilledTonalButton(
                         enabled = !busyWork,
                         onClick = { showCrosswordDialog = true },
-                        shape = ExportButtonShape,
-                        contentPadding = ExportButtonPadding,
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
@@ -530,8 +530,8 @@ fun ReplayExportDialog(
                     Button(
                         enabled = !busyWork,
                         onClick = { showGifOptionsDialog = true },
-                        shape = ExportButtonShape,
-                        contentPadding = ExportButtonPadding,
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
@@ -554,8 +554,8 @@ fun ReplayExportDialog(
                                 if (started) onDismiss() else showExportFailed()
                             }
                         },
-                        shape = ExportButtonShape,
-                        contentPadding = ExportButtonPadding,
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
@@ -580,8 +580,8 @@ fun ReplayExportDialog(
                             showExportFailed()
                         }
                     },
-                    shape = ExportButtonShape,
-                    contentPadding = ExportButtonPadding,
+                    shape = FullLabelShape,
+                    contentPadding = FullLabelPadding,
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp)
@@ -606,8 +606,8 @@ fun ReplayExportDialog(
                                 showExportFailed()
                             }
                         },
-                        shape = ExportButtonShape,
-                        contentPadding = ExportButtonPadding,
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("replay_share_text_report_btn")
@@ -626,8 +626,8 @@ fun ReplayExportDialog(
                                 Toast.LENGTH_SHORT
                             ).show()
                         },
-                        shape = ExportButtonShape,
-                        contentPadding = ExportButtonPadding,
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("replay_copy_text_report_btn")
@@ -656,8 +656,8 @@ fun ReplayExportDialog(
                                 )
                                 if (started) onDismiss() else showExportFailed()
                             },
-                            shape = ExportButtonShape,
-                            contentPadding = ExportButtonPadding,
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("replay_export_code_share_btn")
@@ -682,8 +682,8 @@ fun ReplayExportDialog(
                                     showExportFailed()
                                 }
                             },
-                            shape = ExportButtonShape,
-                            contentPadding = ExportButtonPadding,
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("replay_export_copy_code_btn")

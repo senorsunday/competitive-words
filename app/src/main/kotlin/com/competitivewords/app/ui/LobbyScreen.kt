@@ -433,8 +433,6 @@ fun LobbyScreen(
                                             text = tr(R.string.lobby_variant_standard),
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
                                         )
                                         if (standardSelected) {
@@ -449,10 +447,7 @@ fun LobbyScreen(
                                 }
 
                                 // Specialty modes in a balanced 2x2 grid below Standard
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
+                                SideBySideOrStacked {
                                     FilterChip(
                                         selected = uiState.lobbyGameVariant == LobbyGameVariant.SHIFTY,
                                         enabled = canEditVariant,
@@ -460,15 +455,8 @@ fun LobbyScreen(
                                         leadingIcon = {
                                             Icon(AppIcons.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
                                         },
-                                        label = {
-                                            Text(
-                                                text = tr(R.string.lobby_variant_shifty),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        },
+                                        label = { Text(tr(R.string.lobby_variant_shifty)) },
                                         modifier = Modifier
-                                            .weight(1f)
                                             .defaultMinSize(minHeight = 48.dp)
                                             .testTag("lobby_variant_shifty")
                                     )
@@ -479,23 +467,13 @@ fun LobbyScreen(
                                         leadingIcon = {
                                             Icon(AppIcons.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                                         },
-                                        label = {
-                                            Text(
-                                                text = tr(R.string.lobby_variant_item_mode),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        },
+                                        label = { Text(tr(R.string.lobby_variant_item_mode)) },
                                         modifier = Modifier
-                                            .weight(1f)
                                             .defaultMinSize(minHeight = 48.dp)
                                             .testTag("lobby_variant_item")
                                     )
                                 }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
+                                SideBySideOrStacked {
                                     FilterChip(
                                         selected = uiState.lobbyGameVariant == LobbyGameVariant.GROWING_BOARD,
                                         enabled = canEditVariant,
@@ -503,15 +481,8 @@ fun LobbyScreen(
                                         leadingIcon = {
                                             Icon(AppIcons.TrendingUp, contentDescription = null, modifier = Modifier.size(16.dp))
                                         },
-                                        label = {
-                                            Text(
-                                                text = tr(R.string.lobby_variant_growing),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        },
+                                        label = { Text(tr(R.string.lobby_variant_growing)) },
                                         modifier = Modifier
-                                            .weight(1f)
                                             .defaultMinSize(minHeight = 48.dp)
                                             .testTag("lobby_variant_growing")
                                     )
@@ -522,15 +493,8 @@ fun LobbyScreen(
                                         leadingIcon = {
                                             Icon(AppIcons.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
                                         },
-                                        label = {
-                                            Text(
-                                                text = tr(R.string.ffa_title),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        },
+                                        label = { Text(tr(R.string.ffa_title)) },
                                         modifier = Modifier
-                                            .weight(1f)
                                             .defaultMinSize(minHeight = 48.dp)
                                             .testTag("lobby_variant_ffa")
                                     )
@@ -605,10 +569,7 @@ fun LobbyScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
+                                        SideBySideOrStacked {
                                             FilterChip(
                                                 selected = uiState.lobbyGameVariant == LobbyGameVariant.TERRITORY,
                                                 enabled = canEditVariant,
@@ -616,15 +577,8 @@ fun LobbyScreen(
                                                 leadingIcon = {
                                                     Icon(AppIcons.Map, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 },
-                                                label = {
-                                                    Text(
-                                                        text = tr(R.string.special_mode_territory_title),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                },
+                                                label = { Text(tr(R.string.special_mode_territory_title)) },
                                                 modifier = Modifier
-                                                    .weight(1f)
                                                     .defaultMinSize(minHeight = 48.dp)
                                                     .testTag("lobby_variant_territory")
                                             )
@@ -635,23 +589,13 @@ fun LobbyScreen(
                                                 leadingIcon = {
                                                     Icon(AppIcons.Style, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 },
-                                                label = {
-                                                    Text(
-                                                        text = tr(R.string.special_mode_draft_title),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                },
+                                                label = { Text(tr(R.string.special_mode_draft_title)) },
                                                 modifier = Modifier
-                                                    .weight(1f)
                                                     .defaultMinSize(minHeight = 48.dp)
                                                     .testTag("lobby_variant_draft")
                                             )
                                         }
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
+                                        SideBySideOrStacked {
                                             FilterChip(
                                                 selected = uiState.lobbyGameVariant == LobbyGameVariant.BOMB_SQUARES,
                                                 enabled = canEditVariant,
@@ -659,15 +603,8 @@ fun LobbyScreen(
                                                 leadingIcon = {
                                                     Icon(AppIcons.Whatshot, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 },
-                                                label = {
-                                                    Text(
-                                                        text = tr(R.string.special_mode_bomb_title),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                },
+                                                label = { Text(tr(R.string.special_mode_bomb_title)) },
                                                 modifier = Modifier
-                                                    .weight(1f)
                                                     .defaultMinSize(minHeight = 48.dp)
                                                     .testTag("lobby_variant_bomb")
                                             )
@@ -678,23 +615,13 @@ fun LobbyScreen(
                                                 leadingIcon = {
                                                     Icon(AppIcons.Groups, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 },
-                                                label = {
-                                                    Text(
-                                                        text = tr(R.string.special_mode_coop_title),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                },
+                                                label = { Text(tr(R.string.special_mode_coop_title)) },
                                                 modifier = Modifier
-                                                    .weight(1f)
                                                     .defaultMinSize(minHeight = 48.dp)
                                                     .testTag("lobby_variant_coop")
                                             )
                                         }
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
+                                        SideBySideOrStacked {
                                             FilterChip(
                                                 selected = uiState.lobbyGameVariant == LobbyGameVariant.KING_OF_THE_HILL,
                                                 enabled = canEditVariant,
@@ -702,15 +629,8 @@ fun LobbyScreen(
                                                 leadingIcon = {
                                                     Icon(AppIcons.WorkspacePremium, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 },
-                                                label = {
-                                                    Text(
-                                                        text = tr(R.string.special_mode_koth_title),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                },
+                                                label = { Text(tr(R.string.special_mode_koth_title)) },
                                                 modifier = Modifier
-                                                    .weight(1f)
                                                     .defaultMinSize(minHeight = 48.dp)
                                                     .testTag("lobby_variant_koth")
                                             )
@@ -721,15 +641,8 @@ fun LobbyScreen(
                                                 leadingIcon = {
                                                     Icon(AppIcons.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 },
-                                                label = {
-                                                    Text(
-                                                        text = tr(R.string.special_mode_theme_title),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                },
+                                                label = { Text(tr(R.string.special_mode_theme_title)) },
                                                 modifier = Modifier
-                                                    .weight(1f)
                                                     .defaultMinSize(minHeight = 48.dp)
                                                     .testTag("lobby_variant_theme")
                                             )
@@ -794,10 +707,7 @@ fun LobbyScreen(
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.SemiBold
                                         )
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
+                                        SideBySideOrStacked {
                                             FilterChip(
                                                 selected = uiState.lobbyGrowingBoardMode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COMPETITIVE,
                                                 enabled = canEditVariant,
@@ -806,8 +716,8 @@ fun LobbyScreen(
                                                         com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COMPETITIVE
                                                     )
                                                 },
-                                                label = { Text(tr(R.string.gb_mode_comp_title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                                modifier = Modifier.weight(1f).testTag("lobby_growing_comp")
+                                                label = { Text(tr(R.string.gb_mode_comp_title)) },
+                                                modifier = Modifier.testTag("lobby_growing_comp")
                                             )
                                             FilterChip(
                                                 selected = uiState.lobbyGrowingBoardMode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE,
@@ -817,8 +727,8 @@ fun LobbyScreen(
                                                         com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE
                                                     )
                                                 },
-                                                label = { Text(tr(R.string.gb_mode_coop_title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                                modifier = Modifier.weight(1f).testTag("lobby_growing_coop")
+                                                label = { Text(tr(R.string.gb_mode_coop_title)) },
+                                                modifier = Modifier.testTag("lobby_growing_coop")
                                             )
                                         }
                                     }
@@ -848,13 +758,7 @@ fun LobbyScreen(
                                                     selected = uiState.lobbyFfaBoardChoice == choice,
                                                     enabled = !ffaLockedInRoom,
                                                     onClick = { viewModel.setLobbyFfaBoardChoice(choice) },
-                                                    label = {
-                                                        Text(
-                                                            text = tr(labelRes),
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    },
+                                                    label = { Text(tr(labelRes)) },
                                                     modifier = Modifier
                                                         .defaultMinSize(minHeight = 48.dp)
                                                         .testTag(tag)
@@ -994,64 +898,64 @@ fun LobbyScreen(
                         testTag = "lobby_other_ways_section",
                         icon = AppIcons.QrCode
                     ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    SideBySideOrStacked {
                         OutlinedButton(
                             onClick = { showNfcJoinDialog = true },
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
                             modifier = Modifier
-                                .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("lobby_nfc_join_btn")
                         ) {
                             Icon(AppIcons.Nfc, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(tr(R.string.lobby_nfc_join_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.lobby_nfc_join_btn))
                         }
                         OutlinedButton(
                             onClick = { showUhfJoinDialog = true },
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
                             modifier = Modifier
-                                .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("lobby_uhf_join_btn")
                         ) {
                             Icon(AppIcons.Sensors, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(tr(R.string.lobby_uhf_join_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.lobby_uhf_join_btn))
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    SideBySideOrStacked {
                         OutlinedButton(
                             onClick = { showQrJoinDisplayDialog = true },
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
                             modifier = Modifier
-                                .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("lobby_qr_show_btn")
                         ) {
                             Icon(AppIcons.QrCode, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(tr(R.string.qr_join_show_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.qr_join_show_btn))
                         }
                         OutlinedButton(
                             onClick = { showQrJoinScanDialog = true },
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
                             modifier = Modifier
-                                .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("lobby_qr_scan_btn")
                         ) {
                             Icon(AppIcons.QrCode, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(tr(R.string.qr_join_scan_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.qr_join_scan_btn))
                         }
                     }
 
                     FilledTonalButton(
                         onClick = { showResumeTransferDialog = true },
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
@@ -1059,7 +963,7 @@ fun LobbyScreen(
                     ) {
                         Icon(AppIcons.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(tr(R.string.resume_transfer_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.resume_transfer_btn))
                     }
                     }
                     } // end !isFreeForAll turn-based transfer shortcuts
@@ -1105,51 +1009,38 @@ fun LobbyScreen(
                     }
                     val activeCategory = selectedCategory.takeIf { it in categories } ?: LobbyCategory.THIS_DEVICE
 
-                    SingleChoiceSegmentedButtonRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("lobby_category_tabs")
-                    ) {
-                        categories.forEachIndexed { index, category ->
-                            val selected = activeCategory == category
-                            val labelRes = when (category) {
-                                LobbyCategory.THIS_DEVICE -> R.string.lobby_cat_this_device
-                                LobbyCategory.SAME_ROOM_WIFI -> R.string.lobby_cat_local
-                                LobbyCategory.ONLINE -> R.string.lobby_cat_online
-                            }
-                            SegmentedButton(
-                                selected = selected,
-                                enabled = !isFreeForAll || !ffaLockedInRoom || selected,
-                                onClick = {
-                                    if (!selected) {
-                                        val defaultMode = when (category) {
-                                            LobbyCategory.THIS_DEVICE -> ConnectionMode.PASS_AND_PLAY
-                                            LobbyCategory.SAME_ROOM_WIFI -> ConnectionMode.LAN_WIFI
-                                            LobbyCategory.ONLINE -> if (uiState.authenticatedUid.isNotBlank() || isFreeForAll) {
-                                                ConnectionMode.FIREBASE_CLOUD
-                                            } else {
-                                                ConnectionMode.INTERNET_WEBRTC
-                                            }
-                                        }
-                                        viewModel.setConnectionMode(defaultMode)
+                    SingleChoiceButtons(
+                        options = categories.map { category ->
+                            SingleChoiceOption(
+                                value = category,
+                                label = tr(
+                                    when (category) {
+                                        LobbyCategory.THIS_DEVICE -> R.string.lobby_cat_this_device
+                                        LobbyCategory.SAME_ROOM_WIFI -> R.string.lobby_cat_local
+                                        LobbyCategory.ONLINE -> R.string.lobby_cat_online
                                     }
-                                },
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = index,
-                                    count = categories.size
                                 ),
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("lobby_cat_${category.name.lowercase()}")
-                            ) {
-                                Text(
-                                    text = tr(labelRes),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                testTag = "lobby_cat_${category.name.lowercase()}",
+                                enabled = !isFreeForAll || !ffaLockedInRoom || category == activeCategory
+                            )
+                        },
+                        selected = activeCategory,
+                        onSelect = { category ->
+                            if (category != activeCategory) {
+                                val defaultMode = when (category) {
+                                    LobbyCategory.THIS_DEVICE -> ConnectionMode.PASS_AND_PLAY
+                                    LobbyCategory.SAME_ROOM_WIFI -> ConnectionMode.LAN_WIFI
+                                    LobbyCategory.ONLINE -> if (uiState.authenticatedUid.isNotBlank() || isFreeForAll) {
+                                        ConnectionMode.FIREBASE_CLOUD
+                                    } else {
+                                        ConnectionMode.INTERNET_WEBRTC
+                                    }
+                                }
+                                viewModel.setConnectionMode(defaultMode)
                             }
-                        }
-                    }
+                        },
+                        modifier = Modifier.testTag("lobby_category_tabs")
+                    )
 
                     if (isFreeForAll) {
                         val isGrowingSelected = uiState.lobbyFfaBoardChoice == FfaBoardChoice.GROWING
@@ -1347,17 +1238,13 @@ fun LobbyScreen(
                                             Text(
                                                 text = AppLocalization.connectionModeLabel(res, mode),
                                                 style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                fontWeight = FontWeight.Bold
                                             )
                                             if (tagText.isNotEmpty()) {
                                                 Text(
                                                     text = tagText,
                                                     style = MaterialTheme.typography.labelMedium,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
                                         }
@@ -1590,17 +1477,16 @@ fun LobbyScreen(
                                             style = MaterialTheme.typography.bodySmall,
                                             fontWeight = FontWeight.SemiBold
                                         )
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
+                                        SideBySideOrStacked {
                                             OutlinedButton(
                                                 onClick = { clipboard.setText(AnnotatedString(shareablePrimaryUrl)) },
-                                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                                shape = FullLabelShape,
+                                                contentPadding = FullLabelPadding,
+                                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                             ) {
                                                 Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.width(6.dp))
-                                                Text(tr(R.string.action_copy_link), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                FullButtonLabel(tr(R.string.action_copy_link))
                                             }
                                             OutlinedButton(
                                                 onClick = {
@@ -1610,11 +1496,13 @@ fun LobbyScreen(
                                                     }
                                                     context.startActivity(Intent.createChooser(shareIntent, res.getString(R.string.web_server_share_chooser)))
                                                 },
-                                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                                shape = FullLabelShape,
+                                                contentPadding = FullLabelPadding,
+                                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                             ) {
                                                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.width(6.dp))
-                                                Text(tr(R.string.action_share), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                FullButtonLabel(tr(R.string.action_share))
                                             }
                                         }
                                         OutlinedButton(
@@ -1895,27 +1783,22 @@ fun LobbyScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
+                                        SideBySideOrStacked {
                                             FilterChip(
                                                 selected = uiState.uhfBand == com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC,
                                                 onClick = { viewModel.setUhfBand(com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC) },
-                                                label = { Text(tr(R.string.uhf_band_ultrasonic), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                                modifier = Modifier.weight(1f)
+                                                label = { Text(tr(R.string.uhf_band_ultrasonic)) }
                                             )
                                             FilterChip(
                                                 selected = uiState.uhfBand == com.competitivewords.core.util.UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK,
                                                 onClick = { viewModel.setUhfBand(com.competitivewords.core.util.UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK) },
-                                                label = { Text(tr(R.string.uhf_band_audible), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                                modifier = Modifier.weight(1f)
+                                                label = { Text(tr(R.string.uhf_band_audible)) }
                                             )
                                         }
                                         FilterChip(
                                             selected = uiState.uhfBand == com.competitivewords.core.util.UhfAcousticModem.UhfBand.NARROWBAND_VOICE,
                                             onClick = { viewModel.setUhfBand(com.competitivewords.core.util.UhfAcousticModem.UhfBand.NARROWBAND_VOICE) },
-                                            label = { Text(tr(R.string.uhf_band_narrowband), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            label = { Text(tr(R.string.uhf_band_narrowband)) },
                                             modifier = Modifier.fillMaxWidth()
                                         )
                                     }
@@ -2481,10 +2364,7 @@ fun LobbyScreen(
                         listOf(AiStyle.DEFENSIVE, AiStyle.WORDSMITH)
                     )
                     for (row in styleRows) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        SideBySideOrStacked {
                             for (option in row) {
                                 val selected = style == option
                                 val optionLabel = AppLocalization.aiStyleName(res, option)
@@ -2492,19 +2372,22 @@ fun LobbyScreen(
                                     FilledTonalButton(
                                         onClick = { style = option },
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                        shape = FullLabelShape,
+                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                     ) {
                                         Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text(optionLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        FullButtonLabel(optionLabel)
                                     }
                                 } else {
                                     OutlinedButton(
                                         onClick = { style = option },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                        // As wide as with the check mark, so choosing one never moves the others.
+                                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                                        shape = FullLabelShape,
+                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                     ) {
-                                        Text(optionLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        FullButtonLabel(optionLabel)
                                     }
                                 }
                             }

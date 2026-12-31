@@ -47,7 +47,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.competitivewords.app.R
@@ -804,43 +803,51 @@ fun DailyBridgeScreen(
                     ) {
                         Icon(AppIcons.Undo, contentDescription = tr(R.string.match_btn_undo), modifier = Modifier.size(20.dp))
                     }
-                    OutlinedButton(
-                        enabled = drafts.isNotEmpty(),
-                        onClick = { drafts = emptyList(); selectedTileId = null },
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = bridgeBtnHeight)
-                    ) {
-                        Text(tr(R.string.match_recall), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    OutlinedButton(
-                        enabled = session.swapsRemaining > 0 && session.remainingPool.isNotEmpty(),
-                        onClick = {
-                            drafts = emptyList()
-                            val swapIds = selectedTileId?.let { listOf(it) } ?: session.rack.take(3).map { it.id }
-                            viewModel.swapDailyBridgeTiles(swapIds)
-                            selectedTileId = null
-                        },
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = bridgeBtnHeight)
-                    ) {
-                        Text(tr(R.string.bridge_swap_btn, session.swapsRemaining), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Button(
-                        enabled = preview is MatchEngine.MovePreviewResult.Valid,
-                        onClick = {
-                            if (bridgeA11y.confirmBeforePlay) {
-                                showBridgePlayConfirm = true
-                            } else {
-                                viewModel.playDailyBridge(
-                                    drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) }
-                                )
+                    SideBySideOrStacked(Modifier.weight(1f)) {
+                        OutlinedButton(
+                            enabled = drafts.isNotEmpty(),
+                            onClick = { drafts = emptyList(); selectedTileId = null },
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = bridgeBtnHeight)
+                        ) {
+                            FullButtonLabel(tr(R.string.match_recall))
+                        }
+                        OutlinedButton(
+                            enabled = session.swapsRemaining > 0 && session.remainingPool.isNotEmpty(),
+                            onClick = {
                                 drafts = emptyList()
+                                val swapIds = selectedTileId?.let { listOf(it) } ?: session.rack.take(3).map { it.id }
+                                viewModel.swapDailyBridgeTiles(swapIds)
                                 selectedTileId = null
-                            }
-                        },
-                        modifier = Modifier.weight(1.3f).defaultMinSize(minHeight = bridgeBtnHeight).testTag("bridge_play_btn")
-                    ) {
-                        Icon(Icons.Default.Check, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(tr(R.string.match_play_word), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            },
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = bridgeBtnHeight)
+                        ) {
+                            FullButtonLabel(tr(R.string.bridge_swap_btn, session.swapsRemaining))
+                        }
+                        Button(
+                            enabled = preview is MatchEngine.MovePreviewResult.Valid,
+                            onClick = {
+                                if (bridgeA11y.confirmBeforePlay) {
+                                    showBridgePlayConfirm = true
+                                } else {
+                                    viewModel.playDailyBridge(
+                                        drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) }
+                                    )
+                                    drafts = emptyList()
+                                    selectedTileId = null
+                                }
+                            },
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = bridgeBtnHeight).testTag("bridge_play_btn")
+                        ) {
+                            Icon(Icons.Default.Check, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            FullButtonLabel(tr(R.string.match_play_word))
+                        }
                     }
                 }
             }
@@ -1003,16 +1010,15 @@ fun DailyBoardClearScreen(
             }
 
             if (!session.isSubmitted) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                SideBySideOrStacked {
                     OutlinedButton(
                         enabled = selectedCoords.isNotEmpty(),
                         onClick = { selectedCoords = emptySet() },
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text(tr(R.string.board_clear_deselect), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.board_clear_deselect))
                     }
                     Button(
                         enabled = preview is DailyBoardClearEngine.PeelPreview.Valid,
@@ -1020,18 +1026,22 @@ fun DailyBoardClearScreen(
                             viewModel.applyBoardClearPeel(selectedCoords)
                             selectedCoords = emptySet()
                         },
-                        modifier = Modifier.weight(1.4f).defaultMinSize(minHeight = 48.dp).testTag("board_clear_peel_btn")
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("board_clear_peel_btn")
                     ) {
-                        Text(tr(R.string.board_clear_peel_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.board_clear_peel_btn))
                     }
                     FilledTonalButton(
                         onClick = {
                             selectedCoords = emptySet()
                             viewModel.submitBoardClear()
                         },
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text(tr(R.string.gridlock_lock_in), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.gridlock_lock_in))
                     }
                 }
             }
@@ -1266,34 +1276,42 @@ fun ClearBagSolitaireScreen(
                     ) {
                         Icon(AppIcons.Undo, contentDescription = tr(R.string.match_btn_undo), modifier = Modifier.size(20.dp))
                     }
-                    OutlinedButton(
-                        enabled = drafts.isNotEmpty(),
-                        onClick = { drafts = emptyList(); selectedTileId = null },
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = bagBtnHeight)
-                    ) { Text(tr(R.string.match_recall), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    OutlinedButton(
-                        enabled = session.swapsRemaining > 0 && session.remainingBag.isNotEmpty(),
-                        onClick = {
-                            drafts = emptyList()
-                            val ids = selectedTileId?.let { listOf(it) } ?: session.rack.take(3).map { it.id }
-                            viewModel.swapClearBagTiles(ids)
-                            selectedTileId = null
-                        },
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = bagBtnHeight)
-                    ) { Text(tr(R.string.bridge_swap_btn, session.swapsRemaining), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    Button(
-                        enabled = preview is MatchEngine.MovePreviewResult.Valid,
-                        onClick = {
-                            if (bagA11y.confirmBeforePlay) {
-                                showBagPlayConfirm = true
-                            } else {
-                                viewModel.playClearBag(drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) })
+                    SideBySideOrStacked(Modifier.weight(1f)) {
+                        OutlinedButton(
+                            enabled = drafts.isNotEmpty(),
+                            onClick = { drafts = emptyList(); selectedTileId = null },
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = bagBtnHeight)
+                        ) { FullButtonLabel(tr(R.string.match_recall)) }
+                        OutlinedButton(
+                            enabled = session.swapsRemaining > 0 && session.remainingBag.isNotEmpty(),
+                            onClick = {
                                 drafts = emptyList()
+                                val ids = selectedTileId?.let { listOf(it) } ?: session.rack.take(3).map { it.id }
+                                viewModel.swapClearBagTiles(ids)
                                 selectedTileId = null
-                            }
-                        },
-                        modifier = Modifier.weight(1.3f).defaultMinSize(minHeight = bagBtnHeight).testTag("clear_bag_play_btn")
-                    ) { Text(tr(R.string.match_play_word), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            },
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = bagBtnHeight)
+                        ) { FullButtonLabel(tr(R.string.bridge_swap_btn, session.swapsRemaining)) }
+                        Button(
+                            enabled = preview is MatchEngine.MovePreviewResult.Valid,
+                            onClick = {
+                                if (bagA11y.confirmBeforePlay) {
+                                    showBagPlayConfirm = true
+                                } else {
+                                    viewModel.playClearBag(drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) })
+                                    drafts = emptyList()
+                                    selectedTileId = null
+                                }
+                            },
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = bagBtnHeight).testTag("clear_bag_play_btn")
+                        ) { FullButtonLabel(tr(R.string.match_play_word)) }
+                    }
                 }
                 TextButton(
                     onClick = { drafts = emptyList(); viewModel.finishClearBagEarly() },
@@ -1570,24 +1588,32 @@ fun SpeedBlitzScreen(
                     ) {
                         Icon(AppIcons.Undo, contentDescription = tr(R.string.match_btn_undo), modifier = Modifier.size(20.dp))
                     }
-                    OutlinedButton(
-                        enabled = drafts.isNotEmpty(),
-                        onClick = { drafts = emptyList(); selectedTileId = null },
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = blitzBtnHeight)
-                    ) { Text(tr(R.string.match_recall), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    OutlinedButton(
-                        onClick = { drafts = emptyList(); selectedTileId = null; viewModel.dumpSpeedBlitzRack() },
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = blitzBtnHeight)
-                    ) { Text(tr(R.string.blitz_dump_rack_btn), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    Button(
-                        enabled = preview is MatchEngine.MovePreviewResult.Valid,
-                        onClick = {
-                            viewModel.playSpeedBlitz(drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) })
-                            drafts = emptyList()
-                            selectedTileId = null
-                        },
-                        modifier = Modifier.weight(1.3f).defaultMinSize(minHeight = blitzBtnHeight).testTag("blitz_play_btn")
-                    ) { Text(tr(R.string.match_play_word), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    SideBySideOrStacked(Modifier.weight(1f)) {
+                        OutlinedButton(
+                            enabled = drafts.isNotEmpty(),
+                            onClick = { drafts = emptyList(); selectedTileId = null },
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = blitzBtnHeight)
+                        ) { FullButtonLabel(tr(R.string.match_recall)) }
+                        OutlinedButton(
+                            onClick = { drafts = emptyList(); selectedTileId = null; viewModel.dumpSpeedBlitzRack() },
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = blitzBtnHeight)
+                        ) { FullButtonLabel(tr(R.string.blitz_dump_rack_btn)) }
+                        Button(
+                            enabled = preview is MatchEngine.MovePreviewResult.Valid,
+                            onClick = {
+                                viewModel.playSpeedBlitz(drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) })
+                                drafts = emptyList()
+                                selectedTileId = null
+                            },
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = blitzBtnHeight).testTag("blitz_play_btn")
+                        ) { FullButtonLabel(tr(R.string.match_play_word)) }
+                    }
                 }
             }
         }

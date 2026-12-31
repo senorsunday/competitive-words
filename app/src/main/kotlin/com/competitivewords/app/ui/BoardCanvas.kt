@@ -196,9 +196,9 @@ internal fun BoardControlsBar(
             }
         }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (onShuffleRack != null) {
                 FilledTonalIconButton(
@@ -212,11 +212,12 @@ internal fun BoardControlsBar(
                 OutlinedButton(
                     onClick = onCycleRackSort,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    shape = FullLabelShape,
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = actionBtnMinHeight)
                 ) {
                     Icon(AppIcons.Sort, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(rackSortLabel, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FullButtonLabel(rackSortLabel, style = MaterialTheme.typography.labelMedium)
                 }
             }
             if (cursorAxis != null && onToggleDirection != null) {
@@ -234,6 +235,7 @@ internal fun BoardControlsBar(
                         color = MaterialTheme.colorScheme.primary
                     ),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    shape = FullLabelShape,
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = actionBtnMinHeight)
                 ) {
                     Icon(
@@ -242,11 +244,9 @@ internal fun BoardControlsBar(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text(
+                    FullButtonLabel(
                         dirLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        style = MaterialTheme.typography.labelMedium
                     )
                 }
             }

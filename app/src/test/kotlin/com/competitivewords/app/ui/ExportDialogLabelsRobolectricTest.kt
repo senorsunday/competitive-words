@@ -138,14 +138,14 @@ class ExportDialogLabelsRobolectricTest {
             CompetitiveWordsTheme {
                 Column(Modifier.width(240.dp)) {
                     SideBySideOrStacked {
-                        Button({}, Modifier.testTag("short1"), contentPadding = ExportButtonPadding) { FullButtonLabel("Save") }
-                        Button({}, Modifier.testTag("short2"), contentPadding = ExportButtonPadding) {
+                        Button({}, Modifier.testTag("short1"), contentPadding = FullLabelPadding) { FullButtonLabel("Save") }
+                        Button({}, Modifier.testTag("short2"), contentPadding = FullLabelPadding) {
                             FullButtonLabel("Save this")
                         }
                     }
                     SideBySideOrStacked {
-                        Button({}, Modifier.testTag("long1"), contentPadding = ExportButtonPadding) { FullButtonLabel("Save") }
-                        Button({}, Modifier.testTag("long2"), contentPadding = ExportButtonPadding) { FullButtonLabel("Share App Replay Code & Link") }
+                        Button({}, Modifier.testTag("long1"), contentPadding = FullLabelPadding) { FullButtonLabel("Save") }
+                        Button({}, Modifier.testTag("long2"), contentPadding = FullLabelPadding) { FullButtonLabel("Share App Replay Code & Link") }
                     }
                 }
             }

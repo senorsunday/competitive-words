@@ -220,33 +220,32 @@ internal fun OnlineRoomSetupPanel(
                         )
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    SideBySideOrStacked {
                         OutlinedButton(
                             onClick = onLeaveOnlineRoom,
                             enabled = !onlineBusy,
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
                             modifier = Modifier
-                                .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("${tagPrefix}_leave_room_btn")
                         ) {
-                            Text(tr(R.string.ffa_online_leave_btn), maxLines = 1)
+                            FullButtonLabel(tr(R.string.ffa_online_leave_btn))
                         }
                         if (isHost) {
                             Button(
                                 onClick = onStartOnlineMatch,
                                 enabled = onlineRoom.members.size >= 2 && !onlineBusy,
+                                shape = FullLabelShape,
+                                contentPadding = FullLabelPadding,
                                 modifier = Modifier
-                                    .weight(1.4f)
                                     .defaultMinSize(minHeight = 48.dp)
                                     .testTag("${tagPrefix}_start_online_btn")
                             ) {
                                 if (onlineBusy) {
                                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                                 } else {
-                                    Text(tr(R.string.ffa_online_start_match_btn), fontWeight = FontWeight.Bold, maxLines = 1)
+                                    FullButtonLabel(tr(R.string.ffa_online_start_match_btn), fontWeight = FontWeight.Bold)
                                 }
                             }
                         }

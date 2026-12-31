@@ -721,14 +721,13 @@ internal fun MatchRackAndActionsPanel(
                 }
 
                 if (swapMode) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                    SideBySideOrStacked(spacing = 10.dp) {
                         OutlinedButton(
                             onClick = { onSetSwapMode(false); onSetSelectedSwapIds(emptySet()) },
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp)
-                        ) { Text(tr(R.string.action_cancel), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = 52.dp)
+                        ) { FullButtonLabel(tr(R.string.action_cancel)) }
                         Button(
                             onClick = {
                                 if (accessibility.confirmPassAndSwap || accessibility.confirmBeforePlay) {
@@ -740,11 +739,13 @@ internal fun MatchRackAndActionsPanel(
                                 }
                             },
                             enabled = selectedSwapIds.isNotEmpty(),
-                            modifier = Modifier.weight(1.4f).defaultMinSize(minHeight = 52.dp)
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = 52.dp)
                         ) {
                             Icon(AppIcons.SwapHoriz, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(tr(R.string.match_btn_swap_count, selectedSwapIds.size), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.match_btn_swap_count, selectedSwapIds.size))
                         }
                     }
                 } else if (useReflowActionButtons) {
@@ -887,47 +888,20 @@ internal fun MatchRackAndActionsPanel(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (accessibility.leftHandedControls) {
-                            Button(
-                                onClick = requestPlayWord,
-                                enabled = isLocalTurn && uiState.draftPlacements.isNotEmpty(),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = primaryBtnMinHeight)
-                                    .testTag("match_play_word_button")
-                            ) {
-                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(20.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = if (validScore != null) tr(R.string.match_btn_play_word_pts, validScore) else tr(R.string.match_btn_play_word),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            SecondaryActionButtons()
-                        } else {
-                            SecondaryActionButtons()
-                            Button(
-                                onClick = requestPlayWord,
-                                enabled = isLocalTurn && uiState.draftPlacements.isNotEmpty(),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = primaryBtnMinHeight)
-                                    .testTag("match_play_word_button")
-                            ) {
-                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(20.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = if (validScore != null) tr(R.string.match_btn_play_word_pts, validScore) else tr(R.string.match_btn_play_word),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                    MainButtonRow(mainFirst = accessibility.leftHandedControls, otherButtons = { SecondaryActionButtons() }) {
+                        Button(
+                            onClick = requestPlayWord,
+                            enabled = isLocalTurn && uiState.draftPlacements.isNotEmpty(),
+                            shape = FullLabelShape,
+                            // Two lines are as tall as one, so the board keeps its place when the points appear.
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = primaryBtnMinHeight)
+                                .testTag("match_play_word_button")
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(6.dp))
+                            FullButtonLabel(if (validScore != null) tr(R.string.match_btn_play_word_pts, validScore) else tr(R.string.match_btn_play_word))
                         }
                     }
                 }

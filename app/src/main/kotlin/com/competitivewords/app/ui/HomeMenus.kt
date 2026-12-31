@@ -41,9 +41,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -431,10 +428,8 @@ internal fun NewGameSheet(
 }
 
 /**
- * Computer skill as one segmented control: four mutually exclusive bands in a single row,
- * with the chosen band's level and a one-line description under it.
+ * Computer skill as one choice out of four bands, with the chosen band's level and a one-line description under it.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NewGameSkillPicker(aiTier: Int, onSelectLevel: (Int) -> Unit) {
     val res = LocalAppResources.current
@@ -446,20 +441,13 @@ internal fun NewGameSkillPicker(aiTier: Int, onSelectLevel: (Int) -> Unit) {
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold
         )
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            bands.forEachIndexed { index, band ->
-                SegmentedButton(
-                    selected = activeBand == band,
-                    onClick = { onSelectLevel(band.presetLevel) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = bands.size),
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("new_game_skill_${band.name.lowercase()}")
-                ) {
-                    Text(AppLocalization.aiBandLabel(res, band), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
+        SingleChoiceButtons(
+            options = bands.map { band ->
+                SingleChoiceOption(band, AppLocalization.aiBandLabel(res, band), "new_game_skill_${band.name.lowercase()}")
+            },
+            selected = activeBand,
+            onSelect = { band -> onSelectLevel(band.presetLevel) }
+        )
         Text(
             AppLocalization.aiLevelSummary(res, aiTier),
             style = MaterialTheme.typography.bodySmall,

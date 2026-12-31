@@ -889,15 +889,17 @@ fun FreeForAllScreen(
                     if (swapMode) {
                         val maxSwappable = session.tileBag.size
                         val swapCount = selectedSwapIds.size
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SideBySideOrStacked {
                             OutlinedButton(
                                 onClick = {
                                     swapMode = false
                                     selectedSwapIds = emptySet()
                                 },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionBtnSize)
+                                shape = FullLabelShape,
+                                contentPadding = FullLabelPadding,
+                                modifier = Modifier.defaultMinSize(minHeight = actionBtnSize)
                             ) {
-                                Text(tr(R.string.action_cancel), maxLines = 1)
+                                FullButtonLabel(tr(R.string.action_cancel))
                             }
                             Button(
                                 onClick = {
@@ -910,9 +912,11 @@ fun FreeForAllScreen(
                                     }
                                 },
                                 enabled = swapCount in 1..maxSwappable && !busy,
-                                modifier = Modifier.weight(1.3f).defaultMinSize(minHeight = actionBtnSize).testTag("ffa_confirm_swap_btn")
+                                shape = FullLabelShape,
+                                contentPadding = FullLabelPadding,
+                                modifier = Modifier.defaultMinSize(minHeight = actionBtnSize).testTag("ffa_confirm_swap_btn")
                             ) {
-                                Text(tr(R.string.gb_swap_confirm_btn, swapCount), maxLines = 1)
+                                FullButtonLabel(tr(R.string.gb_swap_confirm_btn, swapCount))
                             }
                         }
                     } else {
@@ -963,29 +967,15 @@ fun FreeForAllScreen(
                                 viewModel.submitFreeForAllPlay()
                             }
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (a11y.leftHandedControls) {
-                                Button(
-                                    onClick = onFfaPlayClick,
-                                    enabled = preview is MatchEngine.MovePreviewResult.Valid && !busy,
-                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionBtnSize).testTag("ffa_play_btn")
-                                ) {
-                                    Text(tr(R.string.gb_play_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                FfaSecondaryActions()
-                            } else {
-                                FfaSecondaryActions()
-                                Button(
-                                    onClick = onFfaPlayClick,
-                                    enabled = preview is MatchEngine.MovePreviewResult.Valid && !busy,
-                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionBtnSize).testTag("ffa_play_btn")
-                                ) {
-                                    Text(tr(R.string.gb_play_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
+                        MainButtonRow(mainFirst = a11y.leftHandedControls, otherButtons = { FfaSecondaryActions() }) {
+                            Button(
+                                onClick = onFfaPlayClick,
+                                enabled = preview is MatchEngine.MovePreviewResult.Valid && !busy,
+                                shape = FullLabelShape,
+                                contentPadding = FullLabelPadding,
+                                modifier = Modifier.defaultMinSize(minHeight = actionBtnSize).testTag("ffa_play_btn")
+                            ) {
+                                FullButtonLabel(tr(R.string.gb_play_btn))
                             }
                         }
                     }
@@ -1589,48 +1579,54 @@ internal fun FreeForAllFinishedCard(
             }
             OutlinedButton(
                 onClick = onShowScoreBreakdown,
+                shape = FullLabelShape,
+                contentPadding = FullLabelPadding,
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 44.dp)
                     .testTag("ffa_score_breakdown_btn")
             ) {
-                Text(tr(R.string.score_breakdown_open_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                FullButtonLabel(tr(R.string.score_breakdown_open_btn))
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SideBySideOrStacked {
                 FilledTonalButton(
                     onClick = onWatchReplay,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp).testTag("ffa_watch_replay_btn")
+                    shape = FullLabelShape,
+                    contentPadding = FullLabelPadding,
+                    modifier = Modifier.defaultMinSize(minHeight = 44.dp).testTag("ffa_watch_replay_btn")
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(tr(R.string.gb_watch_replay_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FullButtonLabel(tr(R.string.gb_watch_replay_btn))
                 }
                 OutlinedButton(
                     onClick = onExportReplay,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp).testTag("ffa_export_replay_btn")
+                    shape = FullLabelShape,
+                    contentPadding = FullLabelPadding,
+                    modifier = Modifier.defaultMinSize(minHeight = 44.dp).testTag("ffa_export_replay_btn")
                 ) {
                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(tr(R.string.replay_export_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FullButtonLabel(tr(R.string.replay_export_btn))
                 }
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SideBySideOrStacked {
                 OutlinedButton(
                     onClick = onChangeSetup,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
+                    shape = FullLabelShape,
+                    contentPadding = FullLabelPadding,
+                    modifier = Modifier.defaultMinSize(minHeight = 44.dp)
                 ) {
-                    Text(tr(R.string.gb_new_setup_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FullButtonLabel(tr(R.string.gb_new_setup_btn))
                 }
                 if (!isLiveMultiplayer || canRematchLive) {
                     Button(
                         onClick = onPlayAgain,
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp).testTag("ffa_play_again_btn")
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
+                        modifier = Modifier.defaultMinSize(minHeight = 44.dp).testTag("ffa_play_again_btn")
                     ) {
-                        Text(
-                            if (isLiveMultiplayer) tr(R.string.ffa_online_rematch_btn) else tr(R.string.gb_play_again_btn),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        FullButtonLabel(if (isLiveMultiplayer) tr(R.string.ffa_online_rematch_btn) else tr(R.string.gb_play_again_btn))
                     }
                 }
             }

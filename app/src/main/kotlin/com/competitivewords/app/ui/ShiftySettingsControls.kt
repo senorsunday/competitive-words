@@ -18,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.competitivewords.app.R
 
@@ -48,10 +47,7 @@ fun ShiftyShiftOptionsPanel(
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        SideBySideOrStacked {
             FilterChip(
                 selected = effectiveLine,
                 enabled = enabled,
@@ -62,11 +58,7 @@ fun ShiftyShiftOptionsPanel(
                     onChange(nextLine, nextRing, ringCenterOnly)
                 },
                 label = {
-                    Text(
-                        text = tr(R.string.shifty_line_shifts_chip),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Text(tr(R.string.shifty_line_shifts_chip))
                 },
                 leadingIcon = {
                     Icon(
@@ -76,7 +68,6 @@ fun ShiftyShiftOptionsPanel(
                     )
                 },
                 modifier = Modifier
-                    .weight(1f)
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("${tagPrefix}_lines_chip")
             )
@@ -90,11 +81,7 @@ fun ShiftyShiftOptionsPanel(
                     onChange(nextLine, nextRing, ringCenterOnly)
                 },
                 label = {
-                    Text(
-                        text = tr(R.string.shifty_ring_rotation_chip),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Text(tr(R.string.shifty_ring_rotation_chip))
                 },
                 leadingIcon = {
                     Icon(
@@ -104,7 +91,6 @@ fun ShiftyShiftOptionsPanel(
                     )
                 },
                 modifier = Modifier
-                    .weight(1f)
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("${tagPrefix}_rings_chip")
             )
@@ -117,23 +103,15 @@ fun ShiftyShiftOptionsPanel(
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            SideBySideOrStacked {
                 FilterChip(
                     selected = !ringCenterOnly,
                     enabled = enabled,
                     onClick = { onChange(effectiveLine, true, false) },
                     label = {
-                        Text(
-                            text = tr(R.string.shifty_ring_random_chip),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Text(tr(R.string.shifty_ring_random_chip))
                     },
                     modifier = Modifier
-                        .weight(1f)
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("${tagPrefix}_ring_random")
                 )
@@ -142,14 +120,9 @@ fun ShiftyShiftOptionsPanel(
                     enabled = enabled,
                     onClick = { onChange(effectiveLine, true, true) },
                     label = {
-                        Text(
-                            text = tr(R.string.shifty_ring_center_chip),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Text(tr(R.string.shifty_ring_center_chip))
                     },
                     modifier = Modifier
-                        .weight(1f)
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("${tagPrefix}_ring_center")
                 )

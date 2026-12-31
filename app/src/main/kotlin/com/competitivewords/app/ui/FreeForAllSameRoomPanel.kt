@@ -28,7 +28,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.competitivewords.app.R
@@ -266,21 +265,19 @@ internal fun FreeForAllSameRoomPanel(
                                 }
                             }
                         }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SideBySideOrStacked {
                             OutlinedButton(
                                 onClick = {
                                     clipboard.setText(AnnotatedString(shareUrl))
                                     copiedAddress = true
                                 },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                shape = FullLabelShape,
+                                contentPadding = FullLabelPadding,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
                                 Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(
-                                    if (copiedAddress) tr(R.string.ffa_online_code_copied) else tr(R.string.action_copy_link),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                FullButtonLabel(if (copiedAddress) tr(R.string.ffa_online_code_copied) else tr(R.string.action_copy_link))
                             }
                             OutlinedButton(
                                 onClick = {
@@ -290,11 +287,13 @@ internal fun FreeForAllSameRoomPanel(
                                     }
                                     context.startActivity(Intent.createChooser(shareIntent, res.getString(R.string.web_server_share_chooser)))
                                 },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                shape = FullLabelShape,
+                                contentPadding = FullLabelPadding,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
                                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(tr(R.string.action_share), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                FullButtonLabel(tr(R.string.action_share))
                             }
                         }
                     }
@@ -354,23 +353,24 @@ internal fun FreeForAllSameRoomPanel(
                     )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                SideBySideOrStacked {
                     OutlinedButton(
                         onClick = onLeaveRoom,
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("ffa_sameroom_leave_btn")
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("ffa_sameroom_leave_btn")
                     ) {
-                        Text(tr(R.string.ffa_online_leave_btn), maxLines = 1)
+                        FullButtonLabel(tr(R.string.ffa_online_leave_btn))
                     }
                     if (sameRoom.isHost) {
                         Button(
                             onClick = onStartMatch,
                             enabled = sameRoom.players.size >= 2,
-                            modifier = Modifier.weight(1.4f).defaultMinSize(minHeight = 48.dp).testTag("ffa_sameroom_start_btn")
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("ffa_sameroom_start_btn")
                         ) {
-                            Text(tr(R.string.ffa_online_start_match_btn), fontWeight = FontWeight.Bold, maxLines = 1)
+                            FullButtonLabel(tr(R.string.ffa_online_start_match_btn), fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -432,18 +432,22 @@ internal fun FreeForAllSameRoomPanel(
 
             when (sameRoom.transport) {
                 FfaSameRoomTransport.LAN_WIFI -> {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SideBySideOrStacked {
                         Button(
                             onClick = onStartLanHost,
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("ffa_lan_host_btn")
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("ffa_lan_host_btn")
                         ) {
-                            Text(tr(R.string.lan_host_game), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.lan_host_game), fontWeight = FontWeight.Bold)
                         }
                         OutlinedButton(
                             onClick = onStartLanDiscover,
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("ffa_lan_find_btn")
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("ffa_lan_find_btn")
                         ) {
-                            Text(tr(R.string.ffa_sameroom_find_lan_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.ffa_sameroom_find_lan_btn))
                         }
                     }
                     if (sameRoom.isDiscovering) {
@@ -456,9 +460,11 @@ internal fun FreeForAllSameRoomPanel(
                     sameRoom.discoveredLanRooms.forEach { lobby ->
                         OutlinedButton(
                             onClick = { onConnectLanHost(lobby.host, lobby.port) },
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
                             modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
                         ) {
-                            Text(tr(R.string.nearby_join_room, "${lobby.serviceName} (${lobby.host}:${lobby.port})"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.nearby_join_room, "${lobby.serviceName} (${lobby.host}:${lobby.port})"))
                         }
                     }
                     HorizontalDivider()
@@ -518,18 +524,22 @@ internal fun FreeForAllSameRoomPanel(
                 }
 
                 FfaSameRoomTransport.NEARBY_OFFLINE -> {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SideBySideOrStacked {
                         Button(
                             onClick = { runWithNearbyPermissions(onStartNearbyHost) },
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("ffa_nearby_host_btn")
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("ffa_nearby_host_btn")
                         ) {
-                            Text(tr(R.string.nearby_host_room), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.nearby_host_room), fontWeight = FontWeight.Bold)
                         }
                         OutlinedButton(
                             onClick = { runWithNearbyPermissions(onStartNearbyDiscover) },
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("ffa_nearby_find_btn")
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("ffa_nearby_find_btn")
                         ) {
-                            Text(tr(R.string.nearby_find_game), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.nearby_find_game))
                         }
                     }
                     if (sameRoom.isDiscovering) {
@@ -542,9 +552,11 @@ internal fun FreeForAllSameRoomPanel(
                     sameRoom.discoveredNearbyEndpoints.forEach { (id, name) ->
                         OutlinedButton(
                             onClick = { onJoinNearbyEndpoint(id) },
+                            shape = FullLabelShape,
+                            contentPadding = FullLabelPadding,
                             modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
                         ) {
-                            Text(tr(R.string.nearby_join_room, name), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            FullButtonLabel(tr(R.string.nearby_join_room, name))
                         }
                     }
                 }

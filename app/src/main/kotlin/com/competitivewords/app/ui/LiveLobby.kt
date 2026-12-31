@@ -106,11 +106,13 @@ internal fun LiveLobbyPeersCard(peers: Map<String, String>, onLeave: () -> Unit)
 internal fun BackToLobbyButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     FilledTonalButton(
         onClick = onClick,
+        shape = FullLabelShape,
+        contentPadding = FullLabelPadding,
         modifier = modifier.defaultMinSize(minHeight = 48.dp).testTag("back_to_lobby_btn")
     ) {
         Icon(AppIcons.Groups, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
-        Text(tr(R.string.live_lobby_back_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        FullButtonLabel(tr(R.string.live_lobby_back_btn))
     }
 }
 

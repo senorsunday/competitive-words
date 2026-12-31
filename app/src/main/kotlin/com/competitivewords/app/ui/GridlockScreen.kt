@@ -227,10 +227,7 @@ fun GridlockScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     // 0. Grid Size Selector: Small (5×5) / Medium (10×10) / Large (15×15)
-                    Row(
-                        modifier = Modifier.fillMaxWidth().testTag("gridlock_size_selector"),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+                    SideBySideOrStacked(Modifier.testTag("gridlock_size_selector"), spacing = 6.dp) {
                         listOf(
                             GridlockEngine.GridSizePreset.SMALL to R.string.gridlock_size_small,
                             GridlockEngine.GridSizePreset.MEDIUM to R.string.gridlock_size_medium,
@@ -248,13 +245,10 @@ fun GridlockScreen(
                                 label = {
                                     Text(
                                         text = tr(labelRes),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                         fontWeight = if (activeSizePreset == preset) FontWeight.Bold else FontWeight.Medium
                                     )
                                 },
                                 modifier = Modifier
-                                    .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp)
                                     .testTag("gridlock_size_${preset.size}")
                             )
@@ -617,25 +611,26 @@ private fun GridlockResultBanner(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            SideBySideOrStacked {
                 Button(
                     onClick = onShare,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("gridlock_result_share_btn")
+                    shape = FullLabelShape,
+                    contentPadding = FullLabelPadding,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("gridlock_result_share_btn")
                 ) {
                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(tr(R.string.gridlock_share_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FullButtonLabel(tr(R.string.gridlock_share_btn))
                 }
                 OutlinedButton(
                     onClick = onRetry,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("gridlock_retry_btn")
+                    shape = FullLabelShape,
+                    contentPadding = FullLabelPadding,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("gridlock_retry_btn")
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(tr(R.string.gridlock_try_again), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FullButtonLabel(tr(R.string.gridlock_try_again))
                 }
             }
         }
@@ -1185,6 +1180,8 @@ private fun GridlockControlBar(
         Button(
             onClick = onSubmit,
             enabled = canSubmit,
+            shape = FullLabelShape,
+            contentPadding = FullLabelPadding,
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 48.dp)
@@ -1192,7 +1189,7 @@ private fun GridlockControlBar(
         ) {
             Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text(tr(R.string.gridlock_submit), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            FullButtonLabel(tr(R.string.gridlock_submit))
         }
     }
 }
@@ -1289,9 +1286,7 @@ private fun GridlockSizePickerMenu(
                             Text(
                                 text = tr(titleRes),
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                fontWeight = FontWeight.ExtraBold
                             )
                             Text(
                                 text = tr(descRes),

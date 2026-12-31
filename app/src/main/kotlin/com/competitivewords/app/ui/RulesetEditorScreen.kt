@@ -1129,24 +1129,24 @@ fun RulesetEditorScreen(
                 shadowElevation = 6.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
+                SideBySideOrStacked(
                     modifier = Modifier
-                        .fillMaxWidth()
                         .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    spacing = 10.dp
                 ) {
                     OutlinedButton(
                         onClick = {
                             viewModel.saveRuleset(buildRuleset())
                             savedRules = rulesToCompare()
                         },
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
                         modifier = Modifier
-                            .weight(1f)
                             .defaultMinSize(minHeight = 52.dp)
                             .testTag("ruleset_save_button")
                     ) {
-                        Text(tr(R.string.ruleset_save_preset), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.ruleset_save_preset))
                     }
                     Button(
                         onClick = {
@@ -1154,12 +1154,13 @@ fun RulesetEditorScreen(
                             viewModel.selectRuleset(r)
                             onProceedToLobby()
                         },
+                        shape = FullLabelShape,
+                        contentPadding = FullLabelPadding,
                         modifier = Modifier
-                            .weight(1.3f)
                             .defaultMinSize(minHeight = 52.dp)
                             .testTag("ruleset_use_in_lobby_button")
                     ) {
-                        Text(tr(R.string.ruleset_use_in_lobby), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FullButtonLabel(tr(R.string.ruleset_use_in_lobby))
                     }
                 }
             }

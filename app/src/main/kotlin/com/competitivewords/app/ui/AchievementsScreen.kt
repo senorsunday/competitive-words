@@ -724,10 +724,7 @@ fun AchievementsScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
+                            SideBySideOrStacked(spacing = 6.dp) {
                                 AchievementDifficulty.values().forEach { diff ->
                                     val diffTotal = allAchievements.count { it.difficulty == diff }
                                     val diffEarned = allAchievements.count { it.difficulty == diff && it.isUnlocked }
@@ -741,7 +738,6 @@ fun AchievementsScreen(
                                             color = if (isSelected) visuals.accent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                                         ),
                                         modifier = Modifier
-                                            .weight(1f)
                                             .defaultMinSize(minHeight = 56.dp)
                                             .clip(RoundedCornerShape(10.dp))
                                             .selectable(
@@ -773,8 +769,6 @@ fun AchievementsScreen(
                                                 text = AppLocalization.achievementDifficultyLabel(res, diff),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
                                                 color = if (isSelected) visuals.onContainer else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
