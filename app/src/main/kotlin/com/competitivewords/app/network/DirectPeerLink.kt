@@ -313,7 +313,7 @@ internal class DirectPeerLink(
             udpSocket = udpSocket
         )
         // Release the slot (and its sockets) if this handshake never completes.
-        runCatching {
+        val _ = runCatching {
             scheduler.schedule({
                 if (!session.connected.get()) closeSession(session, notify = false)
             }, PENDING_SESSION_TTL_MS, TimeUnit.MILLISECONDS)

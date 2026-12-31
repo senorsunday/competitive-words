@@ -3024,7 +3024,7 @@ class LocalStorageRepository(
                     ) {
                         continue
                     }
-                    runCatching {
+                    val _ = runCatching {
                         if (bytes == null) {
                             file.delete()
                         } else {

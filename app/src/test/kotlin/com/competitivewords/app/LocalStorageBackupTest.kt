@@ -411,7 +411,7 @@ class LocalStorageBackupTest {
         val afterLive = win("live", listOf(friend), cheatProof = true)
         assertTrue(afterLive > 1200)
         val restored = tempRepo()
-        restored.mergeCloudBackupJson(repo.exportCompactCloudBackupJson(me), me).getOrThrow()
+        val _ = restored.mergeCloudBackupJson(repo.exportCompactCloudBackupJson(me), me).getOrThrow()
         assertEquals(afterLive, restored.computeAnalytics(me).currentElo)
 
         var elo = afterLive
@@ -449,7 +449,7 @@ class LocalStorageBackupTest {
             val newPhone = tempRepo()
             val newId = newPhone.loadOrCreateProfile("Me").publicKeyHex
             assertTrue(newId != oldId)
-            newPhone.mergeCloudBackupJson(json, newId).getOrThrow()
+            val _ = newPhone.mergeCloudBackupJson(json, newId).getOrThrow()
             assertEquals(2, newPhone.computeStats(newId).wins)
             assertEquals(before.currentElo, newPhone.computeAnalytics(newId).currentElo)
             assertEquals(setOf(4), newPhone.computeAiLadderProgress(newId).beatenLevels)

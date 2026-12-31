@@ -146,7 +146,7 @@ class NearbyConnectionsTransport(
                     }
                 }
                 if (!admitted) {
-                    runCatching { stream.close() }
+                    val _ = runCatching { stream.close() }
                     client.cancelPayload(payload.id)
                     return
                 }
@@ -178,7 +178,7 @@ class NearbyConnectionsTransport(
             val current = activeStreamReaders[endpointId]
             if (current != null && (stream == null || current === stream)) activeStreamReaders.remove(endpointId) else null
         }
-        open?.let { runCatching { it.close() } }
+        open?.let { val _ = runCatching { it.close() } }
     }
 
     private fun closeAllStreamReaders() {
@@ -187,7 +187,7 @@ class NearbyConnectionsTransport(
             activeStreamReaders.clear()
             all
         }
-        open.forEach { runCatching { it.close() } }
+        open.forEach { val _ = runCatching { it.close() } }
     }
 
     private fun readBounded(input: java.io.InputStream, limit: Int): ByteArray? {

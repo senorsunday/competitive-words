@@ -190,7 +190,7 @@ class P2pLiveRulesTest {
         table.sessions[1].submitLocalChallenge(1)
         table.sessions[1].submitLocalPlayWords(1, table.findPlay(1, 2, real = true)!!)
         assertEquals("Carol waits for the challenge", 1, table.sessions[2].state!!.activeSeatIndex)
-        table.bus.transports.getValue(carol).listener!!.invoke(late!!.first, late!!.second)
+        table.bus.transports.getValue(carol).listener!!.invoke(late!!.first, late.second)
         table.assertAgreed()
         assertEquals(2, table.state.activeSeatIndex)
     }
@@ -391,7 +391,7 @@ class P2pLiveRulesTest {
         val shares = table.bobsShares()
         val copied = aliceReveal!!.copy(
             seatIndex = 1,
-            rackSlotRevealKeysHex = aliceReveal!!.rackTileSlots.values.associateWith { shares.getValue(it) }
+            rackSlotRevealKeysHex = aliceReveal.rackTileSlots.values.associateWith { shares.getValue(it) }
         )
         val aliceIn = table.bus.transports.getValue(aliceId).listener!!
         aliceIn(bobId, copied)

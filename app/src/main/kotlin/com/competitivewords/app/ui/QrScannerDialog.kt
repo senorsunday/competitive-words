@@ -189,7 +189,7 @@ fun QrScannerDialog(
             // Use cases are bound to the host's lifecycle owner, not the PreviewView: release ours.
             cameraBinding.getAndSet(null)?.let { (provider, useCases) ->
                 useCases.filterIsInstance<ImageAnalysis>().forEach { it.clearAnalyzer() }
-                runCatching { provider.unbind(*useCases.toTypedArray()) }
+                val _ = runCatching { provider.unbind(*useCases.toTypedArray()) }
             }
             analysisExecutor.shutdownNow()
         }

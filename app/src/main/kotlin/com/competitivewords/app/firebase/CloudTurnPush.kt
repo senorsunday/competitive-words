@@ -106,7 +106,7 @@ object CloudTurnPush {
             val installationId = saved.getString(KEY_INSTALLATION_ID, null) ?: return@withLock
             val savedUid = saved.getString(KEY_UID, null)
             saved.edit().clear().apply()
-            runCatching { FirebaseMessaging.getInstance().unregister() }
+            val _ = runCatching { FirebaseMessaging.getInstance().unregister() }
             if (savedUid != null && savedUid == currentUid()) {
                 val repo = runCatching { FirestoreMultiplayerRepository(context.applicationContext) }.getOrNull()
                 withTimeoutOrNull(SIGN_OUT_TIMEOUT_MS) { repo?.removeTurnAlertDevice(installationId) }

@@ -522,10 +522,10 @@ class SecurityHardeningTest {
         try {
             AppTestFixtures.withLocalWebHostServer(bridge) { server, boundPort ->
                 // Each poll thread reports once when it first enters the wait.
-                val parkedThreadIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+                val parkedThreads = java.util.concurrent.ConcurrentHashMap.newKeySet<Thread>()
                 val allParked = CountDownLatch(16)
                 server.onLongPollWaiting = {
-                    if (parkedThreadIds.add(Thread.currentThread().id)) allParked.countDown()
+                    if (parkedThreads.add(Thread.currentThread())) allParked.countDown()
                 }
                 // Fill the cap (MAX_CONCURRENT_LONG_POLLS = 16) with polls that stay parked.
                 repeat(16) {

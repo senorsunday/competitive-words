@@ -1657,7 +1657,6 @@ class P2pMatchSession(
             is PeerMessage.SwapRemaskStep -> msg.returnedSlotIds == run.returnedSlotIds && msg.poolSlotIds == run.poolSlotIds
             is PeerMessage.SwapShuffleStep -> msg.poolSlotIds == run.poolSlotIds
             is PeerMessage.SwapLockStep -> msg.newSlotIds == run.newSlotIds
-            else -> false
         }
         if (run == null || seat != current.activeSeatIndex || !belongsToRun) {
             // Possibly ahead of its announcement: keep it (bounded) for the next swap that starts.

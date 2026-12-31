@@ -14,6 +14,7 @@ import com.competitivewords.core.engine.PlayedTileInspection
 import com.competitivewords.core.model.Coord
 import com.competitivewords.core.model.MatchState
 import com.competitivewords.core.model.TilePlacementInput
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
@@ -89,7 +90,7 @@ class WasmBundleAndServingTest {
 
         fun stop() {
             running = false
-            runCatching { ss.close() }
+            val _ = runCatching { ss.close() }
             pool.shutdownNow()
         }
     }
@@ -435,7 +436,7 @@ class WasmBundleAndServingTest {
             assertFalse(repo.getStatus().isInstalled)
         } finally {
             running.set(false)
-            runCatching { ss.close() }
+            val _ = runCatching { ss.close() }
             pool.shutdownNow()
             tempRoot.deleteRecursively()
         }
@@ -711,7 +712,7 @@ class WasmBundleAndServingTest {
                         .protocol(okhttp3.Protocol.HTTP_1_1)
                         .code(200)
                         .message("OK")
-                        .body(okhttp3.ResponseBody.create(null, untrustedBaseManifest.toByteArray(StandardCharsets.UTF_8)))
+                        .body(untrustedBaseManifest.toByteArray(StandardCharsets.UTF_8).toResponseBody())
                         .build()
                 }
                 .build()
@@ -735,7 +736,7 @@ class WasmBundleAndServingTest {
                         .protocol(okhttp3.Protocol.HTTP_1_1)
                         .code(200)
                         .message("OK")
-                        .body(okhttp3.ResponseBody.create(null, oversizedBytes))
+                        .body(oversizedBytes.toResponseBody())
                         .build()
                 }
                 .build()
@@ -780,7 +781,7 @@ class WasmBundleAndServingTest {
                             .protocol(okhttp3.Protocol.HTTP_1_1)
                             .code(200)
                             .message("OK")
-                            .body(okhttp3.ResponseBody.create(null, bad.toString().toByteArray(StandardCharsets.UTF_8)))
+                            .body(bad.toString().toByteArray(StandardCharsets.UTF_8).toResponseBody())
                             .build()
                     }
                     .build()

@@ -158,7 +158,7 @@ class HintsAndAchievementsRobolectricTest {
         }
         val phone = AppTestFixtures.tempStorageRepo()
         phone.recordDailyPuzzleAttempt("2026-12-29", score = 40, stars = 3)
-        phone.mergeCloudBackupJson(old.exportCompactCloudBackupJson(me), me).getOrThrow()
+        val _ = phone.mergeCloudBackupJson(old.exportCompactCloudBackupJson(me), me).getOrThrow()
         assertEquals(3, phone.loadDailyProgress().puzzleStarsFor("2026-12-28"))
         assertEquals(setOf("2026-12-28"), phone.loadDailyProgress().puzzleRetriedDates)
         assertEquals(1, phone.loadDailyProgress().firstTryThreeStarPuzzles)
@@ -174,7 +174,7 @@ class HintsAndAchievementsRobolectricTest {
 
         val phone = AppTestFixtures.tempStorageRepo()
         phone.recordDailyCompletion("2026-12-30", 100)
-        phone.mergeCloudBackupJson(old.exportCompactCloudBackupJson(me), me).getOrThrow()
+        val _ = phone.mergeCloudBackupJson(old.exportCompactCloudBackupJson(me), me).getOrThrow()
         assertEquals(2, phone.loadDailyProgress().totalCompleted)
         assertEquals(1, phone.progress(AchievementId.DAILY_CHALLENGES_7))
         assertEquals(0, phone.progress(AchievementId.SOLITAIRE_250))

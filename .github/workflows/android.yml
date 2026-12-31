@@ -12,8 +12,10 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Suppress Node 24 [DEP0040] punycode deprecation warnings emitted by transitive action dependencies.
-  NODE_OPTIONS: --no-deprecation
+  # actions/checkout runs "git init", which prints a hint about the default branch name unless one is set.
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
 
 jobs:
   # A push to a branch that already has an open pull request is built by the
@@ -125,7 +127,7 @@ jobs:
           cache-read-only: ${{ github.event.pull_request.head.repo.fork == true }}
 
       - name: Run core unit tests
-        run: ./gradlew :core:test --max-workers=$(nproc) -Pkotlin.incremental=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx2g -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace
+        run: ./gradlew :core:test --max-workers=$(nproc) -Pkotlin.incremental=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx2g -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace --warning-mode all
 
       - name: Upload Core Test Reports on Failure
         if: failure()
@@ -163,7 +165,7 @@ jobs:
           cache-read-only: ${{ github.event.pull_request.head.repo.fork == true }}
 
       - name: Cache Kotlin/Wasm toolchains (Node, Yarn, Binaryen)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.gradle/nodejs
@@ -174,10 +176,10 @@ jobs:
             wasm-toolchains-${{ runner.os }}-
 
       - name: Build Kotlin/Wasm browser distribution
-        run: ./gradlew :web:wasmJsBrowserDistribution --max-workers=$(nproc) -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx3g -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace
+        run: ./gradlew :web:wasmJsBrowserDistribution --max-workers=$(nproc) -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx3g -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace --warning-mode all
 
       - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 
@@ -213,7 +215,8 @@ jobs:
       - name: Accept Android SDK licenses
         run: |
           if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+            # "yes" always ends with a broken pipe once sdkmanager has its answers.
+            yes 2> /dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           fi
 
       - name: Prepare debug keystore & Gradle wrapper
@@ -297,7 +300,7 @@ jobs:
           cache-read-only: ${{ github.event.pull_request.head.repo.fork == true }}
 
       - name: Cache Robolectric Android SDK jars
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.m2/repository/org/robolectric
           key: robolectric-sdk-api36-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
@@ -306,7 +309,7 @@ jobs:
             robolectric-sdk-${{ runner.os }}-
 
       - name: Run app unit tests & assemble Debug APK
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --max-workers=$(nproc) -Pkotlin.incremental=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx3584m -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --max-workers=$(nproc) -Pkotlin.incremental=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx3584m -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace --warning-mode all
 
       - name: Assemble Release APK & AAB (release tags only)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -325,7 +328,7 @@ jobs:
           export KEYSTORE_PATH="$RUNNER_TEMP/upload.jks"
           export STORE_PASSWORD="$RELEASE_STORE_PASSWORD"
           export KEY_PASSWORD="$RELEASE_KEY_PASSWORD"
-          ./gradlew :app:assembleRelease :app:bundleRelease --max-workers=$(nproc) -Pkotlin.incremental=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx3584m -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace
+          ./gradlew :app:assembleRelease :app:bundleRelease --max-workers=$(nproc) -Pkotlin.incremental=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx3584m -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace --warning-mode all
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v7
@@ -406,12 +409,12 @@ jobs:
           java-version: "25" # firebase-tools needs Java 25+ for the emulator
 
       - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 
       - name: Cache npm and Firestore Emulator
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.npm
