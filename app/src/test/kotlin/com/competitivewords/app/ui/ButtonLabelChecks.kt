@@ -22,8 +22,15 @@ internal fun ComposeContentTestRule.labelLayouts(): List<TextLayoutResult> =
     }
 
 // Not hasVisualOverflow: rounding a label's width to whole pixels is enough to set it.
-internal fun TextLayoutResult.isCutOff(): Boolean = didOverflowHeight || (0 until lineCount).any { line ->
-    isLineEllipsized(line) || getLineRight(line) - getLineLeft(line) > size.width + 1f
+internal fun TextLayoutResult.isCutOff(): Boolean =
+    multiParagraph.didExceedMaxLines || losesHeight() || (0 until lineCount).any { line ->
+        isLineEllipsized(line) || getLineRight(line) - getLineLeft(line) > size.width + 1f
+    }
+
+/** A line that mixes scripts can be a few pixels taller than the label. Only empty space is lost below its letters. */
+private fun TextLayoutResult.losesHeight(): Boolean {
+    val lastLine = lineCount - 1
+    return multiParagraph.height - size.height > (getLineBottom(lastLine) - getLineTop(lastLine)) * 0.1f
 }
 
 /** What a cut label measures in pixels, for the test's report. */
