@@ -2347,7 +2347,7 @@ private fun GrowingBoardHudCard(
                                 modifier = Modifier.size(16.dp)
                             )
                         },
-                        label = { Text(tr(R.string.gb_show_all_racks_chip)) },
+                        label = { ChipLabel(tr(R.string.gb_show_all_racks_chip)) },
                         modifier = Modifier.testTag("gb_toggle_all_racks_chip")
                     )
                 }

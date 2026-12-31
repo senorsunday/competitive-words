@@ -1123,7 +1123,7 @@ internal fun ThemeModeSetupPanel(
                 FilterChip(
                     selected = activeCustom == null && selectedCategory == cat,
                     onClick = { onSelectCategory(cat) },
-                    label = { Text(tr(themeCategoryLabelRes(cat))) },
+                    label = { ChipLabel(tr(themeCategoryLabelRes(cat))) },
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("theme_cat_${cat.name.lowercase()}")
@@ -1209,17 +1209,13 @@ internal fun ThemeModeSetupPanel(
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        SideBySideOrStacked {
             (ThemeModeEngine.MIN_RACK_SIZE..ThemeModeEngine.MAX_RACK_SIZE).forEach { sz ->
                 FilterChip(
                     selected = selectedRackSize == sz,
                     onClick = { onSelectRackSize(sz) },
-                    label = { Text(tr(R.string.theme_rack_size_chip, sz)) },
+                    label = { ChipLabel(tr(R.string.theme_rack_size_chip, sz)) },
                     modifier = Modifier
-                        .weight(1f)
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("theme_rack_size_$sz")
                 )

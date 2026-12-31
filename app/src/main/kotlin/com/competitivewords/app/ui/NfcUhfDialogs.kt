@@ -203,7 +203,7 @@ fun NfcJoinAndHandoffDialog(
                                 mode = NfcDialogMode.BROADCAST_HCE
                                 feedbackMessage = null
                             },
-                            label = { Text(tr(R.string.nfc_mode_share)) },
+                            label = { ChipLabel(tr(R.string.nfc_mode_share)) },
                             modifier = Modifier
                                 .testTag("nfc_mode_share_chip")
                         )
@@ -213,7 +213,7 @@ fun NfcJoinAndHandoffDialog(
                                 mode = NfcDialogMode.SCAN_READ
                                 feedbackMessage = null
                             },
-                            label = { Text(tr(R.string.nfc_mode_receive)) },
+                            label = { ChipLabel(tr(R.string.nfc_mode_receive)) },
                             modifier = Modifier
                                 .testTag("nfc_mode_receive_chip")
                         )
@@ -223,7 +223,7 @@ fun NfcJoinAndHandoffDialog(
                                 mode = NfcDialogMode.WRITE_TAG
                                 feedbackMessage = null
                             },
-                            label = { Text(tr(R.string.nfc_mode_write_tag)) },
+                            label = { ChipLabel(tr(R.string.nfc_mode_write_tag)) },
                             modifier = Modifier
                                 .testTag("nfc_mode_write_tag_chip")
                         )
@@ -387,7 +387,7 @@ fun UhfJoinDialog(
                                 if (status.isListening) transceiver.stopListening()
                                 onSelectBand(UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC)
                             },
-                            label = { Text(tr(R.string.uhf_band_ultrasonic)) },
+                            label = { ChipLabel(tr(R.string.uhf_band_ultrasonic)) },
                             modifier = Modifier
                                 .testTag("uhf_band_ultrasonic_chip")
                         )
@@ -397,7 +397,7 @@ fun UhfJoinDialog(
                                 if (status.isListening) transceiver.stopListening()
                                 onSelectBand(UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK)
                             },
-                            label = { Text(tr(R.string.uhf_band_audible)) },
+                            label = { ChipLabel(tr(R.string.uhf_band_audible)) },
                             modifier = Modifier
                                 .testTag("uhf_band_audible_chip")
                         )
@@ -408,7 +408,7 @@ fun UhfJoinDialog(
                             if (status.isListening) transceiver.stopListening()
                             onSelectBand(UhfAcousticModem.UhfBand.NARROWBAND_VOICE)
                         },
-                        label = { Text(tr(R.string.uhf_band_narrowband)) },
+                        label = { ChipLabel(tr(R.string.uhf_band_narrowband)) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("uhf_band_narrowband_chip")

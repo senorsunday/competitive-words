@@ -243,7 +243,7 @@ fun GridlockScreen(
                                     }
                                 },
                                 label = {
-                                    Text(
+                                    ChipLabel(
                                         text = tr(labelRes),
                                         fontWeight = if (activeSizePreset == preset) FontWeight.Bold else FontWeight.Medium
                                     )

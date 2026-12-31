@@ -706,7 +706,7 @@ fun LobbyScreen(
                                                         com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COMPETITIVE
                                                     )
                                                 },
-                                                label = { Text(tr(R.string.gb_mode_comp_title)) },
+                                                label = { ChipLabel(tr(R.string.gb_mode_comp_title)) },
                                                 modifier = Modifier.testTag("lobby_growing_comp")
                                             )
                                             FilterChip(
@@ -717,7 +717,7 @@ fun LobbyScreen(
                                                         com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE
                                                     )
                                                 },
-                                                label = { Text(tr(R.string.gb_mode_coop_title)) },
+                                                label = { ChipLabel(tr(R.string.gb_mode_coop_title)) },
                                                 modifier = Modifier.testTag("lobby_growing_coop")
                                             )
                                         }
@@ -748,7 +748,7 @@ fun LobbyScreen(
                                                     selected = uiState.lobbyFfaBoardChoice == choice,
                                                     enabled = !ffaLockedInRoom,
                                                     onClick = { viewModel.setLobbyFfaBoardChoice(choice) },
-                                                    label = { Text(tr(labelRes)) },
+                                                    label = { ChipLabel(tr(labelRes)) },
                                                     modifier = Modifier
                                                         .defaultMinSize(minHeight = 48.dp)
                                                         .testTag(tag)
@@ -1777,18 +1777,18 @@ fun LobbyScreen(
                                             FilterChip(
                                                 selected = uiState.uhfBand == com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC,
                                                 onClick = { viewModel.setUhfBand(com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC) },
-                                                label = { Text(tr(R.string.uhf_band_ultrasonic)) }
+                                                label = { ChipLabel(tr(R.string.uhf_band_ultrasonic)) }
                                             )
                                             FilterChip(
                                                 selected = uiState.uhfBand == com.competitivewords.core.util.UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK,
                                                 onClick = { viewModel.setUhfBand(com.competitivewords.core.util.UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK) },
-                                                label = { Text(tr(R.string.uhf_band_audible)) }
+                                                label = { ChipLabel(tr(R.string.uhf_band_audible)) }
                                             )
                                         }
                                         FilterChip(
                                             selected = uiState.uhfBand == com.competitivewords.core.util.UhfAcousticModem.UhfBand.NARROWBAND_VOICE,
                                             onClick = { viewModel.setUhfBand(com.competitivewords.core.util.UhfAcousticModem.UhfBand.NARROWBAND_VOICE) },
-                                            label = { Text(tr(R.string.uhf_band_narrowband)) },
+                                            label = { ChipLabel(tr(R.string.uhf_band_narrowband)) },
                                             modifier = Modifier.fillMaxWidth()
                                         )
                                     }

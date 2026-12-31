@@ -116,7 +116,7 @@ class ButtonLabelsRobolectricTest {
                 if (layouts.size < screen.minLabels) problems += "${screen.name} $code: only ${layouts.size} labels"
                 layouts.forEach { layout ->
                     val label = "${screen.name} $code: ${layout.layoutInput.text}"
-                    if (layout.isCutOff()) problems += "cut off, $label"
+                    if (layout.isCutOff()) problems += "cut off, $label ${layout.measures()}"
                     if (wholeWords && layout.splitsAWord()) problems += "split word, $label"
                 }
             }
@@ -213,7 +213,8 @@ class ButtonLabelsRobolectricTest {
     @Test
     fun toolsAndSettingsScreens_showEveryLabelInFull() {
         val vm = AppViewModel(app)
-        fun settings(category: SettingsCategory) = Shown("Settings $category", 1) {
+        val onlySwitches = setOf(SettingsCategory.GAMEPLAY, SettingsCategory.SOUND, SettingsCategory.ABOUT)
+        fun settings(category: SettingsCategory) = Shown("Settings $category", if (category in onlySwitches) 0 else 1) {
             val state by vm.uiState.collectAsState()
             ProfileAndSettingsScreen(uiState = state, viewModel = vm, onOpenLexicons = {}, initialCategory = category, onBack = {})
         }
@@ -411,7 +412,7 @@ class ButtonLabelsRobolectricTest {
     fun threeButtons_becomeTwoAndOne_whenTheirLabelsDontFitInOneRow() {
         composeRule.setContent {
             CompetitiveWordsTheme {
-                Column(Modifier.width(240.dp)) {
+                Column(Modifier.width(300.dp)) {
                     SideBySideOrStacked {
                         listOf("Undo", "Swap", "Play").forEach { Button({}, Modifier.testTag(it)) { FullButtonLabel(it) } }
                     }
@@ -422,6 +423,7 @@ class ButtonLabelsRobolectricTest {
             }
         }
         fun bounds(tag: String) = composeRule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+        assertEquals("Short labels share one row", bounds("Undo").top, bounds("Play").top)
         assertEquals("Two share the first row", bounds("Retrieve").top, bounds("Exchange").top)
         assertTrue("The third goes below", bounds("Continue").top > bounds("Retrieve").bottom)
         assertEquals("and is as wide as both", bounds("Retrieve").left, bounds("Continue").left)

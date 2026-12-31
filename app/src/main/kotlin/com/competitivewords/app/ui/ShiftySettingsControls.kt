@@ -88,7 +88,7 @@ fun ShiftyShiftOptionsPanel(
                     selected = !ringCenterOnly,
                     enabled = enabled,
                     onClick = { onChange(effectiveLine, true, false) },
-                    label = { Text(tr(R.string.shifty_ring_random_chip)) },
+                    label = { ChipLabel(tr(R.string.shifty_ring_random_chip)) },
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("${tagPrefix}_ring_random")
@@ -97,7 +97,7 @@ fun ShiftyShiftOptionsPanel(
                     selected = ringCenterOnly,
                     enabled = enabled,
                     onClick = { onChange(effectiveLine, true, true) },
-                    label = { Text(tr(R.string.shifty_ring_center_chip)) },
+                    label = { ChipLabel(tr(R.string.shifty_ring_center_chip)) },
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("${tagPrefix}_ring_center")

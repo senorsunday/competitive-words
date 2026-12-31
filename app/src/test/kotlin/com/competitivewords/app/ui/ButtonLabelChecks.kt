@@ -26,6 +26,10 @@ internal fun TextLayoutResult.isCutOff(): Boolean = didOverflowHeight || (0 unti
     isLineEllipsized(line) || getLineRight(line) - getLineLeft(line) > size.width + 1f
 }
 
+/** What a cut label measures in pixels, for the test's report. */
+internal fun TextLayoutResult.measures(): String =
+    "[$size for a text height of ${multiParagraph.height}, line widths ${(0 until lineCount).map { getLineRight(it) - getLineLeft(it) }}]"
+
 /** A line that ends in the middle of a word: "Spee" above "len". Chinese may break between any two characters. */
 internal fun TextLayoutResult.splitsAWord(): Boolean {
     val text = layoutInput.text.text

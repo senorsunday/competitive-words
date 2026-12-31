@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -55,7 +57,40 @@ internal val FullLabelPadding = PaddingValues(horizontal = 12.dp, vertical = 8.d
 /** A button label that always shows in full: it continues on another line instead of ending in dots. */
 @Composable
 internal fun FullButtonLabel(text: String, style: TextStyle = LocalTextStyle.current, fontWeight: FontWeight? = null) {
-    Text(text, style = style, fontWeight = fontWeight, textAlign = TextAlign.Center)
+    Text(
+        text,
+        modifier = Modifier.keepingHyphenatedWords(text, style.copy(fontWeight = fontWeight ?: style.fontWeight)),
+        style = style,
+        fontWeight = fontWeight,
+        textAlign = TextAlign.Center
+    )
+}
+
+/**
+ * Android doesn't start a new line after the hyphen of "90°-Ringe" but breaks a letter off "Ringe", while
+ * Compose counts the two halves as words of their own when it says how narrow the label can get.
+ * So the longest hyphenated word sets the least width, and a row that is too narrow for it can tell.
+ */
+@Composable
+private fun Modifier.keepingHyphenatedWords(text: String, style: TextStyle): Modifier {
+    val hyphenated = text.split(' ').filter { '-' in it }
+    if (hyphenated.isEmpty()) return this
+    val measurer = rememberTextMeasurer()
+    val widest = hyphenated.maxOf { measurer.measure(it, style, softWrap = false).size.width }
+    return widthIn(min = with(LocalDensity.current) { widest.toDp() })
+}
+
+/** The same for a chip. The space above and below keeps a second line off the chip's border. */
+@Composable
+internal fun ChipLabel(text: String, fontWeight: FontWeight? = null) {
+    val style = LocalTextStyle.current
+    Text(
+        text,
+        modifier = Modifier
+            .padding(vertical = 4.dp)
+            .keepingHyphenatedWords(text, style.copy(fontWeight = fontWeight ?: style.fontWeight)),
+        fontWeight = fontWeight
+    )
 }
 
 /**
@@ -73,7 +108,7 @@ internal fun IconChipLabel(icon: ImageVector, text: String, highlightIcon: Boole
             modifier = Modifier.size(16.dp)
         )
         Spacer(Modifier.width(8.dp))
-        Text(text)
+        ChipLabel(text)
     }
 }
 
@@ -213,7 +248,7 @@ internal fun <T> SingleChoiceButtons(
                         selected = option.value == selected,
                         onClick = { onSelect(option.value) },
                         enabled = option.enabled,
-                        label = { Text(option.label) },
+                        label = { ChipLabel(option.label) },
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
                             .semantics { role = Role.RadioButton }

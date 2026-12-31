@@ -46,7 +46,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.competitivewords.app.R
 import com.competitivewords.core.model.PlayerSeat
@@ -113,9 +112,7 @@ internal fun ModeLauncherCard(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Icon(
@@ -366,7 +363,7 @@ internal fun <T> ModeSetupChipRow(
                 FilterChip(
                     selected = selected == option.value,
                     onClick = { onSelect(option.value) },
-                    label = { Text(option.label) },
+                    label = { ChipLabel(option.label) },
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
                         .then(if (option.testTag != null) Modifier.testTag(option.testTag) else Modifier)
@@ -383,7 +380,7 @@ internal fun <T> ModeSetupChipRow(
                 FilterChip(
                     selected = selected == option.value,
                     onClick = { onSelect(option.value) },
-                    label = { Text(option.label) },
+                    label = { ChipLabel(option.label) },
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
                         .then(if (option.testTag != null) Modifier.testTag(option.testTag) else Modifier)

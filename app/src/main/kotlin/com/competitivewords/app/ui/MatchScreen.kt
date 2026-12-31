@@ -2250,7 +2250,7 @@ fun MatchScreen(
                                                     showSeatScopeSwitchDialog = false
                                                 }
                                             },
-                                            label = { Text(label) },
+                                            label = { ChipLabel(label) },
                                             modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                         )
                                     }
