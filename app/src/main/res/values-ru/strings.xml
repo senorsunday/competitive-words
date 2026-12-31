@@ -913,9 +913,11 @@
     <string name="match_hint_anchor_suggestion">Попробуйте %1$s от строки %2$d, стлб. %3$d</string>
     <string name="match_hint_reveal_btn">Показать ход</string>
     <string name="match_hint_elo_frozen_note">Использована подсказка — рейтинг Эло в этой партии не изменится</string>
+    <string name="match_hint_no_achievements_note">Использована подсказка — партия не идёт в зачёт Эло и достижений</string>
     <string name="match_hints_unrated_badge">Подсказки • Без Эло</string>
     <string name="history_unrated_hints_badge">Подсказки • Без Эло</string>
     <string name="match_summary_hints_unrated">В этой партии использовались подсказки — рейтинг Эло остался без изменений.</string>
+    <string name="match_summary_hints_no_achievements">Вы использовали подсказки в этой партии — рейтинг Эло и достижения не изменились.</string>
     <string name="match_popup_palindrome">ПАЛИНДРОМ ×3! %1$s (+%2$d)</string>
     <string name="match_popup_bidirectional">ЗЕРКАЛЬНАЯ ПАРА ×2! %1$s (+%2$d)</string>
     <string name="match_coach_house_bonus_tag">Зеркальный / палиндром-бонус</string>
@@ -929,8 +931,8 @@
     <string name="guide_four_way_title">4 направления и особые правила</string>
     <string name="guide_four_way_body">Включите Влево (←) или Вверх (↑) в своих правилах или режиме Зеркала и палиндромы, чтобы составлять слова в четырёх направлениях. Когда активны противоположные направления, слова, верные в обе стороны, дают двойные очки (↔×2), а палиндромы — тройные (×3).</string>
     <string name="guide_modes_rating_title">Режимы игры, подсказки и рейтинг Эло</string>
-    <string name="guide_modes_rating_body">Играйте офлайн против ИИ, в Солитере или на одном устройстве — либо войдите через Google для онлайн-матчей и облачной копии. Тренер подсказок отлично подходит для обучения и автоматически делает партию нерейтинговой, чтобы Эло оставался честным.</string>
-    <string name="guide_modes_rating_body_no_cloud">Играйте офлайн против ИИ, в Солитере или на одном устройстве либо с друзьями по Wi-Fi, через Nearby или по коду комнаты (ретранслятор). Тренер подсказок отлично подходит для обучения и автоматически делает партию нерейтинговой, чтобы Эло оставался честным.</string>
+    <string name="guide_modes_rating_body">Играйте офлайн против ИИ, в Солитере или на одном устройстве — либо войдите через Google для онлайн-матчей и облачной копии. Тренер подсказок отлично подходит для обучения и автоматически делает партию нерейтинговой, чтобы Эло оставался честным. Если вы возьмёте подсказку, партия не пойдёт и в зачёт достижений.</string>
+    <string name="guide_modes_rating_body_no_cloud">Играйте офлайн против ИИ, в Солитере или на одном устройстве либо с друзьями по Wi-Fi, через Nearby или по коду комнаты (ретранслятор). Тренер подсказок отлично подходит для обучения и автоматически делает партию нерейтинговой, чтобы Эло оставался честным. Если вы возьмёте подсказку, партия не пойдёт и в зачёт достижений.</string>
     <string name="theme_board_mirror_prism">Зеркальная призма</string>
     <string name="ach_hint_free_streak_5_title">Чистый тактик</string>
     <string name="ach_hint_free_streak_5_desc">Выиграйте 5 рейтинговых матчей подряд без единой подсказки.</string>

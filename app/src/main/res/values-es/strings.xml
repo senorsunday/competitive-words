@@ -913,9 +913,11 @@
     <string name="match_hint_anchor_suggestion">Prueba formar %1$s desde Fila %2$d, Col %3$d</string>
     <string name="match_hint_reveal_btn">Mostrar jugada</string>
     <string name="match_hint_elo_frozen_note">Pistas usadas — tu Elo no cambiará en esta partida</string>
+    <string name="match_hint_no_achievements_note">Pistas usadas — esta partida no cuenta para el Elo ni para los logros</string>
     <string name="match_hints_unrated_badge">Pistas • Sin Elo</string>
     <string name="history_unrated_hints_badge">Pistas • Sin Elo</string>
     <string name="match_summary_hints_unrated">Se usaron pistas en esta partida — tu Elo no cambió.</string>
+    <string name="match_summary_hints_no_achievements">Usaste pistas en esta partida — tu Elo y tus logros no cambiaron.</string>
     <string name="match_popup_palindrome">¡PALÍNDROMO ×3! %1$s (+%2$d)</string>
     <string name="match_popup_bidirectional">¡PAR ESPEJO ×2! %1$s (+%2$d)</string>
     <string name="match_coach_house_bonus_tag">Bono espejo / palíndromo</string>
@@ -929,8 +931,8 @@
     <string name="guide_four_way_title">4 direcciones y reglas de la casa</string>
     <string name="guide_four_way_body">Activa Izquierda (←) o Arriba (↑) en Reglas personalizadas o en el modo Espejo y palíndromos para formar palabras en hasta cuatro direcciones. Cuando dos direcciones opuestas están activas, las palabras válidas en ambos sentidos puntúan doble (↔×2) y los palíndromos puntúan triple (×3).</string>
     <string name="guide_modes_rating_title">Modos de juego, pistas y Elo</string>
-    <string name="guide_modes_rating_body">Juega al instante sin conexión contra la IA, en Solitario o Pasar y jugar, o inicia sesión con Google para partidas en línea y copia en la nube. Usar el entrenador de pistas ayuda a aprender y marca esa partida sin Elo para mantener la clasificación justa.</string>
-    <string name="guide_modes_rating_body_no_cloud">Juega al instante sin conexión contra la IA, en Solitario o Pasar y jugar, o reta a tus amigos por Wi-Fi, cercanía o un código de sala relay. Usar el entrenador de pistas ayuda a aprender y marca esa partida sin Elo para mantener la clasificación justa.</string>
+    <string name="guide_modes_rating_body">Juega al instante sin conexión contra la IA, en Solitario o Pasar y jugar, o inicia sesión con Google para partidas en línea y copia en la nube. Usar el entrenador de pistas ayuda a aprender y marca esa partida sin Elo para mantener la clasificación justa. Si usas una pista, esa partida tampoco cuenta para tus logros.</string>
+    <string name="guide_modes_rating_body_no_cloud">Juega al instante sin conexión contra la IA, en Solitario o Pasar y jugar, o reta a tus amigos por Wi-Fi, cercanía o un código de sala relay. Usar el entrenador de pistas ayuda a aprender y marca esa partida sin Elo para mantener la clasificación justa. Si usas una pista, esa partida tampoco cuenta para tus logros.</string>
     <string name="theme_board_mirror_prism">Prisma espejo</string>
     <string name="ach_hint_free_streak_5_title">Táctico puro</string>
     <string name="ach_hint_free_streak_5_desc">Gana 5 partidas clasificatorias seguidas sin usar pistas.</string>

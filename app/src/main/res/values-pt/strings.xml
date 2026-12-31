@@ -913,9 +913,11 @@
     <string name="match_hint_anchor_suggestion">Tente formar %1$s na Linha %2$d, Col %3$d</string>
     <string name="match_hint_reveal_btn">Revelar jogada</string>
     <string name="match_hint_elo_frozen_note">Dicas usadas — classificação Elo inalterada nesta partida</string>
+    <string name="match_hint_no_achievements_note">Dicas usadas — esta partida não conta para o Elo nem para as conquistas</string>
     <string name="match_hints_unrated_badge">Dicas • Sem Elo</string>
     <string name="history_unrated_hints_badge">Dicas • Sem Elo</string>
     <string name="match_summary_hints_unrated">Dicas foram usadas nesta partida — seu Elo não foi alterado.</string>
+    <string name="match_summary_hints_no_achievements">Você usou dicas nesta partida — seu Elo e suas conquistas não mudaram.</string>
     <string name="match_popup_palindrome">PALÍNDROMO ×3! %1$s (+%2$d)</string>
     <string name="match_popup_bidirectional">PAR ESPELHO ×2! %1$s (+%2$d)</string>
     <string name="match_coach_house_bonus_tag">Bônus espelho / palíndromo</string>
@@ -929,8 +931,8 @@
     <string name="guide_four_way_title">4 direções e regras da casa</string>
     <string name="guide_four_way_body">Ative Esquerda (←) ou Cima (↑) em Regras personalizadas ou na predefinição Espelho e palíndromos para jogar em até quatro direções. Com direções opostas ativas, palavras válidas nos dois sentidos pontuam em dobro (↔×2) e palíndromos pontuam o triplo (×3).</string>
     <string name="guide_modes_rating_title">Modos de jogo, dicas e Elo</string>
-    <string name="guide_modes_rating_body">Jogue offline contra a IA, em Solitário ou Passar e jogar, ou entre com o Google para partidas online e backup na nuvem. Usar o Coach de dicas ajuda a aprender e deixa a partida sem classificação para manter o Elo justo.</string>
-    <string name="guide_modes_rating_body_no_cloud">Jogue offline contra a IA, em Solitário ou Passar e jogar, ou encontre amigos por Wi-Fi, proximidade ou um código de sala relay. Usar o Coach de dicas ajuda a aprender e deixa a partida sem classificação para manter o Elo justo.</string>
+    <string name="guide_modes_rating_body">Jogue offline contra a IA, em Solitário ou Passar e jogar, ou entre com o Google para partidas online e backup na nuvem. Usar o Coach de dicas ajuda a aprender e deixa a partida sem classificação para manter o Elo justo. Se você usar uma dica, a partida também não conta para suas conquistas.</string>
+    <string name="guide_modes_rating_body_no_cloud">Jogue offline contra a IA, em Solitário ou Passar e jogar, ou encontre amigos por Wi-Fi, proximidade ou um código de sala relay. Usar o Coach de dicas ajuda a aprender e deixa a partida sem classificação para manter o Elo justo. Se você usar uma dica, a partida também não conta para suas conquistas.</string>
     <string name="theme_board_mirror_prism">Prisma espelho</string>
     <string name="ach_hint_free_streak_5_title">Estrategista puro</string>
     <string name="ach_hint_free_streak_5_desc">Vença 5 partidas ranqueadas seguidas sem usar dicas.</string>

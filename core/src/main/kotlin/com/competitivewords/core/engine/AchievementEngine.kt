@@ -453,13 +453,17 @@ object AchievementEngine {
     /**
      * [isWord] is the match's lexicon check for word-grid achievements; without it, only words the
      * match recorded as formed count (a valid substring of a longer word then can't complete a grid).
+     *
+     * [tookHint] is whether the local player asked for a hint at any point of the match: achievements are
+     * earned without help, so such a match contributes nothing. Another player's hint doesn't matter.
      */
     fun extractMatchContribution(
         state: MatchState,
         localPlayerId: String,
+        tookHint: Boolean = false,
         isWord: ((String) -> Boolean)? = null
     ): MatchContribution {
-        if (state.status != MatchStatus.FINISHED) return MatchContribution(participated = false)
+        if (state.status != MatchStatus.FINISHED || tookHint) return MatchContribution(participated = false)
         val mySeat = state.seats.firstOrNull { it.playerId == localPlayerId }
             ?: return MatchContribution(participated = false)
         val myScore = (state.scores[mySeat.seatIndex] ?: 0).coerceAtLeast(0)

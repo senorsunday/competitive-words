@@ -72,7 +72,7 @@ Every Match runs under an explicit, shareable **Ruleset** editable in `RulesetEd
   - **Careful** — Avoids opening triple-word lanes for opponents (`BoardDefense`).
   - **Wordsmith** — Favors longer, richer vocabulary and clean rack leaves (`RackLeaveEvaluator`).
 - **Localized Live AI Commentary**: Compact tap-to-dismiss commentary banner reacting to big plays, Full-Rack Bonuses, tight races, and openings in the active UI language.
-- **Solo Hint Assistant**: Request a live best-move hint during solo Matches, preview the highlighted target squares on the board, and optionally apply it directly to your draft.
+- **Solo Hint Assistant**: Request a live best-move hint during solo Matches, preview the highlighted target squares on the board, and optionally apply it directly to your draft. A Match in which you take a hint is unrated and doesn't progress your Achievements.
 - **Post-Game Match Coach**: After solo Human-vs-AI Matches, `MatchCoach` reviews your turns and highlights your biggest missed scoring opportunity (turn number, best word, and points left on the table).
 
 ---
@@ -129,7 +129,7 @@ Competitive Words supports **6 multiplayer & sharing workflows** spanning cloud 
 
 ## 7. Progression, Training, Accessibility & Data Ownership
 
-- **Achievements & Badges (`AchievementsScreen`)**: Unlockable badges across milestones (wins, high-scoring words, Full-Rack Bonuses, topologies, cumulative Daily Challenges, multi-language play, AI tiers) with **partial progress bars** for in-progress achievements.
+- **Achievements & Badges (`AchievementsScreen`)**: Unlockable badges across milestones (wins, high-scoring words, Full-Rack Bonuses, topologies, cumulative Daily Challenges, multi-language play, AI tiers) with **partial progress bars** for in-progress achievements. Matches in which the player took a hint don't count.
 - **Independent Board Themes & Tile Themes (`BoardTheme`, `TileTheme`)**: Mix and match 6 Board Themes (Classic Ivory, Emerald Felt, Walnut Study, Ocean Slate, High-Contrast Ink, Royal Slate) with 5 Tile Themes (Classic Ivory, Warm Wood, High-Contrast Pure, Slate Dark, Ocean Porcelain) — synchronized automatically to Local Wi-Fi Web Host clients.
 - **Competitive Stats & Unofficial Elo Analytics (`StatsAnalyticsScreen`)**: Tracks local, self-reported Elo rating progression (excluding replayed matches, and matches against other people unless they were live over the cheat-proof tile bag), win/loss/draw rates, average score, highest word, per-opponent breakdown, and recent performance trends.
 - **Word Lookup & Rack Trainer (`WordLookupAndPracticeScreen`)**:

@@ -132,7 +132,7 @@ A selectable visual palette for the Board grid and Bonus Squares (for example Cl
 An independently selectable visual palette for Tile faces, letter ink, and borders (for example Classic Ivory, Warm Wood, High-Contrast Pure, Slate Dark, or Ocean Porcelain), decoupled from the Board Theme and synchronized to Local Wi-Fi Web Host browsers.
 
 **Achievement**:
-A milestone badge tracked against a Player Profile's cumulative history, displaying partial progress bars until unlocked and optionally unlocking cosmetic rewards such as Board Themes.
+A milestone badge tracked against a Player Profile's cumulative history, displaying partial progress bars until unlocked and optionally unlocking cosmetic rewards such as Board Themes. A Match in which the Player took a hint contributes nothing; another Player's hint on a shared device doesn't matter.
 
 **Share Card**:
 A spoiler-free text summary of a finished Match or Daily Challenge containing ranked scores, best word score, turn count, and a downsampled 5×5 emoji heat grid of the final Board.

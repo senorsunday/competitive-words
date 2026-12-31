@@ -913,9 +913,11 @@
     <string name="match_hint_anchor_suggestion">Спробуйте %1$s від рядка %2$d, стовп. %3$d</string>
     <string name="match_hint_reveal_btn">Показати хід</string>
     <string name="match_hint_elo_frozen_note">Використано підказку — рейтинг Ело в цій партії не зміниться</string>
+    <string name="match_hint_no_achievements_note">Використано підказку — партія не зараховується до Ело та досягнень</string>
     <string name="match_hints_unrated_badge">Підказки • Без Ело</string>
     <string name="history_unrated_hints_badge">Підказки • Без Ело</string>
     <string name="match_summary_hints_unrated">У цій партії використовувалися підказки — ваш рейтинг Ело не змінився.</string>
+    <string name="match_summary_hints_no_achievements">Ви використовували підказки в цій партії — рейтинг Ело та досягнення не змінилися.</string>
     <string name="match_popup_palindrome">ПАЛІНДРОМ ×3! %1$s (+%2$d)</string>
     <string name="match_popup_bidirectional">ДЗЕРКАЛЬНА ПАРА ×2! %1$s (+%2$d)</string>
     <string name="match_coach_house_bonus_tag">Дзеркальний / паліндром-бонус</string>
@@ -929,8 +931,8 @@
     <string name="guide_four_way_title">4 напрямки та особливі правила</string>
     <string name="guide_four_way_body">Увімкніть Ліворуч (←) або Вгору (↑) у власних правилах або режимі Дзеркала й паліндроми, щоб складати слова в чотирьох напрямках. Коли активні протилежні напрямки, слова, чинні в обидва боки, дають подвійні очки (↔×2), а паліндроми — потрійні (×3).</string>
     <string name="guide_modes_rating_title">Режими гри, підказки та рейтинг Ело</string>
-    <string name="guide_modes_rating_body">Грайте офлайн проти ШІ, у Солітер або на одному пристрої — чи увійдіть через Google для онлайн-матчів і хмарної копії. Тренер підказок чудово підходить для навчання й автоматично робить партію безрейтинговою, щоб Ело залишався чесним.</string>
-    <string name="guide_modes_rating_body_no_cloud">Грайте офлайн проти ШІ, у Солітер або на одному пристрої чи з друзями через Wi-Fi, Nearby або за кодом кімнати (ретранслятор). Тренер підказок чудово підходить для навчання й автоматично робить партію безрейтинговою, щоб Ело залишався чесним.</string>
+    <string name="guide_modes_rating_body">Грайте офлайн проти ШІ, у Солітер або на одному пристрої — чи увійдіть через Google для онлайн-матчів і хмарної копії. Тренер підказок чудово підходить для навчання й автоматично робить партію безрейтинговою, щоб Ело залишався чесним. Якщо ви візьмете підказку, партія не зарахується і до досягнень.</string>
+    <string name="guide_modes_rating_body_no_cloud">Грайте офлайн проти ШІ, у Солітер або на одному пристрої чи з друзями через Wi-Fi, Nearby або за кодом кімнати (ретранслятор). Тренер підказок чудово підходить для навчання й автоматично робить партію безрейтинговою, щоб Ело залишався чесним. Якщо ви візьмете підказку, партія не зарахується і до досягнень.</string>
     <string name="theme_board_mirror_prism">Дзеркальна призма</string>
     <string name="ach_hint_free_streak_5_title">Чистий тактик</string>
     <string name="ach_hint_free_streak_5_desc">Виграйте 5 рейтингових партій поспіль без жодної підказки.</string>

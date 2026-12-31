@@ -71,7 +71,9 @@ data class MatchHistoryEntry(
     val resignedSeats: Set<Int> = nonPlayTurnRecords.orEmpty()
         .filter { it.action is TurnAction.Resign }.map { it.seatIndex }.toSet(),
     /** Co-op games are won or lost by everyone together, whoever scored more; null when players competed. */
-    val teamWon: Boolean? = null
+    val teamWon: Boolean? = null,
+    /** This phone's own player took a hint; [usedHints] is true whoever at the phone asked for one. */
+    val ownerUsedHints: Boolean = usedHints
 ) {
     /** Seats that finished first; more than one when tied. */
     val winningSeats: Set<Int>
@@ -182,9 +184,14 @@ data class DailyChallengeProgress(
     val boardClearStarsByDate: Map<String, Int> = emptyMap(),
     val boardClearBestScoreByDate: Map<String, Int> = emptyMap(),
     val clearBagBestTurns: Int = 0,
-    val clearBagBestScore: Int = 0
+    val clearBagBestScore: Int = 0,
+    /** Daily Matches finished only with hints: shown as done, but not counted for achievements. */
+    val hintedDates: Set<String> = emptySet(),
+    /** Best Solitaire score without hints, the one achievements go by. */
+    val solitaireBestHintFreeScore: Int = solitaireBestScore
 ) {
     val totalCompleted: Int get() = completedDates.size
+    val totalCompletedHintFree: Int get() = completedDates.count { it !in hintedDates }
     fun isDateCompleted(isoDate: String): Boolean = isoDate in completedDates || lastCompletedDate == isoDate
     val totalPuzzlesSolved: Int get() = puzzleStarsByDate.count { it.value > 0 }
     fun puzzleStarsFor(isoDate: String): Int = puzzleStarsByDate[isoDate] ?: 0
@@ -892,6 +899,7 @@ class LocalStorageRepository(
                     nonPlayTurnRecords = o.optJSONArray("nonPlayRecords")?.let { decodeNonPlayTurnRecords(it) },
                     isReplay = o.optBoolean("isReplay", false),
                     usedHints = o.optBoolean("usedHints", false),
+                    ownerUsedHints = o.optBoolean("ownerUsedHints", o.optBoolean("usedHints", false)),
                     missedPlays = o.optJSONArray("missedPlays")?.let { mpArr ->
                         (0 until mpArr.length()).mapNotNull { idx ->
                             val mp = mpArr.optJSONObject(idx) ?: return@mapNotNull null
@@ -1023,6 +1031,9 @@ class LocalStorageRepository(
             seatsSnapshot = state.seats,
             isReplay = isReplay,
             usedHints = usedHints,
+            // On a shared phone the hint may have been someone else's.
+            ownerUsedHints = state.matchId in loadHintedMatchIds() ||
+                (usedHints && state.seats.count { it.kind == PlayerKind.HUMAN } <= 1),
             isFavorite = prevFav,
             cloudRoomId = cloudRoomId,
             eloFrozen = state.eloFrozen || state.ruleset.handicapBlankDeficit > 0,
@@ -1098,6 +1109,7 @@ class LocalStorageRepository(
                     }
                     if (e.isReplay) put("isReplay", true)
                     if (e.usedHints) put("usedHints", true)
+                    if (e.ownerUsedHints != e.usedHints) put("ownerUsedHints", e.ownerUsedHints)
                     if (e.missedPlays.isNotEmpty()) put("missedPlays", encodeMissedPlays(e.missedPlays))
                     if (e.isFavorite) put("isFavorite", true)
                     e.cloudRoomId?.let { put("cloudRoomId", it) }
@@ -1569,6 +1581,7 @@ class LocalStorageRepository(
                 highestWordScore = myBestWord?.second ?: 0,
                 isReplay = entry.isReplay,
                 usedHints = entry.usedHints,
+                ownerUsedHints = entry.ownerUsedHints,
                 wordsPlayed = wordsPlayed,
                 turnsPlayed = turnsPlayed,
                 bingosCount = bingosCount,
@@ -2045,16 +2058,33 @@ class LocalStorageRepository(
                 boardClearStarsByDate = boardClearStars,
                 boardClearBestScoreByDate = boardClearScores,
                 clearBagBestTurns = o.optInt("clearBagBestTurns", 0),
-                clearBagBestScore = o.optInt("clearBagBestScore", 0)
+                clearBagBestScore = o.optInt("clearBagBestScore", 0),
+                hintedDates = decodeHintedDates(o),
+                solitaireBestHintFreeScore = decodeSolitaireBestHintFree(o)
             )
         }.getOrDefault(DailyChallengeProgress())
     }
 
-    fun recordDailyCompletion(isoDate: String, score: Int): DailyChallengeProgress {
+    private fun decodeHintedDates(o: JSONObject): Set<String> {
+        val arr = o.optJSONArray("hintedDates") ?: return emptySet()
+        return (0 until arr.length()).map { arr.optString(it, "") }.filter { it.isNotBlank() }.toSet()
+    }
+
+    /** Scores saved before hints were told apart keep counting. */
+    private fun decodeSolitaireBestHintFree(o: JSONObject): Int =
+        o.optInt("solitaireBestHintFree", o.optInt("solitaireBestScore", 0))
+
+    /** A date counts for achievements once its Daily Match has been finished without the player's hints. */
+    fun recordDailyCompletion(isoDate: String, score: Int, tookHint: Boolean = false): DailyChallengeProgress {
         val cur = loadDailyProgress()
         val updated = cur.copy(
             lastCompletedDate = isoDate,
             completedDates = cur.completedDates + isoDate,
+            hintedDates = when {
+                !tookHint -> cur.hintedDates - isoDate
+                isoDate in cur.completedDates -> cur.hintedDates
+                else -> cur.hintedDates + isoDate
+            },
             bestDailyScore = maxOf(cur.bestDailyScore, score)
         )
         saveDailyProgress(updated)
@@ -2087,9 +2117,12 @@ class LocalStorageRepository(
         return updated
     }
 
-    fun recordSolitaireScore(score: Int): DailyChallengeProgress {
+    fun recordSolitaireScore(score: Int, tookHint: Boolean = false): DailyChallengeProgress {
         val cur = loadDailyProgress()
-        val updated = cur.copy(solitaireBestScore = maxOf(cur.solitaireBestScore, score))
+        val updated = cur.copy(
+            solitaireBestScore = maxOf(cur.solitaireBestScore, score),
+            solitaireBestHintFreeScore = if (tookHint) cur.solitaireBestHintFreeScore else maxOf(cur.solitaireBestHintFreeScore, score)
+        )
         saveDailyProgress(updated)
         return updated
     }
@@ -2146,6 +2179,8 @@ class LocalStorageRepository(
             put("completedDates", JSONArray(progress.completedDates.sorted()))
             put("bestDailyScore", progress.bestDailyScore)
             put("solitaireBestScore", progress.solitaireBestScore)
+            put("solitaireBestHintFree", progress.solitaireBestHintFreeScore)
+            if (progress.hintedDates.isNotEmpty()) put("hintedDates", JSONArray(progress.hintedDates.sorted()))
             put("blitzBestScore", progress.blitzBestScore)
             put("clearBagBestTurns", progress.clearBagBestTurns)
             put("clearBagBestScore", progress.clearBagBestScore)
@@ -2203,8 +2238,34 @@ class LocalStorageRepository(
         val unlockedAtById: Map<AchievementId, Long> = emptyMap(),
         val processedMatchIds: Set<String> = emptySet(),
         /** Keys of recent per-turn updates already counted, so a retried one isn't counted twice. */
-        val appliedUpdateKeys: List<String> = emptyList()
+        val appliedUpdateKeys: List<String> = emptyList(),
+        /** Matches in which this phone's player took a hint, so they count for no achievement. */
+        val hintedMatchIds: Set<String> = emptySet()
     )
+
+    /** Matches in which this phone's player took a hint; see [markHintTaken]. */
+    fun loadHintedMatchIds(): Set<String> {
+        if (!achievementsFile.exists()) return emptySet()
+        return runCatching { decodeHintedMatchIds(JSONObject(achievementsFile.readText())) }.getOrDefault(emptySet())
+    }
+
+    private fun decodeHintedMatchIds(o: JSONObject): Set<String> {
+        val arr = o.optJSONArray("hintedMatches") ?: return emptySet()
+        return (0 until arr.length()).map { arr.optString(it, "") }.filter { it.isNotBlank() }.toCollection(LinkedHashSet())
+    }
+
+    /**
+     * Notes that this phone's player took a hint in [matchId], so the match counts for no achievement. Kept by
+     * match, so it still holds after the game is saved and reopened, goes back and forth as turn links, or
+     * moves to an online room.
+     */
+    fun markHintTaken(localPlayerId: String, matchId: String): Set<String> {
+        val record = loadOrBackfillAchievementRecord(localPlayerId)
+        if (matchId in record.hintedMatchIds) return record.hintedMatchIds
+        val updated = record.copy(hintedMatchIds = record.hintedMatchIds + matchId)
+        saveAchievementsRecord(updated)
+        return updated.hintedMatchIds
+    }
 
     private fun loadOrBackfillAchievementRecord(localPlayerId: String): StoredAchievementsRecord {
         if (achievementsFile.exists()) {
@@ -2223,7 +2284,7 @@ class LocalStorageRepository(
         var bingos = 0
         var maxAiBeaten = 0
         var wrappedMatches = 0
-        var bestSolitaire = daily.solitaireBestScore
+        var bestSolitaire = daily.solitaireBestHintFreeScore
         var reverseWords = 0
         var bidirectionalDoubles = 0
         var palindromeTriples = 0
@@ -2232,6 +2293,7 @@ class LocalStorageRepository(
         for (entry in history) {
             val mySeat = entry.playerIdsBySeat.entries.firstOrNull { it.value == localPlayerId }?.key ?: continue
             processedIds += entry.matchId
+            if (entry.ownerUsedHints) continue
             matchesPlayed++
             val myScore = (entry.finalScores[mySeat] ?: 0).coerceAtLeast(0)
             totalPoints += myScore
@@ -2281,7 +2343,7 @@ class LocalStorageRepository(
             maxSingleWordScore = maxWordScore,
             fullRackBingos = bingos,
             maxAiTierBeaten = maxAiBeaten,
-            dailyChallengesCompleted = daily.totalCompleted,
+            dailyChallengesCompleted = daily.totalCompletedHintFree,
             bestSolitaireScore = bestSolitaire,
             wrappedBoardMatches = wrappedMatches,
             customRulesetsCreated = customRulesetCount,
@@ -2306,15 +2368,15 @@ class LocalStorageRepository(
         val customCount = loadRulesets().count { !it.isBuiltIn }
         val hintFreeBest = computeAnalytics(localPlayerId).bestHintFreeWinStreak
         val imp = loadItemUnlockProgress()
-        val dailyAnyTotal = daily.totalCompleted +
+        val dailyAnyTotal = daily.totalCompletedHintFree +
             daily.gridlockStarsByDate.count { it.value >= 1 } +
             daily.bridgeStarsByDate.count { it.value >= 1 } +
             daily.boardClearStarsByDate.count { it.value >= 1 } +
             daily.puzzleStarsByDate.count { it.value >= 1 }
         val mergedStats = record.stats.copy(
             maxSingleWordScore = maxOf(record.stats.maxSingleWordScore, imp.bestSingleWordScore),
-            dailyChallengesCompleted = maxOf(record.stats.dailyChallengesCompleted, daily.totalCompleted),
-            bestSolitaireScore = maxOf(record.stats.bestSolitaireScore, daily.solitaireBestScore),
+            dailyChallengesCompleted = maxOf(record.stats.dailyChallengesCompleted, daily.totalCompletedHintFree),
+            bestSolitaireScore = maxOf(record.stats.bestSolitaireScore, daily.solitaireBestHintFreeScore),
             customRulesetsCreated = maxOf(record.stats.customRulesetsCreated, customCount),
             bestHintFreeWinStreak = maxOf(record.stats.bestHintFreeWinStreak, hintFreeBest),
             longestWordLength = maxOf(record.stats.longestWordLength, imp.longestWordLength),
@@ -2359,17 +2421,19 @@ class LocalStorageRepository(
         val hintFreeBest = computeAnalytics(localPlayerId).bestHintFreeWinStreak
         val updatedStats = (if (alreadyProcessed) {
             record.stats.copy(
-                dailyChallengesCompleted = maxOf(record.stats.dailyChallengesCompleted, dailyProgress.totalCompleted),
-                bestSolitaireScore = maxOf(record.stats.bestSolitaireScore, dailyProgress.solitaireBestScore),
+                dailyChallengesCompleted = maxOf(record.stats.dailyChallengesCompleted, dailyProgress.totalCompletedHintFree),
+                bestSolitaireScore = maxOf(record.stats.bestSolitaireScore, dailyProgress.solitaireBestHintFreeScore),
                 customRulesetsCreated = maxOf(record.stats.customRulesetsCreated, customRulesetCount)
             )
         } else {
-            val contribution = AchievementEngine.extractMatchContribution(state, localPlayerId, isWord)
+            val contribution = AchievementEngine.extractMatchContribution(
+                state, localPlayerId, tookHint = state.matchId in record.hintedMatchIds, isWord = isWord
+            )
             AchievementEngine.applyMatchContribution(
                 current = record.stats,
                 contribution = contribution,
-                dailyChallengesCompleted = dailyProgress.totalCompleted,
-                solitaireBestScore = dailyProgress.solitaireBestScore,
+                dailyChallengesCompleted = dailyProgress.totalCompletedHintFree,
+                solitaireBestScore = dailyProgress.solitaireBestHintFreeScore,
                 customRulesetsCount = customRulesetCount
             )
         }).let { st ->
@@ -2378,7 +2442,7 @@ class LocalStorageRepository(
         val eval = AchievementEngine.evaluate(updatedStats, record.unlockedAtById)
         val nextProcessed = if (alreadyProcessed) record.processedMatchIds else record.processedMatchIds + state.matchId
         saveAchievementsRecord(
-            StoredAchievementsRecord(
+            record.copy(
                 stats = updatedStats,
                 unlockedAtById = eval.updatedUnlockMap,
                 processedMatchIds = nextProcessed
@@ -2518,6 +2582,7 @@ class LocalStorageRepository(
             })
             put("processedMatches", JSONArray(record.processedMatchIds.toList().takeLast(500)))
             put("appliedUpdates", JSONArray(record.appliedUpdateKeys.takeLast(MAX_APPLIED_ACHIEVEMENT_UPDATES)))
+            put("hintedMatches", JSONArray(record.hintedMatchIds.toList().takeLast(500)))
         }
         writeAtomic(achievementsFile, o.toString(2))
     }
@@ -2625,7 +2690,8 @@ class LocalStorageRepository(
             stats = stats,
             unlockedAtById = unlocks,
             processedMatchIds = processed,
-            appliedUpdateKeys = appliedUpdates
+            appliedUpdateKeys = appliedUpdates,
+            hintedMatchIds = decodeHintedMatchIds(o)
         )
     }
 
@@ -3063,6 +3129,7 @@ class LocalStorageRepository(
                             put("fullRackBonus", src.optInt("fullRackBonus", 50))
                             if (src.optBoolean("isReplay", false)) put("isReplay", true)
                             if (src.optBoolean("usedHints", false)) put("usedHints", true)
+                            if (src.has("ownerUsedHints")) put("ownerUsedHints", src.optBoolean("ownerUsedHints"))
                             if (src.optBoolean("eloFrozen", false)) put("eloFrozen", true)
                             if (src.optBoolean("cheatProof", false)) put("cheatProof", true)
                             decodeTeamWon(src)?.let { put("teamWon", it) }
@@ -3163,6 +3230,8 @@ class LocalStorageRepository(
                 }
                 return out
             }
+            // A date counts for achievements if either copy has it finished without hints.
+            val hintFreeDates = (localDp.completedDates - localDp.hintedDates) + (cloudDates - decodeHintedDates(dp))
             val mergedDp = DailyChallengeProgress(
                 lastCompletedDate = latestDate,
                 completedDates = mergedDates,
@@ -3179,7 +3248,9 @@ class LocalStorageRepository(
                 boardClearStarsByDate = mergeMaxIntMap(localDp.boardClearStarsByDate, dp.optJSONObject("boardClearStars"), 3),
                 boardClearBestScoreByDate = mergeMaxIntMap(localDp.boardClearBestScoreByDate, dp.optJSONObject("boardClearScores")),
                 clearBagBestTurns = listOf(localDp.clearBagBestTurns, dp.optInt("clearBagBestTurns", 0)).filter { it > 0 }.minOrNull() ?: 0,
-                clearBagBestScore = maxOf(localDp.clearBagBestScore, dp.optInt("clearBagBestScore", 0))
+                clearBagBestScore = maxOf(localDp.clearBagBestScore, dp.optInt("clearBagBestScore", 0)),
+                hintedDates = mergedDates - hintFreeDates,
+                solitaireBestHintFreeScore = maxOf(localDp.solitaireBestHintFreeScore, decodeSolitaireBestHintFree(dp))
             )
             saveDailyProgress(mergedDp)
             mergedSections++
@@ -3252,7 +3323,8 @@ class LocalStorageRepository(
                     stats = mergedStats,
                     unlockedAtById = eval.updatedUnlockMap,
                     processedMatchIds = localRec.processedMatchIds + cloudRec.processedMatchIds,
-                    appliedUpdateKeys = (cloudRec.appliedUpdateKeys + localRec.appliedUpdateKeys).distinct()
+                    appliedUpdateKeys = (cloudRec.appliedUpdateKeys + localRec.appliedUpdateKeys).distinct(),
+                    hintedMatchIds = cloudRec.hintedMatchIds + localRec.hintedMatchIds
                 )
             )
             mergedSections++

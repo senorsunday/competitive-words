@@ -913,9 +913,11 @@
     <string name="match_hint_anchor_suggestion">Probeer %1$s vanaf Rij %2$d, Kol %3$d</string>
     <string name="match_hint_reveal_btn">Zet tonen</string>
     <string name="match_hint_elo_frozen_note">Hints gebruikt — Elo-rating blijft ongewijzigd in dit potje</string>
+    <string name="match_hint_no_achievements_note">Hints gebruikt — dit potje telt niet mee voor Elo of prestaties</string>
     <string name="match_hints_unrated_badge">Hints • Ongewaardeerd</string>
     <string name="history_unrated_hints_badge">Hints • Ongewaardeerd</string>
     <string name="match_summary_hints_unrated">Er zijn hints gebruikt — je Elo-rating is ongewijzigd gebleven.</string>
+    <string name="match_summary_hints_no_achievements">Je hebt hints gebruikt — je Elo-rating en prestaties zijn ongewijzigd gebleven.</string>
     <string name="match_popup_palindrome">PALINDROOM ×3! %1$s (+%2$d)</string>
     <string name="match_popup_bidirectional">SPIEGELPAAR ×2! %1$s (+%2$d)</string>
     <string name="match_coach_house_bonus_tag">Spiegel- / palindroombonus</string>
@@ -929,8 +931,8 @@
     <string name="guide_four_way_title">4 richtingen &amp; huisregels</string>
     <string name="guide_four_way_body">Schakel Links (←) of Omhoog (↑) in bij Aangepaste regels of Spiegel &amp; Palindromen om woorden in vier richtingen te leggen. Wanneer tegengestelde richtingen actief zijn, tellen tweerichtingswoorden dubbel (↔×2) en palindromen driedubbel (×3).</string>
     <string name="guide_modes_rating_title">Spelmodi, hints &amp; Elo-rating</string>
-    <string name="guide_modes_rating_body">Speel direct offline tegen de AI, Solitaire of Doorgeven, of log in met Google voor online wedstrijden en cloudback-up. De Hint-coach is handig om te oefenen en maakt het potje automatisch ongewaardeerd zodat je Elo eerlijk blijft.</string>
-    <string name="guide_modes_rating_body_no_cloud">Speel direct offline tegen de AI, Solitaire of Doorgeven, of speel met vrienden via wifi, Nearby of een relay-kamercode. De Hint-coach is handig om te oefenen en maakt het potje automatisch ongewaardeerd zodat je Elo eerlijk blijft.</string>
+    <string name="guide_modes_rating_body">Speel direct offline tegen de AI, Solitaire of Doorgeven, of log in met Google voor online wedstrijden en cloudback-up. De Hint-coach is handig om te oefenen en maakt het potje automatisch ongewaardeerd zodat je Elo eerlijk blijft. Als je een hint gebruikt, telt het potje ook niet mee voor je prestaties.</string>
+    <string name="guide_modes_rating_body_no_cloud">Speel direct offline tegen de AI, Solitaire of Doorgeven, of speel met vrienden via wifi, Nearby of een relay-kamercode. De Hint-coach is handig om te oefenen en maakt het potje automatisch ongewaardeerd zodat je Elo eerlijk blijft. Als je een hint gebruikt, telt het potje ook niet mee voor je prestaties.</string>
     <string name="theme_board_mirror_prism">Spiegelprisma</string>
     <string name="ach_hint_free_streak_5_title">Puur tacticus</string>
     <string name="ach_hint_free_streak_5_desc">Win 5 gerangschikte potjes op rij zonder hints te gebruiken.</string>

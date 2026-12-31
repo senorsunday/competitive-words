@@ -352,6 +352,10 @@ class NewFeaturesEngineTest {
         assertEquals(5, report.totalPalindromeTriples)
         assertTrue(report.averagePointsPerTurn > 0)
 
+        // A hint someone else took on a shared phone leaves my streak alone.
+        val theirHint = records.map { if (it.usedHints) it.copy(ownerUsedHints = false) else it }
+        assertEquals(5, PlayerAnalyticsEngine.compute(theirHint).currentHintFreeWinStreak)
+
         // Pure Tactician (HINT_FREE_STREAK_5) unlocks at bestHintFreeWinStreak >= 5
         val eval = AchievementEngine.evaluate(
             AchievementStatsSnapshot(bestHintFreeWinStreak = report.bestHintFreeWinStreak),

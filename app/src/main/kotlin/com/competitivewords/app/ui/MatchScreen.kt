@@ -901,7 +901,10 @@ fun MatchScreen(
                             }
                             if (uiState.usedHintsInActiveMatch) {
                                 Text(
-                                    text = tr(R.string.match_hint_elo_frozen_note),
+                                    text = tr(
+                                        if (match.matchId in uiState.hintedMatchIds) R.string.match_hint_no_achievements_note
+                                        else R.string.match_hint_elo_frozen_note
+                                    ),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
@@ -2544,6 +2547,7 @@ fun MatchScreen(
             activeSeries = uiState.activeSeries?.takeIf { it.includes(match.matchId) },
             isReplay = uiState.isReplayingSameTiles,
             usedHints = uiState.usedHintsInActiveMatch,
+            ownerUsedHints = match.matchId in uiState.hintedMatchIds,
             canReplaySameTiles = viewModel.canReplayCurrentMatchWithSameTiles(),
             onReplaySameTiles = {
                 forceShowSummary = false

@@ -913,9 +913,11 @@
     <string name="match_hint_anchor_suggestion">试试从第 %2$d 行、第 %3$d 列向 %1$s 拼词</string>
     <string name="match_hint_reveal_btn">显示走法</string>
     <string name="match_hint_elo_frozen_note">已使用提示 — 本局不计入 Elo 积分变化</string>
+    <string name="match_hint_no_achievements_note">已使用提示 — 本局不计入 Elo 积分和成就</string>
     <string name="match_hints_unrated_badge">提示 • 不计分</string>
     <string name="history_unrated_hints_badge">提示 • 不计分</string>
     <string name="match_summary_hints_unrated">本局使用了提示 — 您的 Elo 积分保持不变。</string>
+    <string name="match_summary_hints_no_achievements">您在本局使用了提示 — Elo 积分和成就均保持不变。</string>
     <string name="match_popup_palindrome">回文词 ×3！%1$s (+%2$d)</string>
     <string name="match_popup_bidirectional">镜像双词 ×2！%1$s (+%2$d)</string>
     <string name="match_coach_house_bonus_tag">镜像 / 回文加分</string>
@@ -929,8 +931,8 @@
     <string name="guide_four_way_title">四向拼词与特色规则</string>
     <string name="guide_four_way_body">在自定义规则或“镜像与回文”预设中开启向左（←）或向上（↑）即可四向拼词。当一对相反方向同时启用时，正反皆成词可享双倍得分（↔×2），回文词可享三倍得分（×3）。</string>
     <string name="guide_modes_rating_title">游戏模式、提示与 Elo 积分</string>
-    <string name="guide_modes_rating_body">可随时离线挑战 AI、单人模式或同机传玩，也可登录 Google 畅玩在线云对局与云备份。局内提示教练便于学习，使用后本局会自动设为不计分，确保 Elo 排名公平。</string>
-    <string name="guide_modes_rating_body_no_cloud">可随时离线挑战 AI、单人模式或同机传玩，也可通过 Wi-Fi、附近直连或中转房间码与好友对局。局内提示教练便于学习，使用后本局会自动设为不计分，确保 Elo 排名公平。</string>
+    <string name="guide_modes_rating_body">可随时离线挑战 AI、单人模式或同机传玩，也可登录 Google 畅玩在线云对局与云备份。局内提示教练便于学习，使用后本局会自动设为不计分，确保 Elo 排名公平。使用过提示的对局也不会计入您的成就。</string>
+    <string name="guide_modes_rating_body_no_cloud">可随时离线挑战 AI、单人模式或同机传玩，也可通过 Wi-Fi、附近直连或中转房间码与好友对局。局内提示教练便于学习，使用后本局会自动设为不计分，确保 Elo 排名公平。使用过提示的对局也不会计入您的成就。</string>
     <string name="theme_board_mirror_prism">镜面棱镜</string>
     <string name="ach_hint_free_streak_5_title">纯粹战术家</string>
     <string name="ach_hint_free_streak_5_desc">在不使用任何提示的情况下连续赢得 5 场计分对局。</string>

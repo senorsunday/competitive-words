@@ -913,9 +913,11 @@
     <string name="match_hint_anchor_suggestion">Prova bygga %1$s från Rad %2$d, Kol %3$d</string>
     <string name="match_hint_reveal_btn">Visa drag</string>
     <string name="match_hint_elo_frozen_note">Tips använt — Elo-rating ändras inte i denna match</string>
+    <string name="match_hint_no_achievements_note">Tips använt — matchen räknas inte för Elo eller prestationer</string>
     <string name="match_hints_unrated_badge">Tips • Orankad</string>
     <string name="history_unrated_hints_badge">Tips • Orankad</string>
     <string name="match_summary_hints_unrated">Tips användes i denna match — din Elo-rating ändrades inte.</string>
+    <string name="match_summary_hints_no_achievements">Du använde tips i denna match — din Elo-rating och dina prestationer ändrades inte.</string>
     <string name="match_popup_palindrome">PALINDROM ×3! %1$s (+%2$d)</string>
     <string name="match_popup_bidirectional">SPEGELPAR ×2! %1$s (+%2$d)</string>
     <string name="match_coach_house_bonus_tag">Spegel- / palindrombonus</string>
@@ -929,8 +931,8 @@
     <string name="guide_four_way_title">4 riktningar &amp; husregler</string>
     <string name="guide_four_way_body">Aktivera Vänster (←) eller Uppåt (↑) i Anpassade regler eller Spegel &amp; Palindromer för att bilda ord i fyra riktningar. När motsatta riktningar är aktiva ger ord som är giltiga åt båda hållen dubbla poäng (↔×2) och palindromer ger tredubbla poäng (×3).</string>
     <string name="guide_modes_rating_title">Spellägen, tips &amp; Elo-rating</string>
-    <string name="guide_modes_rating_body">Spela direkt offline mot AI, Solitär eller Passa &amp; spela — eller logga in med Google för onlinematcher och molnbackup. Tipscoachen är perfekt för träning och gör automatiskt matchen orankad så din Elo förblir rättvis.</string>
-    <string name="guide_modes_rating_body_no_cloud">Spela direkt offline mot AI, Solitär eller Passa &amp; spela, eller möt vänner via Wi-Fi, Nearby eller en relay-rumskod. Tipscoachen är perfekt för träning och gör automatiskt matchen orankad så din Elo förblir rättvis.</string>
+    <string name="guide_modes_rating_body">Spela direkt offline mot AI, Solitär eller Passa &amp; spela — eller logga in med Google för onlinematcher och molnbackup. Tipscoachen är perfekt för träning och gör automatiskt matchen orankad så din Elo förblir rättvis. Om du tar ett tips räknas matchen inte heller för dina prestationer.</string>
+    <string name="guide_modes_rating_body_no_cloud">Spela direkt offline mot AI, Solitär eller Passa &amp; spela, eller möt vänner via Wi-Fi, Nearby eller en relay-rumskod. Tipscoachen är perfekt för träning och gör automatiskt matchen orankad så din Elo förblir rättvis. Om du tar ett tips räknas matchen inte heller för dina prestationer.</string>
     <string name="theme_board_mirror_prism">Spegelprisma</string>
     <string name="ach_hint_free_streak_5_title">Ren taktiker</string>
     <string name="ach_hint_free_streak_5_desc">Vinn 5 rankade matcher i rad utan att använda några tips.</string>

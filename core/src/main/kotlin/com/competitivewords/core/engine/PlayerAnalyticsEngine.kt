@@ -35,6 +35,8 @@ object PlayerAnalyticsEngine {
         val highestWordScore: Int,
         val isReplay: Boolean = false,
         val usedHints: Boolean = false,
+        /** The player these stats are for took a hint, rather than someone they share the phone with. */
+        val ownerUsedHints: Boolean = usedHints,
         val wordsPlayed: Int = 0,
         val turnsPlayed: Int = 0,
         val bingosCount: Int = 0,
@@ -221,7 +223,7 @@ object PlayerAnalyticsEngine {
                     unratedReplayMatches++
                 } else if (rec.usedHints) {
                     unratedHintMatches++
-                    curHintFreeStreak = 0
+                    if (rec.ownerUsedHints) curHintFreeStreak = 0
                 } else if (rec.eloFrozen) {
                     // Unrated match — Elo remains frozen
                 } else {
