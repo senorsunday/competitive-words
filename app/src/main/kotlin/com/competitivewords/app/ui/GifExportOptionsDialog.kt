@@ -205,9 +205,9 @@ fun GifExportOptionsDialog(
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(
                         600 to "0.6s",
@@ -219,8 +219,8 @@ fun GifExportOptionsDialog(
                             selected = frameDelayMs == ms,
                             enabled = !busy,
                             onClick = { frameDelayMs = ms },
-                            label = { Text(label, maxLines = 1) },
-                            modifier = Modifier.weight(1f).testTag("gif_speed_$ms")
+                            label = { Text(label) },
+                            modifier = Modifier.testTag("gif_speed_$ms")
                         )
                     }
                 }
